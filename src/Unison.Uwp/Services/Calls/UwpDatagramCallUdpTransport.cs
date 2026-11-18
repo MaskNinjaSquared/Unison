@@ -111,6 +111,14 @@ namespace Unison.Uwp.Services.Calls
             }
 
             _closed.Cancel();
+            try
+            {
+                _signal.Release();
+            }
+            catch
+            {
+            }
+
             DatagramSocket socket = _socket;
             _socket = null;
             IOutputStream stream = _stream;

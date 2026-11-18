@@ -200,15 +200,16 @@ namespace Unison.Core.Tests.ViewModels
         }
 
         [Fact]
-        public void Message_asks_to_open_the_peer_chat()
+        public void Message_ends_then_opens_the_peer_chat()
         {
             var (vm, calls, _) = Create();
-            calls.Publish(Call(ActiveCallPhase.Ringing));
+            calls.Publish(Call(ActiveCallPhase.Dialing));
             string opened = null;
             vm.OpenChatRequested += (_, jid) => opened = jid;
 
             vm.MessageCommand.Execute(null);
 
+            Assert.Equal(1, calls.EndCount);
             Assert.Equal(Peer, opened);
         }
 

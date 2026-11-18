@@ -89,6 +89,12 @@ namespace Unison.Uwp.Client
         private const long TrustedContactTokenBucketDurationSeconds = 604800;
         private const int TrustedContactTokenBucketCount = 4;
 
+        /// <summary>Dedupes Baileys-style fire-and-forget tctoken issuance per peer.</summary>
+        private readonly HashSet<string> _tcTokenIssuanceInFlight =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        private readonly object _tcTokenIssuanceLock = new object();
+
         private readonly AuthState _authState;
         private readonly FileKeyStore _keyStore;
         private readonly bool _reuseLoadedKeyState;
@@ -1497,6 +1503,195 @@ namespace Unison.Uwp.Client
             return null;
         }
 
+        /// <summary>
+        /// meowcaller placeCall privacy child — echo the contact's tc/privacy token when stored.
+        /// </summary>
+        private async Task<byte[]> ResolveCallPrivacyTokenAsync(string jid)
+        {
+            if (string.IsNullOrWhiteSpace(jid) || _keyStore == null)
+            {
+                return null;
+            }
+
+            TcTokenData token = await GetValidProfilePictureTokenAsync(jid).ConfigureAwait(false);
+            return token != null && token.Token != null && token.Token.Length > 0
+                ? token.Token
+                : null;
+        }
+
+        /// <summary>
+        /// Call path: if the store has no usable peer token, issue one via privacy IQ
+        /// (Baileys issuePrivacyTokens) and persist the result before the offer goes out.
+        /// </summary>
+        private async Task<byte[]> EnsureCallPrivacyTokenAsync(string jid)
+        {
+            byte[] existing = await ResolveCallPrivacyTokenAsync(jid).ConfigureAwait(false);
+            if (existing != null && existing.Length > 0)
+            {
+                return existing;
+            }
+
+            string normalized = JidUtils.NormalizedUser(jid);
+            if (string.IsNullOrEmpty(normalized))
+            {
+                return null;
+            }
+
+            try
+            {
+                await IssueTrustedContactTokenForPeerAsync(normalized, "call-offer").ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Diag.W("[Bridge] privacy token issue before call failed for " + normalized + ": " +
+                    ex.GetBaseException().Message);
+            }
+
+            return await ResolveCallPrivacyTokenAsync(normalized).ConfigureAwait(false);
+        }
+
+        private static bool ShouldSendNewTrustedContactToken(long? senderTimestamp)
+        {
+            if (!senderTimestamp.HasValue || senderTimestamp.Value <= 0)
+            {
+                return true;
+            }
+
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            return (now / TrustedContactTokenBucketDurationSeconds) >
+                (senderTimestamp.Value / TrustedContactTokenBucketDurationSeconds);
+        }
+
+        /// <summary>
+        /// Baileys fire-and-forget issuePrivacyTokens after a 1:1 send (bucket-gated).
+        /// </summary>
+        private async Task MaybeIssueTrustedContactTokenAfterSendAsync(
+            string destinationJid,
+            global::Proto.Message message)
+        {
+            if (message?.ProtocolMessage != null)
+            {
+                return;
+            }
+
+            string normalized = JidUtils.NormalizedUser(destinationJid);
+            if (string.IsNullOrEmpty(normalized) ||
+                (!JidUtils.IsAnyPn(normalized) && !JidUtils.IsAnyLid(normalized)))
+            {
+                return;
+            }
+
+            TcTokenData existing = await _keyStore.GetTcTokenAsync(normalized).ConfigureAwait(false);
+            if (!ShouldSendNewTrustedContactToken(existing?.SenderTimestamp))
+            {
+                return;
+            }
+
+            lock (_tcTokenIssuanceLock)
+            {
+                if (!_tcTokenIssuanceInFlight.Add(normalized))
+                {
+                    return;
+                }
+            }
+
+            try
+            {
+                await IssueTrustedContactTokenForPeerAsync(normalized, "after-send").ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Diag.W("[Bridge] privacy token issue after send failed for " + normalized + ": " +
+                    ex.GetBaseException().Message);
+            }
+            finally
+            {
+                lock (_tcTokenIssuanceLock)
+                {
+                    _tcTokenIssuanceInFlight.Remove(normalized);
+                }
+            }
+        }
+
+        private async Task IssueTrustedContactTokenForPeerAsync(string peerJid, string reason)
+        {
+            WhatsAppSession session = Current;
+            if (session == null || !session.Connection.IsConnected)
+            {
+                return;
+            }
+
+            string issueJid = peerJid;
+            if (JidUtils.IsAnyPn(peerJid) && _lidMappings != null)
+            {
+                string lid = await _lidMappings.GetLidForPnAsync(peerJid).ConfigureAwait(false);
+                string lidAccount = JidUtils.NormalizedUser(lid);
+                if (!string.IsNullOrEmpty(lidAccount) && JidUtils.IsAnyLid(lidAccount))
+                {
+                    issueJid = lidAccount;
+                }
+            }
+
+            long issuedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var useCase = new IssueTrustedContactTokenUseCase(session.Connection);
+            BinaryNode result = await useCase.ExecuteAsync(new[] { issueJid }, issuedAt).ConfigureAwait(false);
+
+            IReadOnlyList<ChatUpdate> updates =
+                IssueTrustedContactTokenUseCase.ParseResult(result, issueJid);
+            int stored = 0;
+            for (int i = 0; i < updates.Count; i++)
+            {
+                ChatUpdate update = updates[i];
+                if (update == null || update.TcToken == null || update.TcToken.Length == 0)
+                {
+                    continue;
+                }
+
+                await StoreTcTokenAsync(
+                    update.Id,
+                    update.TcToken,
+                    update.TcTokenTimestamp,
+                    issuedAt,
+                    "privacy token issuance (" + reason + ")").ConfigureAwait(false);
+                stored++;
+
+                // Mirror under the PN when we issued against a LID.
+                if (JidUtils.IsAnyLid(issueJid) &&
+                    JidUtils.IsAnyPn(peerJid) &&
+                    !string.Equals(peerJid, issueJid, StringComparison.OrdinalIgnoreCase))
+                {
+                    await StoreTcTokenAsync(
+                        peerJid,
+                        update.TcToken,
+                        update.TcTokenTimestamp,
+                        issuedAt,
+                        "privacy token issuance alias (" + reason + ")").ConfigureAwait(false);
+                }
+            }
+
+            // Always bump senderTimestamp so bucket dedupe works even when the IQ
+            // result carried no token bytes (peer will get a notification instead).
+            TcTokenData current = await _keyStore.GetTcTokenAsync(issueJid).ConfigureAwait(false)
+                ?? new TcTokenData();
+            current.SenderTimestamp = issuedAt;
+            await _keyStore.SetTcTokenAsync(issueJid, current).ConfigureAwait(false);
+            if (JidUtils.IsAnyLid(issueJid) &&
+                JidUtils.IsAnyPn(peerJid) &&
+                !string.Equals(peerJid, issueJid, StringComparison.OrdinalIgnoreCase))
+            {
+                TcTokenData pnEntry = await _keyStore.GetTcTokenAsync(peerJid).ConfigureAwait(false)
+                    ?? new TcTokenData();
+                pnEntry.SenderTimestamp = issuedAt;
+                await _keyStore.SetTcTokenAsync(peerJid, pnEntry).ConfigureAwait(false);
+            }
+
+            Diag.W(
+                "[Bridge] Issued trusted-contact tctoken for " + issueJid +
+                " reason=" + reason +
+                " stored=" + stored +
+                " t=" + issuedAt);
+        }
+
         private async Task ClearProfilePictureTokenAsync(string jid)
         {
             var normalized = JidUtils.NormalizedUser(jid);
@@ -2228,7 +2423,11 @@ namespace Unison.Uwp.Client
                 preKeys,
                 media.Downloader,
                 _lidMappings,
-                new HostMessageLookup(this));
+                new HostMessageLookup(this),
+                callPrivacyToken: EnsureCallPrivacyTokenAsync);
+
+            module.Relay.GetTrustedContactToken = ResolveCallPrivacyTokenAsync;
+            module.Relay.AfterDirectMessageSent = MaybeIssueTrustedContactTokenAfterSendAsync;
 
             module.Attach();
             media.Attach(module);
@@ -2452,11 +2651,79 @@ namespace Unison.Uwp.Client
         /// separate maps, and only one of them was being filled. The blob itself goes to the host
         /// through the raw callback; this is the part of it the legacy history path does not read.
         /// </remarks>
-        private Task ApplyHistoryMappingsAsync(MessagingHistorySet history)
+        private async Task ApplyHistoryMappingsAsync(MessagingHistorySet history)
         {
-            return history == null
-                ? Task.FromResult(false)
-                : ForwardMappingsAsync(history.LidMappings, "history");
+            if (history == null)
+            {
+                return;
+            }
+
+            await ForwardMappingsAsync(history.LidMappings, "history").ConfigureAwait(false);
+            await HarvestHistoryTcTokensAsync(history).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Baileys stores Conversation.tcToken from history sync into the privacy-token
+        /// keystore. Without this, placeCall goes out with privacy=0 and the peer/server
+        /// rejects within ~1–2s.
+        /// </summary>
+        private async Task HarvestHistoryTcTokensAsync(MessagingHistorySet history)
+        {
+            if (history?.Chats == null || history.Chats.Count == 0 || _keyStore == null)
+            {
+                return;
+            }
+
+            int stored = 0;
+            foreach (global::Proto.Conversation chat in history.Chats)
+            {
+                if (chat == null || !chat.HasTcToken || chat.TcToken == null || chat.TcToken.Length == 0)
+                {
+                    continue;
+                }
+
+                long? timestamp = chat.HasTcTokenTimestamp && chat.TcTokenTimestamp > 0
+                    ? (long?)chat.TcTokenTimestamp
+                    : null;
+                long? senderTimestamp = chat.HasTcTokenSenderTimestamp && chat.TcTokenSenderTimestamp > 0
+                    ? (long?)chat.TcTokenSenderTimestamp
+                    : null;
+
+                await StoreTcTokenAsync(
+                    chat.Id,
+                    chat.TcToken.ToByteArray(),
+                    timestamp,
+                    senderTimestamp,
+                    "history-sync").ConfigureAwait(false);
+                stored++;
+
+                if (!string.IsNullOrEmpty(chat.LidJid) &&
+                    !string.Equals(chat.LidJid, chat.Id, StringComparison.OrdinalIgnoreCase))
+                {
+                    await StoreTcTokenAsync(
+                        chat.LidJid,
+                        chat.TcToken.ToByteArray(),
+                        timestamp,
+                        senderTimestamp,
+                        "history-sync-lid").ConfigureAwait(false);
+                }
+
+                if (!string.IsNullOrEmpty(chat.PnJid) &&
+                    !string.Equals(chat.PnJid, chat.Id, StringComparison.OrdinalIgnoreCase))
+                {
+                    await StoreTcTokenAsync(
+                        chat.PnJid,
+                        chat.TcToken.ToByteArray(),
+                        timestamp,
+                        senderTimestamp,
+                        "history-sync-pn").ConfigureAwait(false);
+                }
+            }
+
+            if (stored > 0)
+            {
+                Diag.W("[Bridge] Harvested " + stored + " privacy token(s) from history sync");
+            }
         }
 
         /// <summary>
@@ -3029,6 +3296,7 @@ namespace Unison.Uwp.Client
                     CallerJid = callerJid,
                     SignalingToJid = signalingTo,
                     ActionTag = call.ActionTag,
+                    Reason = call.Reason,
                     DurationSeconds = call.DurationSeconds,
                     IsSignalingControl = control,
                     CallCreatorJid = call.CallCreator,

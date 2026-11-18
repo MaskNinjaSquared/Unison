@@ -41,22 +41,27 @@ namespace Unison.Core.Helpers.Calls
                             string.Equals(current.CallId, callEvent.CallId.Trim(), StringComparison.Ordinal);
 
             // Outbound: peer accept → Connect; reject/terminate/timeout → End.
+            // ActionTag wins over Kind — accept must Connect even if chrome Kind is odd.
             if (sameCall &&
                 current.Phase == ActiveCallPhase.Dialing &&
                 !current.IsInbound)
             {
-                if (callEvent.Kind == CallEventChromeKind.Completed &&
-                    string.Equals(callEvent.ActionTag, "accept", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(callEvent.ActionTag, "accept", StringComparison.OrdinalIgnoreCase))
                 {
                     return ActiveCallEventAction.Connect;
                 }
 
+                // Completed alone is not enough — accept chrome is also Completed.
+                // Only end on explicit terminal tags / missed / answered-elsewhere.
                 if (callEvent.Kind == CallEventChromeKind.Missed ||
-                    callEvent.Kind == CallEventChromeKind.Completed ||
-                    callEvent.Kind == CallEventChromeKind.AnsweredElsewhere)
+                    callEvent.Kind == CallEventChromeKind.AnsweredElsewhere ||
+                    IsOutboundTerminalTag(callEvent.ActionTag))
                 {
                     return ActiveCallEventAction.End;
                 }
+
+                // Still dialing: ignore chrome Completed / odd tags until accept or hangup.
+                return ActiveCallEventAction.Ignore;
             }
 
             if (callEvent.Kind != CallEventChromeKind.Incoming)
@@ -80,5 +85,10 @@ namespace Unison.Core.Helpers.Calls
                 ? ActiveCallEventAction.Ring
                 : ActiveCallEventAction.Ignore;
         }
+
+        private static bool IsOutboundTerminalTag(string actionTag) =>
+            string.Equals(actionTag, "terminate", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(actionTag, "reject", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(actionTag, "timeout", StringComparison.OrdinalIgnoreCase);
     }
 }

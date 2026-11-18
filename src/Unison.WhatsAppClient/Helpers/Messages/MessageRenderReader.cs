@@ -155,7 +155,7 @@ namespace Unison.WhatsAppClient.Helpers
             }
 
             // Reaction envelopes are handled by IChatMessageMapper / IReactionMapper, not as rows.
-            if (unwrapped.ReactionMessage != null)
+            if (IncomingReactionEnvelope.IsPayload(unwrapped))
             {
                 return null;
             }

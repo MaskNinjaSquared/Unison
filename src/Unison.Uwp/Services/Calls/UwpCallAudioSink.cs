@@ -13,7 +13,6 @@ using Unison.Voip.Engine.Media;
 using Windows.Media;
 using Windows.Media.Audio;
 using Windows.Media.MediaProperties;
-using Windows.Media.Render;
 
 namespace Unison.Uwp.Services.Calls
 {
@@ -46,22 +45,10 @@ namespace Unison.Uwp.Services.Calls
                 }
             }
 
-            var settings = new AudioGraphSettings(AudioRenderCategory.Communications)
-            {
-                EncodingProperties = AudioEncodingProperties.CreatePcm(
-                    (uint)AudioFrameFormat.SampleRate, 1, 32),
-                QuantumSizeSelectionMode = QuantumSizeSelectionMode.LowestLatency
-            };
-
-            CreateAudioGraphResult graphResult = await AudioGraph.CreateAsync(settings)
-                .AsTask(cancellationToken)
+            AudioEncodingProperties encoding = UwpCallAudioGraphFactory.CreateFloatMono16k();
+            AudioGraph graph = await UwpCallAudioGraphFactory
+                .CreateAsync(cancellationToken)
                 .ConfigureAwait(false);
-            if (graphResult.Status != AudioGraphCreationStatus.Success)
-            {
-                throw new InvalidOperationException("AudioGraph create failed: " + graphResult.Status);
-            }
-
-            AudioGraph graph = graphResult.Graph;
             CreateAudioDeviceOutputNodeResult outputResult = await graph
                 .CreateDeviceOutputNodeAsync()
                 .AsTask(cancellationToken)
@@ -72,7 +59,7 @@ namespace Unison.Uwp.Services.Calls
                 throw new InvalidOperationException("Speaker output node failed: " + outputResult.Status);
             }
 
-            AudioFrameInputNode frameIn = graph.CreateFrameInputNode(settings.EncodingProperties);
+            AudioFrameInputNode frameIn = graph.CreateFrameInputNode(encoding);
             frameIn.AddOutgoingConnection(outputResult.DeviceOutputNode);
             frameIn.QuantumStarted += OnQuantumStarted;
 

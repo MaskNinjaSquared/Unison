@@ -103,6 +103,10 @@ namespace Unison.Voip.Null
 
         public uint LastLatencyMs { get; private set; }
 
+        public int MuteV2Count { get; private set; }
+
+        public string LastMuteState { get; private set; }
+
         public Task SendRelayLatencyAsync(
             string callId,
             string toJid,
@@ -117,6 +121,20 @@ namespace Unison.Voip.Null
             LastToJid = toJid;
             LastRelayName = relayName;
             LastLatencyMs = latencyMs;
+            return Task.CompletedTask;
+        }
+
+        public Task SendMuteV2Async(
+            string callId,
+            string toJid,
+            string callCreatorJid,
+            string muteState,
+            CancellationToken cancellationToken)
+        {
+            MuteV2Count++;
+            LastCallId = callId;
+            LastToJid = toJid;
+            LastMuteState = muteState;
             return Task.CompletedTask;
         }
     }

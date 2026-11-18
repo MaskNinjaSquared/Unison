@@ -1177,7 +1177,9 @@ Wyłącz po zakończeniu diagnozy: pozostawienie włączonego spowalnia aplikacj
   <data name="ChatBackground_ConversationThemeTitle.Text" xml:space="preserve">
     <value>Motyw rozmowy</value>
   </data>
-  <data name="ChatBackground_Back.Text" xml:space="preserve">
+  <data name="ChatBackground_WallpaperAppBar.Label" xml:space="preserve">
+    <value>Tło</value>
+  </data>  <data name="ChatBackground_Back.Text" xml:space="preserve">
     <value>Wstecz</value>
   </data>
   <data name="ChatBackground_Wallpaper.Text" xml:space="preserve">

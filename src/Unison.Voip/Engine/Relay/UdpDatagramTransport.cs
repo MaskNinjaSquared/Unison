@@ -3,6 +3,7 @@
 //
 // Bridges async ICallUdpTransport to BouncyCastle's synchronous DatagramTransport
 // for DTLS. A background pump fills a receive queue; Receive waits with a timeout.
+// Hangup/Dispose must never throw into the DTLS pump — return -1 (timeout/EOF).
 // =============================================================================
 using System;
 using System.Collections.Concurrent;
@@ -24,6 +25,7 @@ namespace Unison.Voip.Engine.Relay
         private readonly SemaphoreSlim _signal = new SemaphoreSlim(0);
         private readonly CancellationTokenSource _pumpCts = new CancellationTokenSource();
         private readonly object _sendGate = new object();
+        private readonly object _disposeGate = new object();
         private Task _pump;
         private volatile bool _closed;
 
@@ -50,7 +52,11 @@ namespace Unison.Voip.Engine.Relay
 
         public void Send(byte[] buf, int off, int len)
         {
-            ThrowIfClosed();
+            if (_closed)
+            {
+                return;
+            }
+
             if (buf == null)
             {
                 throw new ArgumentNullException(nameof(buf));
@@ -58,15 +64,34 @@ namespace Unison.Voip.Engine.Relay
 
             var payload = new byte[len];
             Buffer.BlockCopy(buf, off, payload, 0, len);
-            lock (_sendGate)
+            try
             {
-                _udp.SendAsync(payload, _remote, CancellationToken.None).GetAwaiter().GetResult();
+                lock (_sendGate)
+                {
+                    if (_closed)
+                    {
+                        return;
+                    }
+
+                    _udp.SendAsync(payload, _remote, CancellationToken.None).GetAwaiter().GetResult();
+                }
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            catch (InvalidOperationException)
+            {
             }
         }
 
         public int Receive(byte[] buf, int off, int len, int waitMillis)
         {
-            ThrowIfClosed();
+            // Never throw into BouncyCastle / DtlsByteTransport.Pump — hangup races here.
+            if (_closed)
+            {
+                return -1;
+            }
+
             if (waitMillis < 0)
             {
                 waitMillis = 0;
@@ -104,12 +129,18 @@ namespace Unison.Voip.Engine.Relay
 
         public void Dispose()
         {
-            if (_closed)
+            Task pump;
+            lock (_disposeGate)
             {
-                return;
+                if (_closed)
+                {
+                    return;
+                }
+
+                _closed = true;
+                pump = _pump;
             }
 
-            _closed = true;
             try
             {
                 _pumpCts.Cancel();
@@ -122,12 +153,39 @@ namespace Unison.Voip.Engine.Relay
             {
                 _signal.Release();
             }
+            catch (ObjectDisposedException)
+            {
+            }
+            catch (SemaphoreFullException)
+            {
+            }
+
+            if (pump != null)
+            {
+                try
+                {
+                    pump.Wait(TimeSpan.FromSeconds(2));
+                }
+                catch
+                {
+                }
+            }
+
+            try
+            {
+                _pumpCts.Dispose();
+            }
             catch
             {
             }
 
-            _pumpCts.Dispose();
-            _signal.Dispose();
+            try
+            {
+                _signal.Dispose();
+            }
+            catch
+            {
+            }
         }
 
         private async Task PumpAsync(CancellationToken ct)
@@ -162,14 +220,6 @@ namespace Unison.Voip.Engine.Relay
                 {
                     break;
                 }
-            }
-        }
-
-        private void ThrowIfClosed()
-        {
-            if (_closed)
-            {
-                throw new ObjectDisposedException(nameof(UdpDatagramTransport));
             }
         }
     }

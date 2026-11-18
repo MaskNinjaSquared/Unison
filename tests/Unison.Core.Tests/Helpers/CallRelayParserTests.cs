@@ -95,6 +95,20 @@ namespace Unison.Core.Tests.Helpers
         }
 
         [Fact]
+        public void Relay_call_id_attribute_is_kept()
+        {
+            var relay = Node(
+                "relay",
+                A("call-id", "CID-ACK"),
+                new List<BinaryNode> { Node("key", null, Encoding.ASCII.GetBytes("k")) });
+
+            CallRelayInfo info = CallRelayParser.FindRelay(relay);
+
+            Assert.Equal("CID-ACK", info.CallId);
+            Assert.Equal(Encoding.ASCII.GetBytes("k"), info.Key);
+        }
+
+        [Fact]
         public void Token_ids_at_or_above_cap_are_dropped()
         {
             var relay = Node(

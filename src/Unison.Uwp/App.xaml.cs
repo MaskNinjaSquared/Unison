@@ -753,12 +753,20 @@ namespace Unison.Uwp
                         return bridge != null ? bridge.TryGetMessages() : null;
                     }));
             services.AddSingleton<Unison.Core.Contracts.WhatsApp.ICallService>(sp =>
-                new Unison.WhatsAppClient.Calls.CallFacade(
+            {
+                var facade = new Unison.WhatsAppClient.Calls.CallFacade(
                     sp.GetRequiredService<Unison.Voip.Abstractions.ICallSignalingChannel>(),
-                    jid => sp.GetRequiredService<JidAliasTable>().IsSelfJid(jid),
+                    // Device LID (:n@lid) must count as self — exact IsSelfJid misses companions.
+                    jid => sp.GetRequiredService<JidAliasTable>().IsSelfLinked(jid),
                     log: line => RuntimeDiagnosticsService.Instance.Write("call", "facade", line),
                     ioFactory: sp.GetRequiredService<Unison.Voip.Abstractions.ICallIoFactory>(),
-                    selfLid: () => sp.GetRequiredService<IResolvedNameApplyHost>().SelfLid));
+                    // VoIP E2E needs the device-qualified companion LID. IResolvedNameApplyHost.SelfLid
+                    // is JidHelper.Normalize'd (strips :device) and would key SRTP as :0.
+                    selfLid: () => sp.GetRequiredService<WhatsAppService>().AuthState?.Me?.Lid);
+                RuntimeDiagnosticsService.Instance.AttachCallDiagnosticsSource(
+                    () => facade.CaptureRuntimeDiagnostics());
+                return facade;
+            });
             services.AddSingleton<IHistoryOnDemandSocket>(sp => new BridgeHistoryOnDemandSocket(
                 sp.GetRequiredService<UwpSessionProvider>()));
             services.AddSingleton<ISelfIdentityHealHost>(

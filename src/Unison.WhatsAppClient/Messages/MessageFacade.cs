@@ -3605,7 +3605,9 @@ namespace Unison.WhatsAppClient.Messages
                 return false;
             }
 
-            return await ApplyIncomingReactionFromEnvelopeAsync(
+            // Consume even when EncReaction cannot map yet — never fall through to
+            // ProcessIncomingChatContent (would toast / invent a row).
+            await ApplyIncomingReactionFromEnvelopeAsync(
                     message,
                     chatJid,
                     messageId,
@@ -3615,6 +3617,7 @@ namespace Unison.WhatsAppClient.Messages
                     selfDisplayName,
                     timestampUtc)
                 .ConfigureAwait(false);
+            return true;
         }
 
         /// <inheritdoc />

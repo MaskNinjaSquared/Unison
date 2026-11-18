@@ -1177,7 +1177,9 @@ Disabilita dopo la diagnosi: lasciarlo attivo rallenta l'app.</value>
   <data name="ChatBackground_ConversationThemeTitle.Text" xml:space="preserve">
     <value>Tema della chat</value>
   </data>
-  <data name="ChatBackground_Back.Text" xml:space="preserve">
+  <data name="ChatBackground_WallpaperAppBar.Label" xml:space="preserve">
+    <value>Sfondo</value>
+  </data>  <data name="ChatBackground_Back.Text" xml:space="preserve">
     <value>Indietro</value>
   </data>
   <data name="ChatBackground_Wallpaper.Text" xml:space="preserve">

@@ -349,6 +349,7 @@
     <Compile Include="Services\NotificationService.cs" />
     <Compile Include="Services\Calls\UwpCallIoFactory.cs" />
     <Compile Include="Services\Calls\AudioFrameBufferAccess.cs" />
+    <Compile Include="Services\Calls\UwpCallAudioGraphFactory.cs" />
     <Compile Include="Services\Calls\UwpCallAudioSource.cs" />
     <Compile Include="Services\Calls\UwpCallAudioSink.cs" />
     <Compile Include="Services\Calls\UwpDatagramCallUdpTransport.cs" />

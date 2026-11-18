@@ -34,5 +34,11 @@ namespace Unison.Voip.Engine.Relay
         public IAudioFrameDecoder Decoder { get; set; }
 
         public ICallAudioSink Sink { get; set; }
+
+        /// <summary>Optional lifecycle notes (CallFacade → runtime journal).</summary>
+        public Action<string> Log { get; set; }
+
+        /// <summary>Packets received from the relay (allocate success, pong, RTP). Interlocked.</summary>
+        public int RelayRxPackets;
     }
 }

@@ -101,6 +101,28 @@ namespace Unison.Core.Tests.Voip.Media
             Assert.False(rx.TryUnprotectAudio(null, out header, out payload));
         }
 
+        [Fact]
+        public void RekeyRecv_switches_receive_keys_to_new_peer()
+        {
+            const string otherPeer = "333333333333333:0@lid";
+            byte[] opus = { 0x48, 0xAA, 0xBB };
+            var keyedToOld = new MediaPipeline(Iota32(), PeerLid, SelfLid, Ssrc, 960);
+            var keyedToNew = new MediaPipeline(Iota32(), otherPeer, SelfLid, Ssrc, 960);
+            byte[] oldPacket = keyedToOld.ProtectAudio(opus);
+            byte[] newPacket = keyedToNew.ProtectAudio(opus);
+
+            var us = new MediaPipeline(Iota32(), SelfLid, PeerLid, Ssrc, 960);
+            RtpHeader header;
+            byte[] recovered;
+            Assert.True(us.TryUnprotectAudio(oldPacket, out header, out recovered));
+            Assert.Equal(opus, recovered);
+
+            us.RekeyRecv(Iota32(), otherPeer);
+            Assert.False(us.TryUnprotectAudio(oldPacket, out header, out recovered));
+            Assert.True(us.TryUnprotectAudio(newPacket, out header, out recovered));
+            Assert.Equal(opus, recovered);
+        }
+
         private static byte[] Iota32()
         {
             var key = new byte[32];

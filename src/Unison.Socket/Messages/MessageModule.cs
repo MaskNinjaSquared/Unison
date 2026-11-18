@@ -61,7 +61,8 @@ namespace Unison.Socket.Messages
             IPreKeyProvider preKeys = null,
             IEncryptedMediaDownloader media = null,
             LidMappingStore lidMappings = null,
-            IMessageLookup messageLookup = null)
+            IMessageLookup messageLookup = null,
+            Func<string, Task<byte[]>> callPrivacyToken = null)
         {
             if (session == null)
             {
@@ -205,7 +206,9 @@ namespace Unison.Socket.Messages
                 auth,
                 meId,
                 meLid,
-                log);
+                callPrivacyToken,
+                log,
+                assertSessions);
             SentAcks = new MessageAckHandler(session.Events, log);
             Presence = new PresenceHandler(session.Events, log);
 

@@ -167,11 +167,15 @@ namespace Unison.Voip.Engine.Relay
             return new IPEndPoint(ip, endpoint.Port);
         }
 
+        /// <summary>Builds the E2E pipeline (or null when callKey/peer are missing).</summary>
+        public static MediaPipeline CreateMediaPipeline(RelayMediaConfig config) => CreatePipeline(config);
+
         public static async Task RunAsync(
             IRelayMediaPipe channel,
             RelayMediaConfig config,
             RelayMediaOptions options,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            MediaPipeline media = null)
         {
             if (channel == null)
             {
@@ -192,24 +196,43 @@ namespace Unison.Voip.Engine.Relay
                 throw new InvalidOperationException("Cannot build STUN allocate from the media config.");
             }
 
-            MediaPipeline media = CreatePipeline(config);
+            if (media == null)
+            {
+                media = CreatePipeline(config);
+            }
+
+            bool sendLoop = media != null && options.Encoder != null;
+            string selfParticipant = SsrcDerivation.FormatE2ESrtpParticipantID(config.SelfLid ?? string.Empty);
+            string peerParticipant = SsrcDerivation.FormatE2ESrtpParticipantID(config.PeerLid ?? string.Empty);
+            Note(
+                options,
+                "allocate bytes=" + allocate.Length +
+                " sendLoop=" + sendLoop +
+                " hasCallKey=" + (config.CallKey != null && config.CallKey.Length > 0) +
+                " selfPid=" + selfParticipant +
+                " peerPid=" + peerParticipant +
+                " capture=" + (options.Source != null) +
+                " playback=" + (options.Sink != null));
             await channel.SendAsync(allocate, cancellationToken).ConfigureAwait(false);
             await channel.SendAsync(BuildConsentPing(), cancellationToken).ConfigureAwait(false);
 
             using (var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             {
                 CancellationToken ct = stop.Token;
+                // Watch completes after ~900ms — must not join WhenAny or it tears the call down.
+                Task silentWatch = SilentRelayWatchAsync(options, ct);
                 var loops = new List<Task>
                 {
                     RecvLoopAsync(channel, config, media, options, ct),
                     KeepaliveLoopAsync(channel, allocate, options.KeepalivePeriod, ct)
                 };
-                if (media != null && options.Encoder != null)
+                if (sendLoop)
                 {
                     loops.Add(SendLoopAsync(channel, media, options, ct));
                 }
 
                 Task first = await Task.WhenAny(loops).ConfigureAwait(false);
+                _ = silentWatch;
                 stop.Cancel();
                 try
                 {
@@ -286,6 +309,24 @@ namespace Unison.Voip.Engine.Relay
             }
         }
 
+        private static async Task SilentRelayWatchAsync(RelayMediaOptions options, CancellationToken cancellationToken)
+        {
+            // meowcaller: inbound dies ~400ms without relay bind; warn at 400ms and 900ms.
+            int[] delaysMs = { 400, 900 };
+            for (int i = 0; i < delaysMs.Length; i++)
+            {
+                await Task.Delay(delaysMs[i] - (i == 0 ? 0 : delaysMs[i - 1]), cancellationToken)
+                    .ConfigureAwait(false);
+                if (Volatile.Read(ref options.RelayRxPackets) == 0)
+                {
+                    Note(
+                        options,
+                        "relay silent after allocate, no bytes back yet (allocate undelivered or rejected) afterMs=" +
+                        delaysMs[i]);
+                }
+            }
+        }
+
         private static async Task RecvLoopAsync(
             IRelayMediaPipe channel,
             RelayMediaConfig config,
@@ -293,6 +334,10 @@ namespace Unison.Voip.Engine.Relay
             RelayMediaOptions options,
             CancellationToken cancellationToken)
         {
+            bool allocateSuccessNoted = false;
+            bool allocateErrorNoted = false;
+            bool bindingAnsweredNoted = false;
+            bool firstRtpNoted = false;
             while (!cancellationToken.IsCancellationRequested)
             {
                 byte[] packet = await channel.RecvAsync(cancellationToken).ConfigureAwait(false);
@@ -301,17 +346,41 @@ namespace Unison.Voip.Engine.Relay
                     return;
                 }
 
+                Interlocked.Increment(ref options.RelayRxPackets);
+
                 switch (RelayPacketClassifier.ClassifyRelayPacket(packet))
                 {
                     case RelayPacketKind.Stun:
+                        if (!allocateSuccessNoted && StunParse.IsAllocateOrBindingSuccess(packet))
+                        {
+                            allocateSuccessNoted = true;
+                            Note(options, "stun allocate/binding success bytes=" + packet.Length);
+                        }
+                        else if (!allocateErrorNoted && StunParse.IsAllocateError(packet))
+                        {
+                            allocateErrorNoted = true;
+                            Note(options, "stun allocate error bytes=" + packet.Length);
+                        }
+
                         byte[] response = BuildBindingSuccess(packet, config.RelayKey);
                         if (response != null)
                         {
                             await channel.SendAsync(response, cancellationToken).ConfigureAwait(false);
+                            if (!bindingAnsweredNoted)
+                            {
+                                bindingAnsweredNoted = true;
+                                Note(options, "binding request answered bytes=" + response.Length);
+                            }
                         }
 
                         break;
                     case RelayPacketKind.Rtp:
+                        if (!firstRtpNoted)
+                        {
+                            firstRtpNoted = true;
+                            Note(options, "first RTP from relay (bridge up) bytes=" + packet.Length);
+                        }
+
                         await PlayRtpAsync(packet, media, options, cancellationToken).ConfigureAwait(false);
                         break;
                 }
@@ -326,6 +395,22 @@ namespace Unison.Voip.Engine.Relay
             }
 
             return options.Source != null ? options.Source.TryReadFrame() : null;
+        }
+
+        private static void Note(RelayMediaOptions options, string detail)
+        {
+            if (options == null || options.Log == null || string.IsNullOrEmpty(detail))
+            {
+                return;
+            }
+
+            try
+            {
+                options.Log(detail);
+            }
+            catch
+            {
+            }
         }
 
         private static async Task PlayRtpAsync(

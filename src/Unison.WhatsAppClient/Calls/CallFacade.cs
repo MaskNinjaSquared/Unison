@@ -37,6 +37,16 @@ namespace Unison.WhatsAppClient.Calls
         /// <summary>callKey + relay for <see cref="_active"/>; stale once _active changes call.</summary>
         private CallMediaHints _activeHints;
         private CallEngine _engine;
+        /// <summary>Cancels in-flight DTLS connect when the user hangs up mid-handshake.</summary>
+        private CancellationTokenSource _mediaConnectCts;
+        /// <summary>Single-flight: preaccept/relaylatency must not stack DTLS handshakes.</summary>
+        private int _mediaConnectBusy;
+        /// <summary>Outbound dial watchdog deadline; extended when the peer signals (preaccept/…).</summary>
+        private DateTime _outboundDialDeadlineUtc;
+        /// <summary>One mute_v2 mute-state=0 after outbound media start (callee deferred accept).</summary>
+        private bool _outboundMuteV2Sent;
+        private string _lastCallTag;
+        private string _lastCallDecision;
 
         public CallFacade(
             ICallSignalingChannel signaling,
@@ -71,6 +81,36 @@ namespace Unison.WhatsAppClient.Calls
         }
 
         public event EventHandler ActiveCallChanged;
+
+        /// <summary>Compact active-call fields for the health snapshot (no key material).</summary>
+        public CallRuntimeDiagnostics CaptureRuntimeDiagnostics()
+        {
+            lock (_gate)
+            {
+                if (_active == null)
+                {
+                    return new CallRuntimeDiagnostics();
+                }
+
+                return new CallRuntimeDiagnostics
+                {
+                    CallId = _active.CallId,
+                    Phase = _active.Phase.ToString(),
+                    IsInbound = _active.IsInbound,
+                    HasCallKey = _activeHints != null &&
+                                 _activeHints.CallKey != null &&
+                                 _activeHints.CallKey.Length > 0,
+                    HasRelayKey = _activeHints != null && _activeHints.RelayKey != null,
+                    RelayEndpointCount = _activeHints != null && _activeHints.RelayEndpoints != null
+                        ? _activeHints.RelayEndpoints.Count
+                        : 0,
+                    MediaLoop = _engine != null && _engine.IsMediaLoopRunning,
+                    DialDeadlineUtc = _outboundDialDeadlineUtc,
+                    LastCallTag = _lastCallTag,
+                    LastCallDecision = _lastCallDecision
+                };
+            }
+        }
 
         /// <summary>Media material for the active call; null for any other call or none yet.</summary>
         public CallMediaHints GetMediaHints(string callId)
@@ -148,12 +188,19 @@ namespace Unison.WhatsAppClient.Calls
                 stop = _engine;
                 _engine = new CallEngine(offer.CallId.Trim(), inbound: false);
                 dialing = _active;
+                _outboundDialDeadlineUtc = _utcNow() + ActiveCallEventPolicy.RingFreshWindow;
+                _outboundMuteV2Sent = false;
+                _lastCallTag = "offer";
+                _lastCallDecision = "Dialing";
             }
 
-            HangupEngine(stop);
+            TearDownEngine(stop);
             Note("offer dialing callId=" + dialing.CallId + " peer=" + peer);
             RaiseChanged();
-            _ = DropUnansweredRingAsync(dialing, _utcNow());
+            // Inbound only uses DropUnansweredRingAsync (silent clear). Outbound must
+            // hang up on the wire when nobody answers — otherwise the screen dies with
+            // no terminate and a second dial thinks nothing was up.
+            _ = WatchOutboundDialAsync(dialing);
         }
 
         public async Task EndActiveCallAsync(CancellationToken cancellationToken = default(CancellationToken))
@@ -213,6 +260,7 @@ namespace Unison.WhatsAppClient.Calls
                     {
                         _active = null;
                         _activeHints = null;
+                        _outboundMuteV2Sent = false;
                     }
                 }
 
@@ -312,6 +360,14 @@ namespace Unison.WhatsAppClient.Calls
 
             if (callEvent.IsSignalingControl || CallSignalingControl.IsControlTag(callEvent.ActionTag))
             {
+                if (string.Equals(callEvent.ActionTag, "preaccept", StringComparison.OrdinalIgnoreCase))
+                {
+                    Note(
+                        "status preaccept callId=" + callEvent.CallId +
+                        " from=" + (callEvent.ChatJid ?? callEvent.CallerJid ?? "-") +
+                        " phase=" + (_active != null ? _active.Phase.ToString() : "-"));
+                }
+
                 ApplyControl(callEvent);
                 return;
             }
@@ -319,6 +375,7 @@ namespace Unison.WhatsAppClient.Calls
             ActiveCallSnapshot rang = null;
             bool changed;
             bool actionWasConnect = false;
+            string rekeyPeerLid = null;
             CallEngine stop = null;
             lock (_gate)
             {
@@ -327,6 +384,14 @@ namespace Unison.WhatsAppClient.Calls
                     _isSelfJid(callEvent.CallerJid),
                     _active,
                     _utcNow());
+                _lastCallTag = callEvent.ActionTag;
+                _lastCallDecision = action.ToString();
+                Note(
+                    "decide action=" + action +
+                    " callId=" + callEvent.CallId +
+                    " tag=" + (callEvent.ActionTag ?? "-") +
+                    " kind=" + callEvent.Kind +
+                    " phase=" + (_active != null ? _active.Phase.ToString() : "-"));
                 switch (action)
                 {
                     case ActiveCallEventAction.Ring:
@@ -357,6 +422,7 @@ namespace Unison.WhatsAppClient.Calls
                             signalingToJid: wireTo);
                         _acceptPendingCallId = null;
                         _activeHints = null;
+                        _outboundMuteV2Sent = false;
                         stop = _engine;
                         _engine = new CallEngine(callEvent.CallId.Trim(), inbound: true);
                         MergeHints(callEvent.MediaHints);
@@ -365,32 +431,73 @@ namespace Unison.WhatsAppClient.Calls
                         break;
                     case ActiveCallEventAction.Connect:
                         // Peer accepted our outbound offer — media path + Active timer.
+                        Note(
+                            "status connect callId=" + callEvent.CallId +
+                            " tag=" + (callEvent.ActionTag ?? "-"));
                         _active = _active.With(
                             phase: ActiveCallPhase.Active,
                             connectedAtUtc: _utcNow());
                         MergeHints(callEvent.MediaHints);
                         actionWasConnect = true;
                         changed = true;
+                        // Outbound accept: answering peer is outer from / chat, never
+                        // call-creator (CallerJid often falls back to creator when child
+                        // has no from=) — that rekeyed recv to our own LID and broke audio.
+                        rekeyPeerLid = CallMediaIdentity.ResolveAnsweringPeerForRekey(
+                            _active != null ? _active.PeerJid : null,
+                            callEvent.ChatJid,
+                            callEvent.CallerJid,
+                            !string.IsNullOrWhiteSpace(callEvent.CallCreatorJid)
+                                ? callEvent.CallCreatorJid
+                                : WireCreator(_active),
+                            callEvent.MediaHints != null
+                                ? callEvent.MediaHints.RelayPeerJid
+                                : null);
                         break;
                     case ActiveCallEventAction.End:
+                        // No EndActiveCallAsync path — live status tore the screen down.
+                        Note(
+                            "status end callId=" + callEvent.CallId +
+                            " kind=" + callEvent.Kind +
+                            " tag=" + (callEvent.ActionTag ?? "-") +
+                            " reason=" + (callEvent.Reason ?? "-") +
+                            " phase=" + (_active != null ? _active.Phase.ToString() : "-"));
                         _active = null;
                         _acceptPendingCallId = null;
                         _activeHints = null;
+                        _outboundMuteV2Sent = false;
                         stop = _engine;
                         _engine = null;
                         changed = true;
                         break;
                     default:
+                        if (_active != null &&
+                            !_active.IsInbound &&
+                            _active.Phase == ActiveCallPhase.Dialing &&
+                            IsActiveCall(callEvent.CallId))
+                        {
+                            Note(
+                                "status ignored while dialing callId=" + callEvent.CallId +
+                                " kind=" + callEvent.Kind +
+                                " tag=" + (callEvent.ActionTag ?? "-") +
+                                " action=" + action);
+                        }
+
                         changed = false;
                         break;
                 }
             }
 
-            HangupEngine(stop);
+            TearDownEngine(stop);
 
             if (changed)
             {
                 RaiseChanged();
+            }
+
+            if (!string.IsNullOrWhiteSpace(rekeyPeerLid))
+            {
+                TryRekeyMediaPeer(rekeyPeerLid);
             }
 
             if (actionWasConnect)
@@ -405,18 +512,50 @@ namespace Unison.WhatsAppClient.Calls
             }
         }
 
-        /// <summary>mute_v2 → deferred accept; relaylatency → echo probes; any → merge relay.</summary>
+        /// <summary>
+        /// mute_v2 → deferred accept; relaylatency → echo probes; relay/transport → merge +
+        /// maybeStartMedia (meowcaller: media once callKey + relay endpoints are known).
+        /// Peer signals while we are still Dialing extend the outbound dial watchdog.
+        /// </summary>
         private void ApplyControl(CallEventNotifyRequest callEvent)
         {
             ActiveCallSnapshot target = null;
+            bool kickMedia = false;
+            bool hasCallKey = false;
+            bool hasRelayKey = false;
+            int endpointCount = 0;
             lock (_gate)
             {
+                _lastCallTag = callEvent.ActionTag;
+                _lastCallDecision = "control";
                 if (IsActiveCall(callEvent.CallId))
                 {
                     MergeHints(callEvent.MediaHints);
                     target = _active;
+                    hasCallKey = _activeHints != null &&
+                                 _activeHints.CallKey != null &&
+                                 _activeHints.CallKey.Length > 0;
+                    hasRelayKey = _activeHints != null && _activeHints.RelayKey != null;
+                    endpointCount = _activeHints != null && _activeHints.RelayEndpoints != null
+                        ? _activeHints.RelayEndpoints.Count
+                        : 0;
+                    kickMedia = HasUsableRelayHints(_activeHints);
+                    if (target != null &&
+                        !target.IsInbound &&
+                        target.Phase == ActiveCallPhase.Dialing)
+                    {
+                        ExtendOutboundDialDeadlineLocked(callEvent.ActionTag ?? "peer-signal");
+                    }
                 }
             }
+
+            Note(
+                "control tag=" + (callEvent.ActionTag ?? "-") +
+                " callId=" + (callEvent.CallId ?? "-") +
+                " hasCallKey=" + hasCallKey +
+                " hasRelayKey=" + hasRelayKey +
+                " endpoints=" + endpointCount +
+                " kickMedia=" + kickMedia);
 
             if (string.Equals(callEvent.ActionTag, "mute_v2", StringComparison.OrdinalIgnoreCase))
             {
@@ -434,7 +573,82 @@ namespace Unison.WhatsAppClient.Calls
                     KickRelayLatency(target, probe);
                 }
             }
+
+            // Offer-ack <relay> / later transport may land before or after accept — re-kick.
+            if (kickMedia)
+            {
+                KickRelayMedia();
+            }
+
+            if (callEvent.MediaHints != null &&
+                !string.IsNullOrWhiteSpace(callEvent.MediaHints.RelayPeerJid))
+            {
+                TryRekeyMediaPeer(callEvent.MediaHints.RelayPeerJid);
+            }
         }
+
+        /// <summary>meowcaller RekeyRecv after accept/transport elects a peer device LID.</summary>
+        private void TryRekeyMediaPeer(string signaledPeer)
+        {
+            if (string.IsNullOrWhiteSpace(signaledPeer))
+            {
+                return;
+            }
+
+            CallEngine engine;
+            string current;
+            string selfLid;
+            lock (_gate)
+            {
+                engine = _engine;
+                current = _activeHints != null && !string.IsNullOrWhiteSpace(_activeHints.RelayPeerJid)
+                    ? _activeHints.RelayPeerJid
+                    : (_active != null ? _active.PeerJid : null);
+                selfLid = WireCreator(_active);
+                if (string.IsNullOrWhiteSpace(selfLid) && _selfLid != null)
+                {
+                    selfLid = _selfLid();
+                }
+            }
+
+            // Never rekey recv to our own call-creator LID (broke outbound after accept).
+            if (CallMediaIdentity.IsSameLidAccount(signaledPeer, selfLid))
+            {
+                Note("rekey skipped — signaled peer is self " + signaledPeer.Trim());
+                return;
+            }
+
+            string next = CallMediaIdentity.PreferQualifiedPeer(current, signaledPeer);
+            if (string.IsNullOrWhiteSpace(next) ||
+                CallMediaIdentity.IsSameLidAccount(next, selfLid))
+            {
+                return;
+            }
+
+            lock (_gate)
+            {
+                if (_activeHints == null)
+                {
+                    _activeHints = new CallMediaHints();
+                }
+
+                _activeHints.RelayPeerJid = next;
+            }
+
+            if (engine != null && engine.TryRekeyRecv(next))
+            {
+                Note("rekeyed media to peer=" + next);
+            }
+        }
+
+        /// <summary>Same gate as <see cref="RunRelayMediaAsync"/>: callKey + relay key + endpoints.</summary>
+        private static bool HasUsableRelayHints(CallMediaHints hints) =>
+            hints != null &&
+            hints.CallKey != null &&
+            hints.CallKey.Length > 0 &&
+            hints.RelayKey != null &&
+            hints.RelayEndpoints != null &&
+            hints.RelayEndpoints.Count > 0;
 
         private void KickRelayLatency(ActiveCallSnapshot call, CallRelayLatencyCandidate probe)
         {
@@ -601,19 +815,123 @@ namespace Unison.WhatsAppClient.Calls
                     return;
                 }
 
+                Note("ring timeout callId=" + ringing.CallId);
                 _active = null;
                 _activeHints = null;
                 stop = _engine;
                 _engine = null;
             }
 
-            HangupEngine(stop);
+            TearDownEngine(stop);
             RaiseChanged();
         }
+
+        /// <summary>
+        /// Outbound dialing watchdog. Deadline starts at RingFreshWindow and is pushed out
+        /// when the peer signals (preaccept / relaylatency / relay / transport) so a late
+        /// accept under load is not killed by a fixed 60s terminate.
+        /// </summary>
+        private async Task WatchOutboundDialAsync(ActiveCallSnapshot dialing)
+        {
+            while (true)
+            {
+                TimeSpan left;
+                lock (_gate)
+                {
+                    if (!IsOutboundDialing(dialing.CallId))
+                    {
+                        return;
+                    }
+
+                    left = _outboundDialDeadlineUtc - _utcNow();
+                }
+
+                if (left <= TimeSpan.Zero)
+                {
+                    break;
+                }
+
+                TimeSpan slice = left > TimeSpan.FromSeconds(2) ? TimeSpan.FromSeconds(2) : left;
+                await _delay(slice).ConfigureAwait(false);
+            }
+
+            lock (_gate)
+            {
+                if (!IsOutboundDialing(dialing.CallId))
+                {
+                    return;
+                }
+            }
+
+            Note("dial timeout callId=" + dialing.CallId + " — terminating");
+            await EndActiveCallAsync().ConfigureAwait(false);
+        }
+
+        /// <summary>Caller holds _gate.</summary>
+        private void ExtendOutboundDialDeadlineLocked(string reason)
+        {
+            DateTime next = _utcNow() + TimeSpan.FromSeconds(45);
+            if (next <= _outboundDialDeadlineUtc)
+            {
+                return;
+            }
+
+            _outboundDialDeadlineUtc = next;
+            Note(
+                "dial deadline extended reason=" + reason +
+                " callId=" + (_active != null ? _active.CallId : "-") +
+                " until=" + next.ToString("o"));
+        }
+
+        /// <summary>Caller holds _gate.</summary>
+        private bool IsOutboundDialing(string callId) =>
+            _active != null &&
+            !_active.IsInbound &&
+            _active.Phase == ActiveCallPhase.Dialing &&
+            !string.IsNullOrWhiteSpace(callId) &&
+            string.Equals(_active.CallId, callId.Trim(), StringComparison.Ordinal);
 
         private void KickRelayMedia()
         {
             _ = RunRelayMediaAsync();
+        }
+
+        /// <summary>Once per outbound call after media loop starts (meowcaller mute_v2).</summary>
+        private void KickOutboundMuteV2Unmuted(ActiveCallSnapshot call)
+        {
+            if (call == null || call.IsInbound)
+            {
+                return;
+            }
+
+            lock (_gate)
+            {
+                if (_outboundMuteV2Sent || !IsActiveCall(call.CallId))
+                {
+                    return;
+                }
+
+                _outboundMuteV2Sent = true;
+            }
+
+            try
+            {
+                Note("mute_v2 outbound mute-state=0 callId=" + call.CallId);
+                Task task = _signaling.SendMuteV2Async(
+                    call.CallId,
+                    WireTo(call),
+                    WireCreator(call),
+                    "0",
+                    CancellationToken.None);
+                if (task != null && !task.IsCompleted)
+                {
+                    _ = ObserveSignalAsync(task, call.CallId);
+                }
+            }
+            catch (Exception ex)
+            {
+                Note("mute_v2 outbound failed callId=" + call.CallId + " — " + ex.Message);
+            }
         }
 
         private async Task RunRelayMediaAsync()
@@ -621,94 +939,247 @@ namespace Unison.WhatsAppClient.Calls
             CallEngine engine;
             CallMediaHints hints;
             ActiveCallSnapshot active;
+            CancellationTokenSource connectCts;
             lock (_gate)
             {
                 engine = _engine;
                 hints = _activeHints;
                 active = _active;
+                if (engine != null && engine.IsMediaLoopRunning)
+                {
+                    Note("relay media skipped — already running callId=" +
+                         (active != null ? active.CallId : "-"));
+                    return;
+                }
+
+                // meowcaller maybeStartMedia is once: do not cancel a live handshake for
+                // every preaccept/relaylatency/transport (that caused DTLS storms).
+                if (_mediaConnectBusy != 0)
+                {
+                    Note("relay media skipped — connect in flight callId=" +
+                         (active != null ? active.CallId : "-"));
+                    return;
+                }
+
+                _mediaConnectBusy = 1;
+                connectCts = new CancellationTokenSource();
+                _mediaConnectCts = connectCts;
             }
 
-            if (engine == null || active == null || _io == null)
-            {
-                Note("relay media skipped — no engine/io");
-                return;
-            }
-
-            string selfLid = _selfLid != null ? _selfLid() : null;
-            RelayMediaConfig config = RelayMediaConfigMapper.From(
-                hints, active.CallId, selfLid, WireTo(active), inbound: active.IsInbound);
-            if (config == null || config.RelayKey == null || config.Endpoints.Count == 0)
-            {
-                Note("relay media skipped — missing relay hints callId=" + active.CallId);
-                return;
-            }
-
-            RelayMediaEndpoint endpoint = RelayMediaEndpointSelector.Select(
-                config.Endpoints, config.Inbound);
-            IPEndPoint remote = RelayMediaLoop.ToEndPoint(endpoint);
-            if (remote == null)
-            {
-                Note("relay media skipped — bad endpoint callId=" + active.CallId);
-                return;
-            }
-
-            ICallUdpTransport udp = null;
-            ICallAudioSource source = null;
-            ICallAudioSink sink = null;
             try
             {
-                udp = _io.CreateUdpTransport();
-                Note("relay media connect callId=" + active.CallId + " to=" + remote);
-                RelayMediaChannel channel = await RelayMediaChannel
-                    .ConnectAsync(udp, remote, CancellationToken.None, ownsUdp: true)
-                    .ConfigureAwait(false);
-                udp = null; // owned by channel
-
-                source = await StartAudioSourceAsync().ConfigureAwait(false);
-                sink = await StartAudioSinkAsync().ConfigureAwait(false);
-
-                ICallAudioSource capture = source;
-                engine.StartRelayMedia(channel, config, new RelayMediaOptions
+                if (engine == null || active == null || _io == null)
                 {
-                    Encoder = new MlowEncoder(),
-                    Decoder = sink != null ? new MlowDecoder() : null,
-                    Source = source,
-                    Sink = sink,
-                    NextFrame = () => IsActiveMuted() ? null : (capture != null ? capture.TryReadFrame() : null)
-                });
-                source = null; // owned by CallEngine via options
-                sink = null;
-                Note("relay media loop started callId=" + active.CallId);
-            }
-            catch (Exception ex)
-            {
-                Note("relay media failed callId=" + active.CallId + " — " + ex.Message);
-                if (udp != null)
+                    Note("relay media skipped — no engine/io");
+                    return;
+                }
+
+                // E2E-SRTP self must keep companion :device. Host SelfLid is often
+                // JidHelper.Normalize'd (bare) — FormatE2E would then key as :0 while the
+                // peer decrypts with offer call-creator (:n). Prefer WireCreator outbound.
+                string selfLid = CallMediaIdentity.ResolveSelfLid(
+                    active.IsInbound,
+                    WireCreator(active),
+                    _selfLid != null ? _selfLid() : null);
+                RelayMediaConfig config = RelayMediaConfigMapper.From(
+                    hints, active.CallId, selfLid, WireTo(active), inbound: active.IsInbound);
+                bool missingCallKey = config == null ||
+                                      config.CallKey == null ||
+                                      config.CallKey.Length == 0;
+                bool missingRelay = config == null ||
+                                    config.RelayKey == null ||
+                                    config.Endpoints.Count == 0;
+                if (missingCallKey || missingRelay)
                 {
+                    Note(
+                        "relay media skipped — missing relay hints callId=" + active.CallId +
+                        " hasCallKey=" + !missingCallKey +
+                        " hasRelayKey=" + (config != null && config.RelayKey != null) +
+                        " endpoints=" + (config != null ? config.Endpoints.Count : 0));
+                    return;
+                }
+
+                RelayMediaEndpoint endpoint = RelayMediaEndpointSelector.Select(
+                    config.Endpoints, config.Inbound);
+                IPEndPoint remote = RelayMediaLoop.ToEndPoint(endpoint);
+                if (remote == null)
+                {
+                    Note("relay media skipped — bad endpoint callId=" + active.CallId);
+                    return;
+                }
+
+                ICallUdpTransport udp = null;
+                ICallAudioSource source = null;
+                ICallAudioSink sink = null;
+                try
+                {
+                    udp = _io.CreateUdpTransport();
+                    Note("relay media connect callId=" + active.CallId + " to=" + remote);
+                    RelayMediaChannel channel = await RelayMediaChannel
+                        .ConnectAsync(udp, remote, connectCts.Token, ownsUdp: true)
+                        .ConfigureAwait(false);
+                    udp = null; // owned by channel
+
+                    lock (_gate)
+                    {
+                        if (!ReferenceEquals(_engine, engine) ||
+                            _active == null ||
+                            !string.Equals(_active.CallId, active.CallId, StringComparison.Ordinal) ||
+                            engine.IsMediaLoopRunning)
+                        {
+                            try
+                            {
+                                channel.Dispose();
+                            }
+                            catch
+                            {
+                            }
+
+                            Note(
+                                engine.IsMediaLoopRunning
+                                    ? "relay media abandoned — already running callId=" + active.CallId
+                                    : "relay media abandoned — call ended during connect callId=" + active.CallId);
+                            return;
+                        }
+                    }
+
+                    source = await StartAudioSourceAsync().ConfigureAwait(false);
+                    sink = await StartAudioSinkAsync().ConfigureAwait(false);
+
+                    ICallAudioSource capture = source;
+                    bool started;
                     try
                     {
-                        udp.Dispose();
+                        Note(
+                            "relay media start callId=" + active.CallId +
+                            " endpoint=" + remote +
+                            " tokenId=" + endpoint.TokenId +
+                            " authTokenId=" + endpoint.AuthTokenId +
+                            " isFna=" + endpoint.IsFna +
+                            " hasSelfLid=" + !string.IsNullOrWhiteSpace(selfLid) +
+                            " hasPeerLid=" + !string.IsNullOrWhiteSpace(WireTo(active)) +
+                            " capture=" + (source != null) +
+                            " playback=" + (sink != null));
+                        started = engine.StartRelayMedia(channel, config, new RelayMediaOptions
+                        {
+                            Encoder = new MlowEncoder(),
+                            Decoder = sink != null ? new MlowDecoder() : null,
+                            Source = source,
+                            Sink = sink,
+                            NextFrame = () => IsActiveMuted()
+                                ? null
+                                : (capture != null ? capture.TryReadFrame() : null),
+                            Log = line => Note("relay loop " + line)
+                        });
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        try
+                        {
+                            channel.Dispose();
+                        }
+                        catch
+                        {
+                        }
+
+                        Note("relay media abandoned — engine ended callId=" + active.CallId);
+                        return;
+                    }
+
+                    if (!started)
+                    {
+                        try
+                        {
+                            channel.Dispose();
+                        }
+                        catch
+                        {
+                        }
+
+                        try
+                        {
+                            source?.Dispose();
+                        }
+                        catch
+                        {
+                        }
+
+                        try
+                        {
+                            sink?.Dispose();
+                        }
+                        catch
+                        {
+                        }
+
+                        source = null;
+                        sink = null;
+                        Note("relay media skipped — already running after connect callId=" + active.CallId);
+                        return;
+                    }
+
+                    source = null; // owned by CallEngine via options
+                    sink = null;
+                    Note("relay media loop started callId=" + active.CallId);
+                    // meowcaller: first mute_v2 mute-state=0 unlocks callee deferred accept.
+                    if (!active.IsInbound)
+                    {
+                        KickOutboundMuteV2Unmuted(active);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    Note("relay media connect cancelled callId=" + active.CallId);
+                    if (udp != null)
+                    {
+                        try
+                        {
+                            udp.Dispose();
+                        }
+                        catch
+                        {
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Note("relay media failed callId=" + active.CallId + " — " + ex.Message);
+                    if (udp != null)
+                    {
+                        try
+                        {
+                            udp.Dispose();
+                        }
+                        catch
+                        {
+                        }
+                    }
+
+                    try
+                    {
+                        source?.Dispose();
+                    }
+                    catch
+                    {
+                    }
+
+                    try
+                    {
+                        sink?.Dispose();
                     }
                     catch
                     {
                     }
                 }
+            }
+            finally
+            {
+                lock (_gate)
+                {
+                    _mediaConnectBusy = 0;
+                }
 
-                try
-                {
-                    source?.Dispose();
-                }
-                catch
-                {
-                }
-
-                try
-                {
-                    sink?.Dispose();
-                }
-                catch
-                {
-                }
+                ClearMediaConnectCts(connectCts);
             }
         }
 
@@ -769,13 +1240,73 @@ namespace Unison.WhatsAppClient.Calls
         private void StopEngine()
         {
             CallEngine engine;
+            CancellationTokenSource connectCts;
             lock (_gate)
             {
                 engine = _engine;
                 _engine = null;
+                connectCts = _mediaConnectCts;
+                _mediaConnectCts = null;
             }
 
+            CancelAndDisposeCts(connectCts);
             HangupEngine(engine);
+        }
+
+        /// <summary>Cancel in-flight media connect, then hang up the engine (if any).</summary>
+        private void TearDownEngine(CallEngine engine)
+        {
+            CancellationTokenSource connectCts;
+            lock (_gate)
+            {
+                connectCts = _mediaConnectCts;
+                _mediaConnectCts = null;
+            }
+
+            CancelAndDisposeCts(connectCts);
+            HangupEngine(engine);
+        }
+
+        private void ClearMediaConnectCts(CancellationTokenSource connectCts)
+        {
+            if (connectCts == null)
+            {
+                return;
+            }
+
+            lock (_gate)
+            {
+                if (ReferenceEquals(_mediaConnectCts, connectCts))
+                {
+                    _mediaConnectCts = null;
+                }
+            }
+
+            CancelAndDisposeCts(connectCts);
+        }
+
+        private static void CancelAndDisposeCts(CancellationTokenSource cts)
+        {
+            if (cts == null)
+            {
+                return;
+            }
+
+            try
+            {
+                cts.Cancel();
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                cts.Dispose();
+            }
+            catch
+            {
+            }
         }
 
         private static void HangupEngine(CallEngine engine)

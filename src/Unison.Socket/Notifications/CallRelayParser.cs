@@ -96,7 +96,10 @@ namespace Unison.Socket.Notifications
 
         private static CallRelayInfo ParseRelay(BinaryNode relay)
         {
-            var info = new CallRelayInfo();
+            var info = new CallRelayInfo
+            {
+                CallId = relay.GetAttribute("call-id")
+            };
             string peerPid = relay.GetAttribute("peer_pid");
 
             foreach (BinaryNode child in Children(relay))

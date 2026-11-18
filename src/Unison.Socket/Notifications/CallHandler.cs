@@ -94,7 +94,15 @@ namespace Unison.Socket.Notifications
             var info = children[0];
             var status = CallStatusReader.Read(info);
 
+            // Status replies: prefer the action's from, then the outer <call from>
+            // (answering peer). Do not fall back to call-creator first — on outbound
+            // accept that is us and poisoned media RekeyRecv to our own LID.
             var from = info.GetAttribute("from");
+            if (string.IsNullOrEmpty(from))
+            {
+                from = node.GetAttribute("from");
+            }
+
             if (string.IsNullOrEmpty(from))
             {
                 from = info.GetAttribute("call-creator");
@@ -110,12 +118,25 @@ namespace Unison.Socket.Notifications
                 Offline = !string.IsNullOrEmpty(node.GetAttribute("offline")),
                 DurationSeconds = ReadDurationSeconds(info),
                 ActionTag = info.Tag,
+                Reason = FirstNonEmpty(
+                    info.GetAttribute("reason"),
+                    info.GetAttribute("terminate_reason")),
                 HasEncryptedPayload = info.GetChild("enc") != null,
                 OpaqueChildCount = CountChildren(info),
                 CallCreator = info.GetAttribute("call-creator"),
                 Relay = CallRelayParser.FindRelay(info),
                 RelayLatencyProbes = CallRelayParser.ReadLatencyProbes(info)
             };
+
+            // Log every action (preaccept/relaylatency included) — otherwise outbound
+            // dialing looks "stuck" when the peer actually rang and we dropped the tags.
+            _log.Info(
+                "[Call] status " + (info.Tag ?? "-") +
+                " callId=" + (call.Id ?? "-") +
+                " statusEnum=" + status +
+                " reason=" + (call.Reason ?? "-") +
+                " from=" + (call.ChatId ?? call.From ?? "-") +
+                " creator=" + (call.CallCreator ?? "-"));
 
             if (status == CallStatus.Offer)
             {
@@ -182,6 +203,16 @@ namespace Unison.Socket.Notifications
         {
             long parsed;
             return long.TryParse(value, out parsed) ? parsed : 0;
+        }
+
+        private static string FirstNonEmpty(string a, string b)
+        {
+            if (!string.IsNullOrEmpty(a))
+            {
+                return a;
+            }
+
+            return string.IsNullOrEmpty(b) ? null : b;
         }
 
         /// <summary>

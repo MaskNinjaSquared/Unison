@@ -7,6 +7,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Unison.Voip.Engine.Media;
 using Unison.Voip.Engine.Relay;
 
 namespace Unison.Voip.Engine
@@ -34,6 +35,7 @@ namespace Unison.Voip.Engine
         private Task _mediaTask;
         private IRelayMediaPipe _mediaPipe;
         private RelayMediaOptions _mediaOptions;
+        private MediaPipeline _mediaPipeline;
 
         public CallEngine(string callId, bool inbound)
         {
@@ -89,6 +91,18 @@ namespace Unison.Voip.Engine
 
         /// <summary>Real I/O not ported — hosts keep IsMediaAvailable false.</summary>
         public bool IsMediaReady => false;
+
+        /// <summary>True while a relay media loop task is running.</summary>
+        public bool IsMediaLoopRunning
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _mediaTask != null;
+                }
+            }
+        }
 
         public void OnOfferMediaHints()
         {
@@ -183,9 +197,10 @@ namespace Unison.Voip.Engine
         /// <summary>
         /// Starts the relay media loop over an already-open DataChannel. Without an
         /// encoder in <paramref name="options"/> it only holds the allocation.
-        /// Idempotent: a second call is ignored while a loop is running.
+        /// Returns false when a loop is already running (caller must dispose
+        /// <paramref name="pipe"/>); throws when the engine has ended.
         /// </summary>
-        public void StartRelayMedia(
+        public bool StartRelayMedia(
             IRelayMediaPipe pipe,
             RelayMediaConfig config,
             RelayMediaOptions options = null)
@@ -205,15 +220,41 @@ namespace Unison.Voip.Engine
                 EnsureNotEnded();
                 if (_mediaTask != null)
                 {
-                    return;
+                    return false;
                 }
 
                 _mediaPipe = pipe;
                 _mediaOptions = options;
+                _mediaPipeline = RelayMediaLoop.CreateMediaPipeline(config);
                 _mediaCts = new CancellationTokenSource();
                 CancellationToken ct = _mediaCts.Token;
-                _mediaTask = Task.Run(() => RelayMediaLoop.RunAsync(pipe, config, options, ct));
+                MediaPipeline media = _mediaPipeline;
+                _mediaTask = Task.Run(() => RelayMediaLoop.RunAsync(pipe, config, options, ct, media));
+                return true;
             }
+        }
+
+        /// <summary>meowcaller RekeyRecv while the media loop is live; no-op before start.</summary>
+        public bool TryRekeyRecv(string peerLid)
+        {
+            if (string.IsNullOrWhiteSpace(peerLid))
+            {
+                return false;
+            }
+
+            MediaPipeline media;
+            lock (_gate)
+            {
+                media = _mediaPipeline;
+            }
+
+            if (media == null)
+            {
+                return false;
+            }
+
+            media.RekeyRecv(peerLid.Trim());
+            return true;
         }
 
         public void StopRelayMedia()
@@ -232,6 +273,7 @@ namespace Unison.Voip.Engine
                 _mediaTask = null;
                 _mediaPipe = null;
                 _mediaOptions = null;
+                _mediaPipeline = null;
             }
 
             if (cts != null)

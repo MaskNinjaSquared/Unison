@@ -62,6 +62,25 @@ namespace Unison.Core.Tests.Voip.Relay
             }
         }
 
+        [Fact]
+        public void UdpDatagramTransport_dispose_while_receive_returns_minus_one()
+        {
+            // Hangup during DTLS pump must not throw from Receive — BC treats -1 as timeout.
+            CrossLinkedUdpPair pair = CrossLinkedUdpPair.Create();
+            pair.Client.BindAsync(CancellationToken.None).GetAwaiter().GetResult();
+            var remote = new IPEndPoint(IPAddress.Loopback, 1);
+            var transport = new UdpDatagramTransport(pair.Client, remote);
+            transport.StartPump();
+
+            var buf = new byte[16];
+            Task<int> receive = Task.Run(() => transport.Receive(buf, 0, buf.Length, 5000));
+            Thread.Sleep(50);
+            transport.Dispose();
+
+            Assert.Equal(-1, receive.GetAwaiter().GetResult());
+            Assert.Equal(-1, transport.Receive(buf, 0, buf.Length, 10));
+        }
+
         private static byte[] Slice(byte[] buf, int n)
         {
             var copy = new byte[n];

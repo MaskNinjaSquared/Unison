@@ -1678,7 +1678,9 @@ Disable after diagnosing: keeping it on slows the app.</value>
   <data name="ChatBackground_ConversationThemeTitle.Text" xml:space="preserve">
     <value>Conversation Theme</value>
   </data>
-  <data name="ChatBackground_Back.Text" xml:space="preserve">
+  <data name="ChatBackground_WallpaperAppBar.Label" xml:space="preserve">
+    <value>Wallpaper</value>
+  </data>  <data name="ChatBackground_Back.Text" xml:space="preserve">
     <value>Back</value>
   </data>
   <data name="ChatBackground_Wallpaper.Text" xml:space="preserve">

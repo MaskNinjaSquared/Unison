@@ -146,56 +146,6 @@
             </Setter>
         </Style>
 
-        <!-- WP8-style Legacy strip: circled glyph + caption (shared control; no Legacy-only ThemeResource). -->
-        <Style x:Key="ChatBackgroundPickerLegacyBarButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="0"/>
-            <Setter Property="Width" Value="72"/>
-            <Setter Property="Height" Value="54"/>
-            <Setter Property="Margin" Value="9,0"/>
-            <Setter Property="MinWidth" Value="0"/>
-            <Setter Property="MinHeight" Value="0"/>
-            <Setter Property="HorizontalAlignment" Value="Center"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="HorizontalContentAlignment" Value="Center"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-            <Setter Property="UseSystemFocusVisuals" Value="False"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Root" Background="Transparent">
-                            <VisualStateManager.VisualStateGroups>
-                                <VisualStateGroup x:Name="CommonStates">
-                                    <VisualState x:Name="Normal"/>
-                                    <VisualState x:Name="PointerOver">
-                                        <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="Root"
-                                                             Storyboard.TargetProperty="Opacity"
-                                                             To="0.85"
-                                                             Duration="0"/>
-                                        </Storyboard>
-                                    </VisualState>
-                                    <VisualState x:Name="Pressed">
-                                        <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="Root"
-                                                             Storyboard.TargetProperty="Opacity"
-                                                             To="0.55"
-                                                             Duration="0"/>
-                                        </Storyboard>
-                                    </VisualState>
-                                </VisualStateGroup>
-                            </VisualStateManager.VisualStateGroups>
-                            <ContentPresenter HorizontalAlignment="Center"
-                                              VerticalAlignment="Center"
-                                              Content="{TemplateBinding Content}"
-                                              Foreground="{TemplateBinding Foreground}"/>
-                        </Border>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
     </UserControl.Resources>
 
     <!-- Opaque pane fill (InputBar brush is translucent in dark themes). -->
@@ -206,7 +156,7 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Unison / WhatsApp: same height as ChatSurface header -->
+        <!-- Unison / WhatsApp chrome. Legacy collapses this and hosts the green CommandBar outside. -->
         <Grid x:Name="ModernHeader"
               Grid.Row="0"
               Height="64"
@@ -418,7 +368,7 @@
             </StackPanel>
         </ScrollViewer>
 
-        <!-- Unison / WhatsApp: ChatDetailInfo-style footer -->
+        <!-- Unison / WhatsApp footer. Legacy hosts its own green CommandBar outside. -->
         <Grid x:Name="ModernFooter"
               Grid.Row="2"
               Height="64"
@@ -446,70 +396,6 @@
                                    Foreground="White"
                                    Margin="0,2,0,0"
                                    TextAlignment="Center"/>
-                    </StackPanel>
-                </Button>
-            </StackPanel>
-        </Grid>
-
-        <!-- Legacy WP8: voltar + wallpaper -->
-        <Grid x:Name="LegacyFooter"
-              Grid.Row="2"
-              Height="54"
-              Visibility="Collapsed"
-              Background="{ThemeResource ChatDetailHeaderBrush}">
-            <StackPanel Orientation="Horizontal"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Stretch">
-                <Button x:Name="LegacyBackButton"
-                        Style="{StaticResource ChatBackgroundPickerLegacyBarButtonStyle}"
-                        Click="BackButton_Click"
-                        ToolTipService.ToolTip="Back">
-                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <Grid Height="40" Width="40" HorizontalAlignment="Center">
-                            <Ellipse Width="40" Height="40"
-                                     Stroke="White"
-                                     StrokeThickness="2"
-                                     HorizontalAlignment="Center"
-                                     VerticalAlignment="Center"/>
-                            <FontIcon FontFamily="{StaticResource IconFont}"
-                                      Glyph="&#xE72B;"
-                                      FontSize="16"
-                                      HorizontalAlignment="Center"
-                                      VerticalAlignment="Center"
-                                      Foreground="White"/>
-                        </Grid>
-                        <TextBlock x:Uid="ChatBackground_Back"
-                                   Text="Back"
-                                   FontSize="10"
-                                   Margin="0,2,0,0"
-                                   HorizontalAlignment="Center"
-                                   Foreground="White"/>
-                    </StackPanel>
-                </Button>
-                <Button x:Name="LegacyWallpaperButton"
-                        Style="{StaticResource ChatBackgroundPickerLegacyBarButtonStyle}"
-                        Click="WallpaperButton_Click"
-                        ToolTipService.ToolTip="Wallpaper">
-                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <Grid Height="40" Width="40" HorizontalAlignment="Center">
-                            <Ellipse Width="40" Height="40"
-                                     Stroke="White"
-                                     StrokeThickness="2"
-                                     HorizontalAlignment="Center"
-                                     VerticalAlignment="Center"/>
-                            <FontIcon FontFamily="{StaticResource IconFont}"
-                                      Glyph="&#xE91B;"
-                                      FontSize="16"
-                                      HorizontalAlignment="Center"
-                                      VerticalAlignment="Center"
-                                      Foreground="White"/>
-                        </Grid>
-                        <TextBlock x:Uid="ChatBackground_Wallpaper"
-                                   Text="Wallpaper"
-                                   FontSize="10"
-                                   Margin="0,2,0,0"
-                                   HorizontalAlignment="Center"
-                                   Foreground="White"/>
                     </StackPanel>
                 </Button>
             </StackPanel>

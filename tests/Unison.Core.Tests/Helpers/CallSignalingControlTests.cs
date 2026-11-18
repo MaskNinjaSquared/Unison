@@ -10,6 +10,8 @@ namespace Unison.Core.Tests.Helpers
         [InlineData("MUTE_V2")]
         [InlineData("relaylatency")]
         [InlineData("transport")]
+        [InlineData("preaccept")]
+        [InlineData("relay")]
         public void Control_tags_are_engine_only(string tag)
         {
             Assert.True(CallSignalingControl.IsControlTag(tag));

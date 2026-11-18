@@ -46,5 +46,16 @@ namespace Unison.Voip.Abstractions
             string relayName,
             byte[] addressBytes,
             CancellationToken cancellationToken);
+
+        /// <summary>
+        /// Outbound mute_v2 (meowcaller BuildMuteV2). First <c>mute-state=0</c> after
+        /// media unlocks the callee's deferred accept.
+        /// </summary>
+        Task SendMuteV2Async(
+            string callId,
+            string toJid,
+            string callCreatorJid,
+            string muteState,
+            CancellationToken cancellationToken);
     }
 }

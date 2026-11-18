@@ -35,6 +35,7 @@ namespace Unison.Uwp.Services
         private const string PreviousLogName = "runtime-previous.log";
         private const int MaxPendingLines = 240;
         private const int MaxRecentLines = 180;
+        private const int MaxCallTimelineLines = 40;
         private const int FlushBatchSize = 120;
         private const ulong MaxLogBytes = 768UL * 1024UL;
         private static readonly TimeSpan FlushInterval = TimeSpan.FromSeconds(2);
@@ -46,6 +47,7 @@ namespace Unison.Uwp.Services
         private readonly ConcurrentQueue<string> _pendingLines = new ConcurrentQueue<string>();
         private readonly object _recentLock = new object();
         private readonly Queue<string> _recentLines = new Queue<string>();
+        private readonly Queue<string> _callTimeline = new Queue<string>();
         private readonly SemaphoreSlim _flushLock = new SemaphoreSlim(1, 1);
         private readonly string _runId = Guid.NewGuid().ToString("N").Substring(0, 8);
         private Timer _flushTimer;
@@ -58,6 +60,7 @@ namespace Unison.Uwp.Services
         private long _uiHoldTimeoutCount;
         private string _lastHealthFingerprint;
         private IRuntimeSnapshotSource _snapshotSource;
+        private Func<CallRuntimeDiagnostics> _callDiagnosticsSource;
 
         public static RuntimeDiagnosticsService Instance
         {
@@ -72,6 +75,12 @@ namespace Unison.Uwp.Services
         public void AttachSnapshotSource(IRuntimeSnapshotSource source)
         {
             _snapshotSource = source;
+        }
+
+        /// <summary>Optional active-call fields for the health snapshot (CallFacade).</summary>
+        public void AttachCallDiagnosticsSource(Func<CallRuntimeDiagnostics> source)
+        {
+            _callDiagnosticsSource = source;
         }
 
         public bool IsVerboseLoggingEnabled => VerboseLog.IsEnabled;
@@ -148,6 +157,16 @@ namespace Unison.Uwp.Services
                     {
                         _recentLines.Dequeue();
                     }
+
+                    // Call lifecycle must survive ui-hold / offline flood in the shared ring.
+                    if (string.Equals(Clean(category), "call", StringComparison.Ordinal))
+                    {
+                        _callTimeline.Enqueue(line);
+                        while (_callTimeline.Count > MaxCallTimelineLines)
+                        {
+                            _callTimeline.Dequeue();
+                        }
+                    }
                 }
 
                 Debug.WriteLine("[Runtime] " + line);
@@ -180,6 +199,17 @@ namespace Unison.Uwp.Services
             }
         }
 
+        /// <summary>Pinned call|* lines that are not drowned by ui-hold flood.</summary>
+        public string GetCallTimelineText()
+        {
+            lock (_recentLock)
+            {
+                return _callTimeline.Count == 0
+                    ? string.Empty
+                    : string.Join(Environment.NewLine, _callTimeline.ToArray());
+            }
+        }
+
         public RuntimeDiagnosticsSnapshot CaptureSnapshot()
         {
             try
@@ -202,6 +232,7 @@ namespace Unison.Uwp.Services
 
                 RuntimeDiagnosticsSnapshot snapshot = source.CaptureRuntimeSnapshot();
                 snapshot.UiHoldTimeoutCount = UiHoldTimeoutCount;
+                ApplyCallDiagnostics(snapshot);
                 return snapshot;
             }
             catch (Exception ex)
@@ -382,9 +413,52 @@ namespace Unison.Uwp.Services
             sb.AppendLine(await ReadLogFileAsync(CurrentLogName));
             sb.AppendLine("=== SOCKET BROKER LOG ===");
             sb.AppendLine(await ReadRootLogFileAsync(SocketBrokerConstants.BrokerLogFile));
+            string callTimeline = GetCallTimelineText();
+            sb.AppendLine("=== CALL TIMELINE ===");
+            sb.AppendLine(string.IsNullOrWhiteSpace(callTimeline) ? "<empty>" : callTimeline);
             sb.AppendLine("=== RECENT IN-MEMORY EVENTS ===");
             sb.AppendLine(GetRecentText());
             return sb.ToString();
+        }
+
+        private void ApplyCallDiagnostics(RuntimeDiagnosticsSnapshot snapshot)
+        {
+            if (snapshot == null)
+            {
+                return;
+            }
+
+            Func<CallRuntimeDiagnostics> source = _callDiagnosticsSource;
+            if (source == null)
+            {
+                return;
+            }
+
+            CallRuntimeDiagnostics call;
+            try
+            {
+                call = source();
+            }
+            catch
+            {
+                return;
+            }
+
+            if (call == null)
+            {
+                return;
+            }
+
+            snapshot.CallId = call.CallId;
+            snapshot.CallPhase = call.Phase;
+            snapshot.CallIsInbound = call.IsInbound;
+            snapshot.CallHasCallKey = call.HasCallKey;
+            snapshot.CallHasRelayKey = call.HasRelayKey;
+            snapshot.CallRelayEndpointCount = call.RelayEndpointCount;
+            snapshot.CallMediaLoop = call.MediaLoop;
+            snapshot.CallDialDeadlineUtc = call.DialDeadlineUtc;
+            snapshot.CallLastTag = call.LastCallTag;
+            snapshot.CallLastDecision = call.LastCallDecision;
         }
 
         private static async Task RotateIfNeededAsync(StorageFolder folder, StorageFile current)

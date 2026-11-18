@@ -13,13 +13,13 @@ namespace Unison.Socket.UseCases.Calls
 {
     public static class CallStanzaBuilders
     {
-        /// <summary>meowcaller <c>CapabilityOffer</c> (offer / video preaccept).</summary>
+        /// <summary>meowcaller <c>CapabilityOffer</c> (offer / video preaccept) — byte 4 is 0xe4.</summary>
         public static readonly byte[] CapabilityOfferBlob =
-            { 0x01, 0x05, 0xf7, 0x09, 0xe0, 0xbb, 0x13 };
+            { 0x01, 0x05, 0xf7, 0x09, 0xe4, 0xbb, 0x13 };
 
         /// <summary>meowcaller <c>CapabilityPreaccept</c> (audio preaccept).</summary>
         public static readonly byte[] CapabilityPreacceptBlob =
-            { 0x01, 0x05, 0xf7, 0x09, 0xe0, 0xbb, 0x07 };
+            { 0x01, 0x05, 0xf7, 0x09, 0xe4, 0xbb, 0x07 };
 
         /// <summary>
         /// Eager prep on inbound offer (meowcaller <c>sendPreaccept</c>):
@@ -135,6 +135,38 @@ namespace Unison.Socket.UseCases.Calls
         }
 
         /// <summary>
+        /// meowcaller <c>BuildMuteV2</c>:
+        /// <c>&lt;call to=…&gt;&lt;mute_v2 call-id call-creator mute-state/&gt;&lt;/call&gt;</c>.
+        /// First outbound <c>mute-state=0</c> unlocks the callee's deferred accept.
+        /// </summary>
+        public static BinaryNode BuildMuteV2(
+            string callId,
+            string toJid,
+            string callCreatorJid,
+            string muteState,
+            string stanzaId = null,
+            string meJid = null)
+        {
+            Require(callId, nameof(callId));
+            Require(toJid, nameof(toJid));
+            Require(callCreatorJid, nameof(callCreatorJid));
+            if (string.IsNullOrEmpty(muteState))
+            {
+                throw new ArgumentException("muteState is required", nameof(muteState));
+            }
+
+            var action = new BinaryNode(
+                "mute_v2",
+                new Dictionary<string, string>
+                {
+                    { "call-id", callId },
+                    { "call-creator", callCreatorJid },
+                    { "mute-state", muteState }
+                });
+            return WrapCall(toJid, action, meJid, stanzaId);
+        }
+
+        /// <summary>
         /// <c>&lt;call id to=…&gt;&lt;terminate call-id call-creator [reason]/gt;&lt;/call&gt;</c>
         /// </summary>
         public static BinaryNode BuildTerminate(
@@ -244,7 +276,7 @@ namespace Unison.Socket.UseCases.Calls
 
                 if (same)
                 {
-                    cap = new byte[] { 0x01, 0x05, 0xf7, 0x09, 0xe0, 0xfa, 0x13 };
+                    cap = new byte[] { 0x01, 0x05, 0xf7, 0x09, 0xe4, 0xfa, 0x13 };
                 }
             }
 

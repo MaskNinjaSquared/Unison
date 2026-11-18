@@ -1,9 +1,9 @@
 // =============================================================================
 // ChatBackgroundPickerControl
 //
-// Unison/WhatsApp: title + close top-right; ChatDetailInfo-style footer (glyph
-// above, "Background" below). Legacy: WP8 bottom strip with Back + Wallpaper.
-// Sections: BACKGROUND preview, BACKGROUNDS gallery, PERSONALIZAR doodles.
+// Shared content for conversation theme picking. Unison/WhatsApp keep the
+// built-in modern header + footer. WhatsApp Legacy sets UseLegacyCommandBar and
+// hosts a real green pivot CommandBar around this control instead.
 // =============================================================================
 using System;
 using System.ComponentModel;
@@ -38,7 +38,10 @@ namespace Unison.Uwp.UI.Controls
             DataContextChanged += OnDataContextChanged;
         }
 
-        /// <summary>True on WhatsApp Legacy: bottom Back + Wallpaper; hide modern header/footer.</summary>
+        /// <summary>
+        /// True on WhatsApp Legacy: hide modern header/footer so the host can
+        /// compose a green <c>LegacyCommandBarStyle</c> strip (Back + Wallpaper).
+        /// </summary>
         public bool UseLegacyCommandBar
         {
             get { return (bool)GetValue(UseLegacyCommandBarProperty); }
@@ -127,15 +130,27 @@ namespace Unison.Uwp.UI.Controls
 
         private void ApplyChrome()
         {
-            if (ModernHeader == null || ModernFooter == null || LegacyFooter == null)
+            if (ModernHeader == null || ModernFooter == null)
             {
                 return;
             }
 
-            bool legacy = UseLegacyCommandBar;
-            ModernHeader.Visibility = legacy ? Visibility.Collapsed : Visibility.Visible;
-            ModernFooter.Visibility = legacy ? Visibility.Collapsed : Visibility.Visible;
-            LegacyFooter.Visibility = legacy ? Visibility.Visible : Visibility.Collapsed;
+            // Legacy shell owns the green CommandBar; this control is content only.
+            bool contentOnly = UseLegacyCommandBar;
+            ModernHeader.Visibility = contentOnly ? Visibility.Collapsed : Visibility.Visible;
+            ModernFooter.Visibility = contentOnly ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        /// <summary>Host CommandBar back: closes solid-color sheet first, then the picker.</summary>
+        public void RequestBack()
+        {
+            BackButton_Click(this, null);
+        }
+
+        /// <summary>Host CommandBar wallpaper action (same picker flow as the modern footer).</summary>
+        public void RequestPickWallpaper()
+        {
+            WallpaperButton_Click(this, null);
         }
 
         private void BackButton_Click(object sender, RoutedEventArgs e)

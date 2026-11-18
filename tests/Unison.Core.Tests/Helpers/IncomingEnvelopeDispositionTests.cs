@@ -126,6 +126,25 @@ namespace Unison.Core.Tests.Helpers
         }
 
         [Fact]
+        public void Encrypted_reaction_is_a_chat_control()
+        {
+            var message = new Message
+            {
+                EncReactionMessage = new Message.Types.EncReactionMessage
+                {
+                    TargetMessageKey = new MessageKey { Id = "target-enc" },
+                    EncPayload = Google.Protobuf.ByteString.CopyFrom(1, 2, 3),
+                    EncIv = Google.Protobuf.ByteString.CopyFrom(4, 5, 6)
+                }
+            };
+
+            Assert.Equal(
+                IncomingEnvelopeKind.Reaction,
+                IncomingEnvelopeDisposition.ClassifyChatControl(message));
+            Assert.True(IncomingReactionEnvelope.IsPayload(message));
+        }
+
+        [Fact]
         public void Wrapped_reaction_is_classified_after_unwrap()
         {
             var message = new Message

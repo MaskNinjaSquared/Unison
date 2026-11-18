@@ -61,15 +61,33 @@ namespace Unison.Voip.Engine.Relay
             try
             {
                 await udp.BindAsync(cancellationToken).ConfigureAwait(false);
-                DtlsTransport dtls = await Task.Run(
-                    () => DtlsRelayConnector.ConnectClient(udp, relay, TimeSpan.FromSeconds(12)),
-                    cancellationToken).ConfigureAwait(false);
+                // Cancel → dispose UDP so DTLS Receive returns -1 and the handshake aborts.
+                using (cancellationToken.Register(() =>
+                {
+                    try
+                    {
+                        udp.Dispose();
+                    }
+                    catch
+                    {
+                    }
+                }))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    DtlsTransport dtls = await Task.Run(
+                        () => DtlsRelayConnector.ConnectClient(udp, relay, TimeSpan.FromSeconds(12)),
+                        cancellationToken).ConfigureAwait(false);
 
-                var bytes = new DtlsByteTransport(dtls);
-                var sctp = new SctpAssociation(bytes, isClient: true);
-                await sctp.ConnectAsync(cancellationToken).ConfigureAwait(false);
-                DataChannel channel = sctp.OpenDataChannel(0, RelayPacketClassifier.DataChannelLabel);
-                return new RelayMediaChannel(udp, dtls, bytes, sctp, channel, ownsUdp);
+                    var bytes = new DtlsByteTransport(dtls);
+                    var sctp = new SctpAssociation(bytes, isClient: true);
+                    await sctp.ConnectAsync(cancellationToken).ConfigureAwait(false);
+                    DataChannel channel = sctp.OpenDataChannel(0, RelayPacketClassifier.DataChannelLabel);
+                    return new RelayMediaChannel(udp, dtls, bytes, sctp, channel, ownsUdp);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch (Exception ex)
             {

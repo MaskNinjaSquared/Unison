@@ -1180,7 +1180,9 @@
   <data name="ChatBackground_ConversationThemeTitle.Text" xml:space="preserve">
     <value>Тема розмови</value>
   </data>
-  <data name="ChatBackground_Back.Text" xml:space="preserve">
+  <data name="ChatBackground_WallpaperAppBar.Label" xml:space="preserve">
+    <value>Шпалери</value>
+  </data>  <data name="ChatBackground_Back.Text" xml:space="preserve">
     <value>Назад</value>
   </data>
   <data name="ChatBackground_Wallpaper.Text" xml:space="preserve">

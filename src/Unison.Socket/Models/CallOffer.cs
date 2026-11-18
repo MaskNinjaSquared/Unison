@@ -52,6 +52,9 @@ namespace Unison.Socket.Models
         /// <summary>Child tag of the action node (offer, reject, terminate, …).</summary>
         public string ActionTag { get; set; }
 
+        /// <summary>Optional reason / terminate_reason on reject or terminate.</summary>
+        public string Reason { get; set; }
+
         /// <summary>True when the action carried an <c>enc</c> child (opaque to Socket; for Voip).</summary>
         public bool HasEncryptedPayload { get; set; }
 
@@ -64,7 +67,10 @@ namespace Unison.Socket.Models
         /// <summary>Decrypted media root key from a live 1:1 offer; null otherwise. Never log it.</summary>
         public byte[] CallKey { get; set; }
 
-        /// <summary>&lt;relay&gt; under the action (offer / relaylatency / transport), when present.</summary>
+        /// <summary>
+        /// &lt;relay&gt; under the action (offer / transport) or from the outbound offer
+        /// <c>ack class=call</c> allocation (ActionTag <c>relay</c>).
+        /// </summary>
         public CallRelayInfo Relay { get; set; }
 
         /// <summary>Caller relaylatency candidates the callee must echo back.</summary>

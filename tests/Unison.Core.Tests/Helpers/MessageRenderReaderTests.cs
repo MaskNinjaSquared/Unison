@@ -245,6 +245,20 @@ public class MessageRenderReaderTests
     }
 
     [Fact]
+    public void An_encrypted_reaction_is_not_a_row_in_the_timeline()
+    {
+        var msg = new Proto.Message
+        {
+            EncReactionMessage = new Proto.Message.Types.EncReactionMessage
+            {
+                TargetMessageKey = new Proto.MessageKey { Id = "parent-1" }
+            }
+        };
+
+        Assert.Null(MessageRenderReader.Read(msg));
+    }
+
+    [Fact]
     public void A_revocation_is_not_a_row_either()
     {
         // Type 0 is the delete, applied as an update to the original message.

@@ -1177,7 +1177,9 @@ Schakel uit na diagnostiseren: het ingeschakeld laten vertraagd de app.</value>
   <data name="ChatBackground_ConversationThemeTitle.Text" xml:space="preserve">
     <value>Gespreksthema</value>
   </data>
-  <data name="ChatBackground_Back.Text" xml:space="preserve">
+  <data name="ChatBackground_WallpaperAppBar.Label" xml:space="preserve">
+    <value>Achtergrond</value>
+  </data>  <data name="ChatBackground_Back.Text" xml:space="preserve">
     <value>Terug</value>
   </data>
   <data name="ChatBackground_Wallpaper.Text" xml:space="preserve">

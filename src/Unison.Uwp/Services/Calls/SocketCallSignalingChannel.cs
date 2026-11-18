@@ -123,6 +123,23 @@ namespace Unison.Uwp.Services.Calls
                 addressBytes);
         }
 
+        public Task SendMuteV2Async(
+            string callId,
+            string toJid,
+            string callCreatorJid,
+            string muteState,
+            CancellationToken cancellationToken)
+        {
+            ConnectionHandler connection;
+            ISocketLog log;
+            Require(out connection, out log);
+            return new MuteV2CallUseCase(connection, log).ExecuteAsync(
+                callId,
+                toJid,
+                callCreatorJid,
+                muteState);
+        }
+
         private void Require(out ConnectionHandler connection, out ISocketLog log)
         {
             WhatsAppSession session = _sessions.Current;

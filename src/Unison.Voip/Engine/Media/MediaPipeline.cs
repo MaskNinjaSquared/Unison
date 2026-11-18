@@ -16,22 +16,48 @@ namespace Unison.Voip.Engine.Media
     {
         private readonly object _sendGate = new object();
         private readonly object _recvGate = new object();
+        private readonly byte[] _callKey;
         private readonly E2eSrtpKeys _sendKeys;
-        private readonly E2eSrtpKeys _recvKeys;
+        private E2eSrtpKeys _recvKeys;
         private readonly RtpStream _stream;
         private readonly RocTracker _sendRoc = new RocTracker();
-        private readonly RecvRocTracker _recvRoc = new RecvRocTracker();
+        private RecvRocTracker _recvRoc = new RecvRocTracker();
 
         public MediaPipeline(byte[] callKey, string selfLid, string peerLid, uint ssrc, uint samplesPerPacket)
         {
-            _sendKeys = E2eSrtp.DeriveE2eKeys(callKey, SsrcDerivation.FormatE2ESrtpParticipantID(selfLid));
-            _recvKeys = E2eSrtp.DeriveE2eKeys(callKey, SsrcDerivation.FormatE2ESrtpParticipantID(peerLid));
+            if (callKey == null)
+            {
+                throw new ArgumentNullException(nameof(callKey));
+            }
+
+            _callKey = (byte[])callKey.Clone();
+            _sendKeys = E2eSrtp.DeriveE2eKeys(_callKey, SsrcDerivation.FormatE2ESrtpParticipantID(selfLid));
+            _recvKeys = E2eSrtp.DeriveE2eKeys(_callKey, SsrcDerivation.FormatE2ESrtpParticipantID(peerLid));
             _stream = new RtpStream(ssrc, samplesPerPacket, false);
         }
 
         public uint Ssrc => _stream.Ssrc;
 
         public long PacketsSent { get; private set; }
+
+        /// <summary>
+        /// meowcaller RekeyRecv — switch inbound E2E keys to the answering/relay peer LID.
+        /// Send keys stay keyed to this client's self LID.
+        /// </summary>
+        public void RekeyRecv(byte[] callKey, string peerLid)
+        {
+            byte[] key = callKey ?? _callKey;
+            E2eSrtpKeys next = E2eSrtp.DeriveE2eKeys(
+                key,
+                SsrcDerivation.FormatE2ESrtpParticipantID(peerLid ?? string.Empty));
+            lock (_recvGate)
+            {
+                _recvKeys = next;
+                _recvRoc = new RecvRocTracker();
+            }
+        }
+
+        public void RekeyRecv(string peerLid) => RekeyRecv(_callKey, peerLid);
 
         /// <summary>RTP header + E2E-SRTP encrypted payload + WARP MI tag.</summary>
         public byte[] ProtectAudio(byte[] payload)

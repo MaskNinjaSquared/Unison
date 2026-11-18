@@ -1264,6 +1264,21 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             }
         }
 
+        private void ChatBackgroundPickerBack_Click(object sender, RoutedEventArgs e)
+        {
+            ChatBackgroundPickerOverlay?.RequestBack();
+        }
+
+        private void ChatBackgroundPickerWallpaper_Click(object sender, RoutedEventArgs e)
+        {
+            ChatBackgroundPickerOverlay?.RequestPickWallpaper();
+        }
+
+        private void ChatBackgroundPickerCommandBar_Loaded(object sender, RoutedEventArgs e)
+        {
+            LegacyCommandBarLayout.CenterPrimaryCommands(sender as CommandBar);
+        }
+
         private void StopChatDetailInfoSlide()
         {
             try

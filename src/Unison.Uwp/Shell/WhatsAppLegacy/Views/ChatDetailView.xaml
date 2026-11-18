@@ -1327,7 +1327,8 @@
                                                         CloseCommand="{Binding CloseChatDetailInfoCommand}"/>
             </Grid>
 
-            <!-- Same docked / fullscreen column rules as ChatDetailInfo; left divider when docked. -->
+            <!-- Same docked / fullscreen column rules as ChatDetailInfo; left divider when docked.
+                 Content is shared; green CommandBar matches ChatDetailInfo (#04564A) + pivot layout. -->
             <Grid x:Name="ChatBackgroundPickerPaneHost"
                   Grid.Column="1"
                   Canvas.ZIndex="30"
@@ -1335,13 +1336,67 @@
                   BorderBrush="{ThemeResource ChatDetailPaneSeparatorBrush}"
                   BorderThickness="0"
                   x:Load="{x:Bind IsChatBackgroundPickerHostLoaded, Mode=OneWay}">
+                <Grid.Resources>
+                    <SolidColorBrush x:Key="ChatBackgroundPickerCommandBarBrush" Color="#04564A"/>
+                </Grid.Resources>
                 <Grid.RenderTransform>
                     <TranslateTransform x:Name="ChatBackgroundPickerSlideTransform" X="0"/>
                 </Grid.RenderTransform>
-                <controls:ChatBackgroundPickerControl
-                    x:Name="ChatBackgroundPickerOverlay"
-                    UseLegacyCommandBar="True"
-                    DataContext="{Binding}"/>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Metro title strip (same as Settings / Profile). -->
+                    <Grid Margin="12,12,16,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Click="ChatBackgroundPickerBack_Click"
+                                Style="{StaticResource LegacyBackButtonStyle}"/>
+                        <TextBlock x:Uid="ChatBackground_ConversationThemeTitle"
+                                   Grid.Column="1"
+                                   Text="Tema da Conversa"
+                                   Margin="20,0,0,0"
+                                   VerticalAlignment="Center"
+                                   FontSize="22"
+                                   FontFamily="{StaticResource MainFontLight}"
+                                   Foreground="{ThemeResource WhatsAppTextHighBrush}"
+                                   TextTrimming="CharacterEllipsis"/>
+                    </Grid>
+
+                    <controls:ChatBackgroundPickerControl
+                        x:Name="ChatBackgroundPickerOverlay"
+                        Grid.Row="1"
+                        UseLegacyCommandBar="True"
+                        DataContext="{Binding}"/>
+
+                    <!-- Real pivot CommandBar (rings + …), green like ChatDetailInfo. -->
+                    <Grid Grid.Row="2"
+                          MinHeight="{StaticResource LegacyCommandBarCompactHeight}"
+                          Background="{StaticResource ChatBackgroundPickerCommandBarBrush}">
+                        <CommandBar x:Name="ChatBackgroundPickerCommandBar"
+                                    Style="{StaticResource LegacyCommandBarStyle}"
+                                    Background="{StaticResource ChatBackgroundPickerCommandBarBrush}"
+                                    VerticalAlignment="Bottom"
+                                    Loaded="ChatBackgroundPickerCommandBar_Loaded">
+                            <AppBarButton x:Uid="ChatBackground_WallpaperAppBar"
+                                          Style="{StaticResource LegacyAppBarButtonStyle}"
+                                          Label="Wallpaper"
+                                          Click="ChatBackgroundPickerWallpaper_Click">
+                                <TextBlock Text="&#xE91B;"
+                                           FontFamily="{StaticResource IconFont}"
+                                           FontSize="{StaticResource LegacyAppBarGlyphSize}"
+                                           TextLineBounds="Tight"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"/>
+                            </AppBarButton>
+                        </CommandBar>
+                    </Grid>
+                </Grid>
             </Grid>
         </Grid>
 

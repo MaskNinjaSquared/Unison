@@ -44,6 +44,7 @@ It does **not** run a handshake, does **not** send application IQs, and does **n
 
 - **Real contact toasts** when minimized or screen-off (not a generic “new activity” tile)
 - **Non-message frames are filtered** — receipts, presence, and keep-alives do not toast
+- **Reactions do not toast** — same as foreground (`ReactionMessage` / `EncReactionMessage`); stage-1 “New message” placeholders are cleared when decrypt shows a reaction-only sequence
 - **Single disconnect toast** — not one per retry
 - Foreground uses the same presenter shape: circular avatar (`hint-crop="circle"`), group title = group name / body = `Author: message`, direct = contact + body
 - Missing local avatar → `Assets/Toast/avatar_contact.png` or `avatar_group.png`

@@ -68,6 +68,10 @@ namespace Unison.Voip.Engine.Mlow
             _counter = 15;
             _remainingDtxHangover = 60;
             _hangoverMs = 60;
+            // Go zero-init; Process updates these — assign so CS0649 stays quiet.
+            _noiseLvlUpdateSpeed = 0;
+            _nonBinariness = 0;
+            _highpassSharpness = 0;
             for (int b = 0; b < NBands; b++)
             {
                 int bias = NoiseLevelsBias / (b + 1);

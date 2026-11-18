@@ -1639,7 +1639,9 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   <data name="ChatBackground_ConversationThemeTitle.Text" xml:space="preserve">
     <value>Tema da Conversa</value>
   </data>
-  <data name="ChatBackground_Back.Text" xml:space="preserve">
+  <data name="ChatBackground_WallpaperAppBar.Label" xml:space="preserve">
+    <value>Papel de parede</value>
+  </data>  <data name="ChatBackground_Back.Text" xml:space="preserve">
     <value>Voltar</value>
   </data>
   <data name="ChatBackground_Wallpaper.Text" xml:space="preserve">

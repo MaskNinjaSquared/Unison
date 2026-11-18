@@ -65,7 +65,9 @@ namespace Unison.Core.ViewModels
             MuteCommand = new RelayCommand(() => _calls.SetMuted(!IsMuted));
             SpeakerCommand = new RelayCommand(ToggleSpeaker);
             BluetoothCommand = new RelayCommand(() => _calls.SetBluetoothOn(!IsBluetoothOn));
-            MessageCommand = new RelayCommand(RequestOpenChat);
+            // Dialing/connecting: hang up first so the popup does not vanish while the
+            // façade still thinks a call is up (looks like the screen "flashed closed").
+            MessageCommand = new RelayCommand(() => _ = DeclineAndOpenChatAsync());
             ReplyWithMessageCommand = new RelayCommand(() => _ = DeclineAndOpenChatAsync());
 
             _calls.ActiveCallChanged += OnActiveCallChanged;
@@ -275,15 +277,6 @@ namespace Unison.Core.ViewModels
             }
 
             return null;
-        }
-
-        private void RequestOpenChat()
-        {
-            ActiveCallSnapshot call = _call;
-            if (call != null && !string.IsNullOrWhiteSpace(call.PeerJid))
-            {
-                OpenChatRequested?.Invoke(this, call.PeerJid);
-            }
         }
 
         private async Task EndCallAsync()

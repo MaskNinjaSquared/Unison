@@ -14,7 +14,6 @@ using Windows.Media;
 using Windows.Media.Audio;
 using Windows.Media.Capture;
 using Windows.Media.MediaProperties;
-using Windows.Media.Render;
 
 namespace Unison.Uwp.Services.Calls
 {
@@ -47,33 +46,38 @@ namespace Unison.Uwp.Services.Calls
 
             await EnsureMicrophoneAccessAsync(cancellationToken).ConfigureAwait(false);
 
-            var settings = new AudioGraphSettings(AudioRenderCategory.Communications)
-            {
-                EncodingProperties = AudioEncodingProperties.CreatePcm(
-                    (uint)AudioFrameFormat.SampleRate, 1, 32),
-                QuantumSizeSelectionMode = QuantumSizeSelectionMode.LowestLatency
-            };
-
-            CreateAudioGraphResult graphResult = await AudioGraph.CreateAsync(settings)
+            AudioEncodingProperties encoding = UwpCallAudioGraphFactory.CreateFloatMono16k();
+            AudioGraph graph = await UwpCallAudioGraphFactory
+                .CreateAsync(cancellationToken)
+                .ConfigureAwait(false);
+            CreateAudioDeviceInputNodeResult inputResult = await graph
+                .CreateDeviceInputNodeAsync(MediaCategory.Communications, encoding)
                 .AsTask(cancellationToken)
                 .ConfigureAwait(false);
-            if (graphResult.Status != AudioGraphCreationStatus.Success)
+            if (inputResult.Status != AudioDeviceNodeCreationStatus.Success)
             {
-                throw new InvalidOperationException("AudioGraph create failed: " + graphResult.Status);
+                // Some endpoints reject Communications+16 kHz — retry without format hint.
+                inputResult = await graph
+                    .CreateDeviceInputNodeAsync(MediaCategory.Communications)
+                    .AsTask(cancellationToken)
+                    .ConfigureAwait(false);
             }
 
-            AudioGraph graph = graphResult.Graph;
-            CreateAudioDeviceInputNodeResult inputResult = await graph
-                .CreateDeviceInputNodeAsync(MediaCategory.Communications)
-                .AsTask(cancellationToken)
-                .ConfigureAwait(false);
+            if (inputResult.Status != AudioDeviceNodeCreationStatus.Success)
+            {
+                inputResult = await graph
+                    .CreateDeviceInputNodeAsync(MediaCategory.Other)
+                    .AsTask(cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
             if (inputResult.Status != AudioDeviceNodeCreationStatus.Success)
             {
                 graph.Dispose();
                 throw new InvalidOperationException("Mic input node failed: " + inputResult.Status);
             }
 
-            AudioFrameOutputNode frameOut = graph.CreateFrameOutputNode(settings.EncodingProperties);
+            AudioFrameOutputNode frameOut = graph.CreateFrameOutputNode(encoding);
             inputResult.DeviceInputNode.AddOutgoingConnection(frameOut);
             graph.QuantumStarted += OnQuantumStarted;
 

@@ -1180,7 +1180,9 @@ Nach der Diagnose deaktivieren: Wenn es aktiviert bleibt, wird die App langsamer
   <data name="ChatBackground_ConversationThemeTitle.Text" xml:space="preserve">
     <value>Chat-Design</value>
   </data>
-  <data name="ChatBackground_Back.Text" xml:space="preserve">
+  <data name="ChatBackground_WallpaperAppBar.Label" xml:space="preserve">
+    <value>Hintergrund</value>
+  </data>  <data name="ChatBackground_Back.Text" xml:space="preserve">
     <value>Zurück</value>
   </data>
   <data name="ChatBackground_Wallpaper.Text" xml:space="preserve">

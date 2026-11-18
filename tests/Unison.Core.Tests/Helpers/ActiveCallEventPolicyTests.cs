@@ -118,6 +118,18 @@ namespace Unison.Core.Tests.Helpers
                 ActiveCallEventPolicy.Decide(evt, callerIsSelf: false, current: Dialing(), nowUtc: Now));
         }
 
+        [Fact]
+        public void Outbound_accept_tag_connects_even_when_kind_is_incoming()
+        {
+            // Chrome Kind can be wrong under load; the accept action tag is authoritative.
+            var evt = Offer();
+            evt.Kind = CallEventChromeKind.Incoming;
+            evt.ActionTag = "accept";
+            Assert.Equal(
+                ActiveCallEventAction.Connect,
+                ActiveCallEventPolicy.Decide(evt, callerIsSelf: false, current: Dialing(), nowUtc: Now));
+        }
+
         [Theory]
         [InlineData(CallEventChromeKind.Missed)]
         [InlineData(CallEventChromeKind.AnsweredElsewhere)]
@@ -138,6 +150,17 @@ namespace Unison.Core.Tests.Helpers
             evt.ActionTag = "terminate";
             Assert.Equal(
                 ActiveCallEventAction.End,
+                ActiveCallEventPolicy.Decide(evt, callerIsSelf: false, current: Dialing(), nowUtc: Now));
+        }
+
+        [Fact]
+        public void Outbound_completed_without_accept_while_dialing_is_ignored()
+        {
+            // Accept chrome is also Completed — bare Completed must not tear down Dialing.
+            var evt = Offer();
+            evt.Kind = CallEventChromeKind.Completed;
+            Assert.Equal(
+                ActiveCallEventAction.Ignore,
                 ActiveCallEventPolicy.Decide(evt, callerIsSelf: false, current: Dialing(), nowUtc: Now));
         }
     }

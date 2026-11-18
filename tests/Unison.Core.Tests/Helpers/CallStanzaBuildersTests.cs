@@ -33,7 +33,7 @@ namespace Unison.Core.Tests.Helpers
             Assert.Equal("encopt", body[1].Tag);
             Assert.Equal("capability", body[2].Tag);
             Assert.Equal(
-                new byte[] { 0x01, 0x05, 0xf7, 0x09, 0xe0, 0xbb, 0x07 },
+                new byte[] { 0x01, 0x05, 0xf7, 0x09, 0xe4, 0xbb, 0x07 },
                 body[2].Content as byte[]);
         }
 
@@ -85,6 +85,30 @@ namespace Unison.Core.Tests.Helpers
             Assert.Equal("ABC", children[0].GetAttribute("call-id"));
             Assert.Equal("1555@s.whatsapp.net", children[0].GetAttribute("call-creator"));
             Assert.Equal("0", children[0].GetAttribute("count"));
+        }
+
+        [Fact]
+        public void BuildMuteV2_matches_meowcaller_attrs()
+        {
+            BinaryNode node = CallStanzaBuilders.BuildMuteV2(
+                "ABC",
+                "peer:3@lid",
+                "me@lid",
+                muteState: "0",
+                stanzaId: "MU1");
+
+            Assert.Equal("call", node.Tag);
+            Assert.Equal("peer:3@lid", node.GetAttribute("to"));
+            Assert.Equal("MU1", node.GetAttribute("id"));
+            Assert.Null(node.GetAttribute("from"));
+
+            var children = node.Content as List<BinaryNode>;
+            Assert.NotNull(children);
+            BinaryNode action = Assert.Single(children);
+            Assert.Equal("mute_v2", action.Tag);
+            Assert.Equal("ABC", action.GetAttribute("call-id"));
+            Assert.Equal("me@lid", action.GetAttribute("call-creator"));
+            Assert.Equal("0", action.GetAttribute("mute-state"));
         }
 
         [Fact]

@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Unison.Core.Helpers.Calls;
 using Unison.Core.Models;
 using Unison.Voip.Abstractions;
 using Unison.Voip.Null;
@@ -317,6 +319,141 @@ namespace Unison.Core.Tests.Voip
         }
 
         [Fact]
+        public async Task Capture_runtime_diagnostics_tracks_dialing_hints_and_decide()
+        {
+            var logs = new List<string>();
+            var facade = new CallFacade(
+                new NullCallSignalingChannel(),
+                jid => string.Equals(jid, Self, StringComparison.Ordinal),
+                () => Now,
+                log: s => logs.Add(s));
+            await facade.StartOutgoingAudioCallAsync(Peer);
+
+            CallRuntimeDiagnostics idleHints = facade.CaptureRuntimeDiagnostics();
+            Assert.Equal("test-call", idleHints.CallId);
+            Assert.Equal(nameof(ActiveCallPhase.Dialing), idleHints.Phase);
+            Assert.True(idleHints.HasCallKey);
+            Assert.False(idleHints.HasRelayKey);
+
+            CallEventNotifyRequest accept = Event(CallEventChromeKind.Completed, callId: "test-call");
+            accept.ActionTag = "accept";
+            facade.NotifyCallEvents(new[] { accept });
+
+            Assert.Contains(logs, line => line.Contains("decide action=Connect") && line.Contains("tag=accept"));
+            CallRuntimeDiagnostics after = facade.CaptureRuntimeDiagnostics();
+            Assert.Equal(nameof(ActiveCallPhase.Active), after.Phase);
+            Assert.Equal("accept", after.LastCallTag);
+            Assert.Equal(nameof(ActiveCallEventAction.Connect), after.LastCallDecision);
+        }
+
+        [Fact]
+        public async Task Outbound_completed_without_accept_stays_dialing()
+        {
+            var facade = Create(new NullCallSignalingChannel());
+            await facade.StartOutgoingAudioCallAsync(Peer);
+
+            facade.NotifyCallEvents(new[]
+            {
+                Event(CallEventChromeKind.Completed, callId: "test-call")
+            });
+
+            Assert.Equal(ActiveCallPhase.Dialing, facade.ActiveCall.Phase);
+            Assert.Equal(nameof(ActiveCallEventAction.Ignore), facade.CaptureRuntimeDiagnostics().LastCallDecision);
+        }
+
+        [Fact]
+        public async Task Outbound_offer_ack_relay_merges_while_dialing()
+        {
+            var facade = Create(new NullCallSignalingChannel());
+            await facade.StartOutgoingAudioCallAsync(Peer);
+
+            CallEventNotifyRequest relay = Event(CallEventChromeKind.Incoming, callId: "test-call", actionTag: "relay");
+            relay.IsSignalingControl = true;
+            relay.MediaHints = new CallMediaHints { RelayKey = new byte[] { 0xBB } };
+            relay.MediaHints.RelayEndpoints.Add(new CallMediaRelayEndpoint
+            {
+                RelayName = "gru1",
+                Ipv4 = "10.0.0.1",
+                Port = 3478,
+                AuthTokenId = 5
+            });
+            facade.NotifyCallEvents(new[] { relay });
+
+            CallMediaHints hints = facade.GetMediaHints("test-call");
+            Assert.Equal(new byte[32], hints.CallKey);
+            Assert.Equal(new byte[] { 0xBB }, hints.RelayKey);
+            Assert.Single(hints.RelayEndpoints);
+            Assert.Equal(ActiveCallPhase.Dialing, facade.ActiveCall.Phase);
+        }
+
+        [Fact]
+        public async Task Outbound_relay_after_accept_retries_media_kick()
+        {
+            var logs = new List<string>();
+            var facade = new CallFacade(
+                new NullCallSignalingChannel(),
+                jid => string.Equals(jid, Self, StringComparison.Ordinal),
+                () => Now,
+                log: s => logs.Add(s));
+            await facade.StartOutgoingAudioCallAsync(Peer);
+
+            CallEventNotifyRequest accept = Event(CallEventChromeKind.Completed, callId: "test-call");
+            accept.ActionTag = "accept";
+            facade.NotifyCallEvents(new[] { accept });
+            // Tests have no ICallIoFactory — kick exits on io before the hints gate.
+            Assert.Equal(1, logs.FindAll(line => line.Contains("relay media skipped — no engine/io")).Count);
+
+            CallEventNotifyRequest relay = Event(CallEventChromeKind.Incoming, callId: "test-call", actionTag: "relay");
+            relay.IsSignalingControl = true;
+            relay.MediaHints = new CallMediaHints { RelayKey = new byte[] { 0xCC } };
+            relay.MediaHints.RelayEndpoints.Add(new CallMediaRelayEndpoint
+            {
+                RelayName = "gru1",
+                Ipv4 = "10.0.0.1",
+                Port = 3478
+            });
+            facade.NotifyCallEvents(new[] { relay });
+
+            // Second kick after offer-ack/transport relay hints land (meowcaller maybeStartMedia).
+            Assert.Equal(2, logs.FindAll(line => line.Contains("relay media skipped — no engine/io")).Count);
+            Assert.Equal(new byte[] { 0xCC }, facade.GetMediaHints("test-call").RelayKey);
+        }
+
+        [Fact]
+        public async Task Control_storm_after_first_kick_skips_while_busy_or_running()
+        {
+            // Without IO the first kick exits immediately and clears busy — still must not
+            // leave overlapping connect attempts when a later kick arrives with the same hints.
+            var logs = new List<string>();
+            var facade = new CallFacade(
+                new NullCallSignalingChannel(),
+                jid => string.Equals(jid, Self, StringComparison.Ordinal),
+                () => Now,
+                log: s => logs.Add(s));
+            await facade.StartOutgoingAudioCallAsync(Peer);
+
+            CallEventNotifyRequest relay = Event(CallEventChromeKind.Incoming, callId: "test-call", actionTag: "relay");
+            relay.IsSignalingControl = true;
+            relay.MediaHints = new CallMediaHints { RelayKey = new byte[] { 0xBB } };
+            relay.MediaHints.RelayEndpoints.Add(new CallMediaRelayEndpoint
+            {
+                RelayName = "gru1",
+                Ipv4 = "10.0.0.1",
+                Port = 3478
+            });
+
+            facade.NotifyCallEvents(new[] { relay });
+            facade.NotifyCallEvents(new[] { relay });
+            facade.NotifyCallEvents(new[]
+            {
+                Event(CallEventChromeKind.Incoming, callId: "test-call", actionTag: "preaccept")
+            });
+
+            Assert.Equal(3, logs.FindAll(line => line.Contains("relay media skipped — no engine/io")).Count);
+            Assert.Empty(logs.FindAll(line => line.Contains("relay media connect")));
+        }
+
+        [Fact]
         public async Task End_while_dialing_terminates()
         {
             var channel = new NullCallSignalingChannel();
@@ -328,6 +465,70 @@ namespace Unison.Core.Tests.Voip
             Assert.Equal(1, channel.TerminateCount);
             Assert.Equal("test-call", channel.LastCallId);
             Assert.Null(facade.ActiveCall);
+        }
+
+        [Fact]
+        public async Task Outbound_dial_timeout_terminates_on_the_wire()
+        {
+            var channel = new NullCallSignalingChannel();
+            DateTime now = Now;
+            var facade = new CallFacade(
+                channel,
+                jid => string.Equals(jid, Self, StringComparison.Ordinal),
+                () => now,
+                delay: _ =>
+                {
+                    now = now.AddSeconds(60);
+                    return Task.CompletedTask;
+                });
+
+            await facade.StartOutgoingAudioCallAsync(Peer);
+            // WatchOutboundDialAsync was kicked off; advance the clock via delay.
+            await Task.Yield();
+            // Give the fire-and-forget timeout a turn to finish EndActiveCallAsync.
+            for (int i = 0; i < 10 && facade.ActiveCall != null; i++)
+            {
+                await Task.Delay(10);
+            }
+
+            Assert.Equal(1, channel.TerminateCount);
+            Assert.Null(facade.ActiveCall);
+        }
+
+        [Fact]
+        public async Task Outbound_preaccept_extends_dial_deadline_past_initial_window()
+        {
+            var channel = new NullCallSignalingChannel();
+            var logs = new List<string>();
+            DateTime now = Now;
+            // Hold the dial watchdog until preaccept lands — a completed Delay would
+            // finish the whole 60s timeout synchronously before we can signal.
+            var releaseDelay = new TaskCompletionSource<bool>();
+            var facade = new CallFacade(
+                channel,
+                jid => string.Equals(jid, Self, StringComparison.Ordinal),
+                () => now,
+                delay: async slice =>
+                {
+                    await releaseDelay.Task.ConfigureAwait(false);
+                    now = now.Add(slice);
+                },
+                log: s => logs.Add(s));
+
+            await facade.StartOutgoingAudioCallAsync(Peer);
+            now = now.AddSeconds(50);
+
+            CallEventNotifyRequest preaccept = Event(
+                CallEventChromeKind.Incoming, callId: "test-call", actionTag: "preaccept");
+            preaccept.IsSignalingControl = true;
+            facade.NotifyCallEvents(new[] { preaccept });
+
+            Assert.Contains(logs, line => line.Contains("dial deadline extended reason=preaccept"));
+            Assert.NotNull(facade.ActiveCall);
+            Assert.Equal(ActiveCallPhase.Dialing, facade.ActiveCall.Phase);
+            Assert.Equal(0, channel.TerminateCount);
+
+            releaseDelay.TrySetResult(true);
         }
 
         private sealed class ThrowingTerminateChannel : ICallSignalingChannel
@@ -385,6 +586,14 @@ namespace Unison.Core.Tests.Voip
                 uint latencyMs,
                 string relayName,
                 byte[] addressBytes,
+                CancellationToken cancellationToken) =>
+                Task.CompletedTask;
+
+            public Task SendMuteV2Async(
+                string callId,
+                string toJid,
+                string callCreatorJid,
+                string muteState,
                 CancellationToken cancellationToken) =>
                 Task.CompletedTask;
         }

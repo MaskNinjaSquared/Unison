@@ -23,6 +23,8 @@ using System.Threading.Tasks;
 using Unison.Baileys.Protocol;
 using Unison.Socket.Abstractions;
 using Unison.Socket.Events;
+using Unison.Socket.Models;
+using Unison.Socket.Notifications;
 
 namespace Unison.Socket.Messages
 {
@@ -107,7 +109,9 @@ namespace Unison.Socket.Messages
             }
 
             string ackClass = node.GetAttribute("class");
-            if (!string.Equals(ackClass, MessageClass, StringComparison.Ordinal))
+            bool isMessageAck = string.Equals(ackClass, MessageClass, StringComparison.Ordinal);
+            bool isCallAck = string.Equals(ackClass, "call", StringComparison.Ordinal);
+            if (!isMessageAck && !isCallAck)
             {
                 _log.Trace("[Ack] Ignoring ack class=" + (ackClass ?? "(none)"));
                 return;
@@ -117,13 +121,26 @@ namespace Unison.Socket.Messages
             string from = node.GetAttribute("from");
             string error = node.GetAttribute("error");
             string phash = node.GetAttribute("phash");
-            string summary = id + " to " + from
+            string summary = (isCallAck ? "call " : string.Empty) + id + " to " + from
                 + (string.IsNullOrEmpty(phash) ? string.Empty : " phash=" + phash);
 
             if (string.IsNullOrEmpty(error))
             {
-                _log.Debug("[Ack] Server took " + summary);
-                Answer(id, null);
+                if (isCallAck)
+                {
+                    _log.Info("[Ack] Server took " + summary);
+                    await EmitCallRelayAllocationAsync(node, from).ConfigureAwait(false);
+                }
+                else
+                {
+                    _log.Debug("[Ack] Server took " + summary);
+                }
+
+                if (isMessageAck)
+                {
+                    Answer(id, null);
+                }
+
                 return;
             }
 
@@ -131,6 +148,11 @@ namespace Unison.Socket.Messages
                 "[Ack] Server refused " + summary + " error=" + error + " (" + Describe(error) + ") attrs=" +
                 string.Join(" ", node.Attrs.Select(a => a.Key + "=" + a.Value)) +
                 (node.Children.Count > 0 ? " children=" + string.Join(",", node.Children.Select(c => c.Tag)) : string.Empty));
+
+            if (!isMessageAck)
+            {
+                return;
+            }
 
             Answer(id, error);
 
@@ -149,6 +171,46 @@ namespace Unison.Socket.Messages
                     Status = ReceiptStatus.Error
                 }
             }).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Outbound offer ack carries the media &lt;relay&gt; allocation (meowcaller onCallAck).
+        /// Without publishing it the caller never learns endpoints and media never starts.
+        /// </summary>
+        private async Task EmitCallRelayAllocationAsync(BinaryNode ack, string from)
+        {
+            CallRelayInfo relay = CallRelayParser.FindRelay(ack);
+            if (relay == null)
+            {
+                string ackId = ack != null ? ack.GetAttribute("id") : null;
+                _log.Info(
+                    "[Ack] call ack without &lt;relay&gt; id=" + (ackId ?? "-") +
+                    " from=" + (from ?? "-"));
+                return;
+            }
+
+            string callId = relay.CallId;
+            if (string.IsNullOrEmpty(callId))
+            {
+                _log.Warn("[Ack] call ack carried &lt;relay&gt; without call-id");
+                return;
+            }
+
+            _log.Info("[Ack] relay allocation arrived in call ack callId=" + callId);
+            await _events.EmitAsync(
+                WaEventKind.Call,
+                new List<CallOffer>
+                {
+                    new CallOffer
+                    {
+                        Id = callId,
+                        From = from,
+                        ChatId = from,
+                        Status = CallStatus.Ringing,
+                        ActionTag = "relay",
+                        Relay = relay
+                    }
+                }).ConfigureAwait(false);
         }
 
         /// <summary>What rc14 says an ack error code means, for the log.</summary>

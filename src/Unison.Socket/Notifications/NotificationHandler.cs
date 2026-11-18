@@ -144,7 +144,8 @@ namespace Unison.Socket.Notifications
                     return HandleAccountSyncAsync(child);
 
                 case "privacy_token":
-                    return HandlePrivacyTokenAsync(child);
+                    // Pass the whole notification — storage key is from/sender_lid, not token@jid.
+                    return HandlePrivacyTokenAsync(node);
 
                 case "picture":
                     return HandlePictureAsync(node);
@@ -384,34 +385,12 @@ namespace Unison.Socket.Notifications
         }
 
         /// <summary>
-        /// The token is opaque and has to be echoed back when messaging that contact, so it travels
-        /// as bytes and is never interpreted here.
+        /// The token is opaque and has to be echoed back when messaging / calling that contact.
+        /// Storage key is notification from/sender_lid (Baileys/whatsmeow) — never token@jid.
         /// </summary>
-        private async Task HandlePrivacyTokenAsync(BinaryNode child)
+        private async Task HandlePrivacyTokenAsync(BinaryNode notification)
         {
-            if (child == null)
-            {
-                return;
-            }
-
-            var updates = new List<ChatUpdate>();
-
-            foreach (var token in child.GetChildren("token"))
-            {
-                var jid = token.GetAttribute("jid");
-                if (string.IsNullOrEmpty(jid))
-                {
-                    continue;
-                }
-
-                updates.Add(new ChatUpdate(jid)
-                {
-                    TcToken = token.GetContentBytes(),
-                    TcTokenTimestamp = ParseLong(token.GetAttribute("t")),
-                    TcTokenSenderTimestamp = ParseLong(token.GetAttribute("sender_t"))
-                });
-            }
-
+            IReadOnlyList<ChatUpdate> updates = PrivacyTokenNotification.Read(notification);
             if (updates.Count > 0)
             {
                 await _events.EmitAsync(WaEventKind.ChatsUpdate, updates).ConfigureAwait(false);

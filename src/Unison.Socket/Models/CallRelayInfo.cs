@@ -14,6 +14,11 @@ namespace Unison.Socket.Models
 {
     public sealed class CallRelayInfo
     {
+        /// <summary>
+        /// <c>call-id</c> on the &lt;relay&gt; node itself (offer <c>ack class=call</c> allocation).
+        /// </summary>
+        public string CallId { get; set; }
+
         /// <summary>Raw &lt;key&gt; content — the STUN MESSAGE-INTEGRITY key.</summary>
         public byte[] Key { get; set; }
 

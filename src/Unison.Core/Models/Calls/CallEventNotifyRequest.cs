@@ -41,6 +41,9 @@ namespace Unison.Core.Models
         /// <summary>Raw action child tag (offer, mute_v2, terminate, …).</summary>
         public string ActionTag { get; set; }
 
+        /// <summary>Optional reject / terminate reason from the wire.</summary>
+        public string Reason { get; set; }
+
         /// <summary>Wire duration when present; 0 if unknown.</summary>
         public int DurationSeconds { get; set; }
 
