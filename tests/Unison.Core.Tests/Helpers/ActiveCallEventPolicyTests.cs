@@ -79,6 +79,23 @@ namespace Unison.Core.Tests.Helpers
         }
 
         [Fact]
+        public void Sibling_companion_busy_reject_does_not_end_connecting_call()
+        {
+            var connecting = new ActiveCallSnapshot(
+                "c1", "peer@s.whatsapp.net", "peer@s.whatsapp.net",
+                isInbound: true, isVideo: false, ActiveCallPhase.Connecting);
+            var evt = Offer();
+            evt.Kind = CallEventChromeKind.Missed;
+            evt.ActionTag = "reject";
+            evt.Reason = "busy";
+
+            Assert.Equal(
+                ActiveCallEventAction.Ignore,
+                ActiveCallEventPolicy.Decide(
+                    evt, callerIsSelf: false, current: connecting, nowUtc: Now, eventFromIsSelf: true));
+        }
+
+        [Fact]
         public void Terminal_status_for_another_call_is_ignored()
         {
             var evt = Offer("other");

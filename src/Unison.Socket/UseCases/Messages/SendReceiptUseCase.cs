@@ -80,7 +80,7 @@ namespace Unison.Socket.UseCases.Messages
 
             // A "sender" receipt travels to the device that sent the message, about a chat we
             // are the recipient of - so the two attributes trade places.
-            if (type == "sender" && (JidUtils.IsPnUser(jid) || JidUtils.IsLidUser(jid)))
+            if (type == "sender" && (JidUtils.IsAnyPn(jid) || JidUtils.IsAnyLid(jid)))
             {
                 attrs["recipient"] = jid;
                 attrs["to"] = participant;

@@ -140,6 +140,25 @@ namespace Unison.Uwp.Services.Calls
                 muteState);
         }
 
+        public Task SendTransportAsync(
+            string callId,
+            string toJid,
+            string callCreatorJid,
+            string transportMessageType,
+            string p2pCandRound,
+            CancellationToken cancellationToken)
+        {
+            ConnectionHandler connection;
+            ISocketLog log;
+            Require(out connection, out log);
+            return new TransportCallUseCase(connection, log).ExecuteAsync(
+                callId,
+                toJid,
+                callCreatorJid,
+                transportMessageType,
+                p2pCandRound);
+        }
+
         private void Require(out ConnectionHandler connection, out ISocketLog log)
         {
             WhatsAppSession session = _sessions.Current;

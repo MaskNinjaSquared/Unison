@@ -2882,7 +2882,7 @@ namespace Unison.Uwp.Client
                 IsFromMe = key.FromMe,
                 PushName = envelope.PushName,
                 VerifiedName = envelope.VerifiedBusinessName,
-                SenderLid = JidUtils.IsLidUser(key.ParticipantAlt) ? key.ParticipantAlt : null,
+                SenderLid = JidUtils.IsAnyLid(key.ParticipantAlt) ? key.ParticipantAlt : null,
                 RecipientJid = key.RemoteJidAlt,
                 IsOffline = OfflineReplayUiPolicy.IsOfflineEnvelope(
                     reason == MessageUpsertReason.Append,
@@ -3297,6 +3297,9 @@ namespace Unison.Uwp.Client
                     SignalingToJid = signalingTo,
                     ActionTag = call.ActionTag,
                     Reason = call.Reason,
+                    MuteState = call.MuteState,
+                    TransportMessageType = call.TransportMessageType,
+                    P2pCandRound = call.P2pCandRound,
                     DurationSeconds = call.DurationSeconds,
                     IsSignalingControl = control,
                     CallCreatorJid = call.CallCreator,

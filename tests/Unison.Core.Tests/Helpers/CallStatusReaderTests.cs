@@ -47,7 +47,18 @@ namespace Unison.Core.Tests.Helpers
         [Fact]
         public void Unknown_action_is_ringing()
         {
-            Assert.Equal(CallStatus.Ringing, CallStatusReader.Read(Action("relaylatency")));
+            Assert.Equal(CallStatus.Ringing, CallStatusReader.Read(Action("weird_future_tag")));
+        }
+
+        [Theory]
+        [InlineData("transport")]
+        [InlineData("preaccept")]
+        [InlineData("mute_v2")]
+        [InlineData("relaylatency")]
+        [InlineData("relay")]
+        public void Signaling_control_tags_are_not_ringing(string tag)
+        {
+            Assert.Equal(CallStatus.Control, CallStatusReader.Read(Action(tag)));
         }
     }
 }

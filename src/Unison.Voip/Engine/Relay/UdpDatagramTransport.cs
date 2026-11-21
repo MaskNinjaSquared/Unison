@@ -24,7 +24,6 @@ namespace Unison.Voip.Engine.Relay
         private readonly ConcurrentQueue<byte[]> _inbox = new ConcurrentQueue<byte[]>();
         private readonly SemaphoreSlim _signal = new SemaphoreSlim(0);
         private readonly CancellationTokenSource _pumpCts = new CancellationTokenSource();
-        private readonly object _sendGate = new object();
         private readonly object _disposeGate = new object();
         private Task _pump;
         private volatile bool _closed;
@@ -66,15 +65,16 @@ namespace Unison.Voip.Engine.Relay
             Buffer.BlockCopy(buf, off, payload, 0, len);
             try
             {
-                lock (_sendGate)
+                // Never hold a lock across GetResult — UWP DatagramSocket completions
+                // (and DTLS re-entrancy) otherwise stall SRTCP tick2 / RTP while the
+                // WhatsApp socket still answers transport type=3. Serialization lives
+                // in ICallUdpTransport (UwpDatagramCallUdpTransport._sendGate).
+                if (_closed)
                 {
-                    if (_closed)
-                    {
-                        return;
-                    }
-
-                    _udp.SendAsync(payload, _remote, CancellationToken.None).GetAwaiter().GetResult();
+                    return;
                 }
+
+                _udp.SendAsync(payload, _remote, CancellationToken.None).GetAwaiter().GetResult();
             }
             catch (ObjectDisposedException)
             {

@@ -456,6 +456,11 @@ namespace Unison.Uwp.Services
             snapshot.CallHasRelayKey = call.HasRelayKey;
             snapshot.CallRelayEndpointCount = call.RelayEndpointCount;
             snapshot.CallMediaLoop = call.MediaLoop;
+            snapshot.CallMediaReady = call.MediaReady;
+            snapshot.CallUnprotectFailCount = call.UnprotectFailCount;
+            snapshot.CallDecodedAudioFrames = call.DecodedAudioFrames;
+            snapshot.CallPacketsSent = call.PacketsSent;
+            snapshot.CallPeerMediaLid = call.PeerMediaLid;
             snapshot.CallDialDeadlineUtc = call.DialDeadlineUtc;
             snapshot.CallLastTag = call.LastCallTag;
             snapshot.CallLastDecision = call.LastCallDecision;

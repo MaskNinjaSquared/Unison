@@ -95,6 +95,16 @@ namespace Unison.Core.Models
 
         public bool CallMediaLoop { get; set; }
 
+        public bool CallMediaReady { get; set; }
+
+        public int CallUnprotectFailCount { get; set; }
+
+        public int CallDecodedAudioFrames { get; set; }
+
+        public long CallPacketsSent { get; set; }
+
+        public string CallPeerMediaLid { get; set; }
+
         public DateTime CallDialDeadlineUtc { get; set; }
 
         public string CallLastTag { get; set; }
@@ -221,6 +231,10 @@ namespace Unison.Core.Models
             sb.AppendLine("  Has callKey / relayKey: " + YesNo(CallHasCallKey) + " / " + YesNo(CallHasRelayKey));
             sb.AppendLine("  Relay endpoints: " + CallRelayEndpointCount);
             sb.AppendLine("  Media loop: " + YesNo(CallMediaLoop));
+            sb.AppendLine("  Media ready (first decoded RTP): " + YesNo(CallMediaReady));
+            sb.AppendLine("  Decoded / unprotect-fail: " + CallDecodedAudioFrames + " / " + CallUnprotectFailCount);
+            sb.AppendLine("  RTP sent: " + CallPacketsSent);
+            sb.AppendLine("  Peer media LID: " + (CallPeerMediaLid ?? "<none>"));
             sb.AppendLine("  Dial deadline: " + FormatUtc(CallDialDeadlineUtc));
             sb.AppendLine("  Last tag / decision: " + (CallLastTag ?? "<none>") + " / " + (CallLastDecision ?? "<none>"));
             sb.AppendLine();

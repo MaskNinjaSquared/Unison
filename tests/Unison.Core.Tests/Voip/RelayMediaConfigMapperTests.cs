@@ -33,5 +33,20 @@ namespace Unison.Core.Tests.Voip
 
             Assert.Equal("222:0@lid", config.PeerLid);
         }
+
+        [Fact]
+        public void Keeps_device_qualified_signaling_peer_over_bare_relay_peer()
+        {
+            var hints = new CallMediaHints
+            {
+                RelayKey = new byte[] { 9 },
+                RelayPeerJid = "222@lid"
+            };
+
+            RelayMediaConfig config = RelayMediaConfigMapper.From(
+                hints, "cid", "111:4@lid", "222:7@lid", inbound: false);
+
+            Assert.Equal("222:7@lid", config.PeerLid);
+        }
     }
 }

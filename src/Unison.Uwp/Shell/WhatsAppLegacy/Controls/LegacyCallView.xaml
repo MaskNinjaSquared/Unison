@@ -262,7 +262,7 @@
                 <Button Grid.Row="0" Grid.Column="1"
                         Style="{StaticResource CallKeyStyle}"
                         Command="{Binding MuteCommand}"
-                        IsEnabled="{Binding IsConnected}">
+                        IsEnabled="{Binding CanUseMediaControls}">
                     <StackPanel>
                         <FontIcon Glyph="&#xE720;" Style="{StaticResource CallKeyGlyphStyle}"/>
                         <TextBlock x:Uid="CallScreen_Mute" Text="mute" Style="{StaticResource CallKeyLabelStyle}"/>
@@ -271,7 +271,7 @@
                 <Button Grid.Row="0" Grid.Column="2"
                         Style="{StaticResource CallKeyStyle}"
                         Command="{Binding BluetoothCommand}"
-                        IsEnabled="{Binding IsConnected}">
+                        IsEnabled="{Binding CanUseMediaControls}">
                     <StackPanel>
                         <FontIcon Glyph="&#xE702;" Style="{StaticResource CallKeyGlyphStyle}"/>
                         <TextBlock x:Uid="CallScreen_Bluetooth" Text="bluetooth" Style="{StaticResource CallKeyLabelStyle}"/>

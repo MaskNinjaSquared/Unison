@@ -126,6 +126,13 @@ namespace Unison.Socket.Session
             _auth != null && _auth.Me != null ? _auth.Me.Id : null;
 
         /// <summary>
+        /// Companion LID with device (<c>auth.Me.Lid</c>). Call accept/preaccept wrapper
+        /// <c>from=</c> must use this — <see cref="MeId"/> is the PN and breaks peer E2E keys.
+        /// </summary>
+        public string MeLid =>
+            _auth != null && _auth.Me != null ? _auth.Me.Lid : null;
+
+        /// <summary>
         /// Every decoded node, before it is routed. This is an observation point and nothing more:
         /// a host that needs to see the raw traffic - to bridge it to another stack, or to log it -
         /// watches here, and whatever it does has no bearing on how the node is then handled.

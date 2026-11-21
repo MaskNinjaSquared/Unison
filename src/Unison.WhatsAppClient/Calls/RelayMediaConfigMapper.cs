@@ -26,11 +26,16 @@ namespace Unison.WhatsAppClient.Calls
                 return null;
             }
 
+            // Prefer a device-qualified LID (relay or signaling) so FormatE2E is not stuck on :0.
+            string peerLid = CallMediaIdentity.PreferQualifiedPeer(
+                signalingPeerLid,
+                hints.RelayPeerJid);
+
             var config = new RelayMediaConfig
             {
                 CallId = callId,
                 SelfLid = selfLid,
-                PeerLid = string.IsNullOrWhiteSpace(hints.RelayPeerJid) ? signalingPeerLid : hints.RelayPeerJid,
+                PeerLid = peerLid,
                 Inbound = inbound,
                 CallKey = hints.CallKey,
                 RelayKey = hints.RelayKey

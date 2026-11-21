@@ -18,7 +18,9 @@ namespace Unison.Socket.Models
         Timeout = 2,
         Reject = 3,
         Accept = 4,
-        Terminate = 5
+        Terminate = 5,
+        /// <summary>Engine-only tags (transport, preaccept, mute_v2, relaylatency) — not a ring.</summary>
+        Control = 6
     }
 
     public sealed class CallOffer
@@ -54,6 +56,15 @@ namespace Unison.Socket.Models
 
         /// <summary>Optional reason / terminate_reason on reject or terminate.</summary>
         public string Reason { get; set; }
+
+        /// <summary>mute_v2 <c>mute-state</c> attribute when present ("0" / "1").</summary>
+        public string MuteState { get; set; }
+
+        /// <summary>transport <c>transport-message-type</c> ("1"/"3"/"9") when present.</summary>
+        public string TransportMessageType { get; set; }
+
+        /// <summary>transport <c>p2p-cand-round</c> when present.</summary>
+        public string P2pCandRound { get; set; }
 
         /// <summary>True when the action carried an <c>enc</c> child (opaque to Socket; for Voip).</summary>
         public bool HasEncryptedPayload { get; set; }

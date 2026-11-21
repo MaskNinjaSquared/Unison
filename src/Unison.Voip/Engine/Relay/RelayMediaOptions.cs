@@ -3,7 +3,7 @@
 //
 // Optional media stages for RelayMediaLoop. With no encoder the loop only holds
 // the allocation (allocate + ping + keepalive); with no decoder/sink inbound
-// RTP is dropped after classification.
+// RTP is only unprotected (media-ready signal) and then dropped.
 // =============================================================================
 using System;
 using Unison.Voip.Abstractions;
@@ -14,6 +14,9 @@ namespace Unison.Voip.Engine.Relay
     public sealed class RelayMediaOptions
     {
         public TimeSpan KeepalivePeriod { get; set; } = RelayMediaLoop.DefaultKeepalive;
+
+        /// <summary>meowcaller SRTCP SR+SDES ticker (default 1.5 s).</summary>
+        public TimeSpan SrtcpPeriod { get; set; } = RelayMediaLoop.DefaultSrtcpPeriod;
 
         public TimeSpan FrameInterval { get; set; } = RelayMediaLoop.DefaultFrameInterval;
 
@@ -38,7 +41,19 @@ namespace Unison.Voip.Engine.Relay
         /// <summary>Optional lifecycle notes (CallFacade → runtime journal).</summary>
         public Action<string> Log { get; set; }
 
+        /// <summary>
+        /// Fired once when inbound RTP unprotects and decodes — or only unprotects when there
+        /// is no decoder/sink (meowcaller first_rtp_in → Active).
+        /// </summary>
+        public Action OnFirstDecodedAudio { get; set; }
+
         /// <summary>Packets received from the relay (allocate success, pong, RTP). Interlocked.</summary>
         public int RelayRxPackets;
+
+        /// <summary>RTP packets that failed WARP/unprotect or payload check. Interlocked.</summary>
+        public int UnprotectFailCount;
+
+        /// <summary>Successfully decoded inbound audio frames. Interlocked.</summary>
+        public int DecodedAudioFrames;
     }
 }

@@ -7,11 +7,29 @@
 // =============================================================================
 using System;
 using Unison.Core.Helpers;
+using Unison.Voip.Engine.Rtp;
 
 namespace Unison.WhatsAppClient.Calls
 {
     public static class CallMediaIdentity
     {
+        /// <summary>
+        /// True when both JIDs FormatE2E to the same participant (bare @lid ≡ :0).
+        /// Rekeying between them is a no-op that only resets the recv ROC.
+        /// </summary>
+        public static bool SameE2EParticipant(string left, string right)
+        {
+            if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right))
+            {
+                return false;
+            }
+
+            return string.Equals(
+                SsrcDerivation.FormatE2ESrtpParticipantID(left.Trim()),
+                SsrcDerivation.FormatE2ESrtpParticipantID(right.Trim()),
+                StringComparison.Ordinal);
+        }
+
         /// <summary>
         /// Outbound: call-creator (offer LID with :device). Inbound: our raw companion LID.
         /// Never pass a JidHelper.Normalize'd LID here — FormatE2E would key as :0.

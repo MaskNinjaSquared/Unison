@@ -44,6 +44,15 @@ namespace Unison.Core.Models
         /// <summary>Optional reject / terminate reason from the wire.</summary>
         public string Reason { get; set; }
 
+        /// <summary>mute_v2 <c>mute-state</c> ("0" / "1") when the action carried it.</summary>
+        public string MuteState { get; set; }
+
+        /// <summary>transport <c>transport-message-type</c> when present (WACRG SIG-05).</summary>
+        public string TransportMessageType { get; set; }
+
+        /// <summary>transport <c>p2p-cand-round</c> when present.</summary>
+        public string P2pCandRound { get; set; }
+
         /// <summary>Wire duration when present; 0 if unknown.</summary>
         public int DurationSeconds { get; set; }
 

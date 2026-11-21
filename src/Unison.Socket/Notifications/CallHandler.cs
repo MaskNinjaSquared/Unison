@@ -121,6 +121,9 @@ namespace Unison.Socket.Notifications
                 Reason = FirstNonEmpty(
                     info.GetAttribute("reason"),
                     info.GetAttribute("terminate_reason")),
+                MuteState = info.GetAttribute("mute-state"),
+                TransportMessageType = info.GetAttribute("transport-message-type"),
+                P2pCandRound = info.GetAttribute("p2p-cand-round"),
                 HasEncryptedPayload = info.GetChild("enc") != null,
                 OpaqueChildCount = CountChildren(info),
                 CallCreator = info.GetAttribute("call-creator"),
@@ -136,7 +139,13 @@ namespace Unison.Socket.Notifications
                 " statusEnum=" + status +
                 " reason=" + (call.Reason ?? "-") +
                 " from=" + (call.ChatId ?? call.From ?? "-") +
-                " creator=" + (call.CallCreator ?? "-"));
+                " creator=" + (call.CallCreator ?? "-") +
+                (info.Tag == "transport"
+                    ? " type=" + (call.TransportMessageType ?? "-") +
+                      " round=" + (call.P2pCandRound ?? "-") +
+                      " kids=" + call.OpaqueChildCount +
+                      " teBytes=" + TeContentLength(info)
+                    : string.Empty));
 
             if (status == CallStatus.Offer)
             {
@@ -197,6 +206,24 @@ namespace Unison.Socket.Notifications
 
             var children = info.GetAllChildren();
             return children == null ? 0 : children.Count;
+        }
+
+        /// <summary>Binary length of the first &lt;te&gt; child (0 when absent).</summary>
+        private static int TeContentLength(BinaryNode info)
+        {
+            if (info == null)
+            {
+                return 0;
+            }
+
+            BinaryNode te = info.GetChild("te");
+            if (te == null)
+            {
+                return 0;
+            }
+
+            byte[] body = te.GetContentBytes();
+            return body == null ? 0 : body.Length;
         }
 
         private static long ParseLong(string value)

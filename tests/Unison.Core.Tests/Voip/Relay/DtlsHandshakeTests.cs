@@ -81,11 +81,92 @@ namespace Unison.Core.Tests.Voip.Relay
             Assert.Equal(-1, transport.Receive(buf, 0, buf.Length, 10));
         }
 
+        [Fact]
+        public void UdpDatagramTransport_second_send_starts_while_first_await_is_pending()
+        {
+            // Holding a lock across SendAsync.GetResult deadlocks SRTCP/RTP when the
+            // DatagramSocket completion needs another sender (dump 07:05: no srtcp tick2).
+            var releaseFirst = new TaskCompletionSource<bool>();
+            var firstEntered = new ManualResetEventSlim(false);
+            var secondEntered = new ManualResetEventSlim(false);
+            int entries = 0;
+            var udp = new GatedUdpTransport(() =>
+            {
+                int n = Interlocked.Increment(ref entries);
+                if (n == 1)
+                {
+                    firstEntered.Set();
+                    releaseFirst.Task.GetAwaiter().GetResult();
+                }
+                else
+                {
+                    secondEntered.Set();
+                }
+            });
+            udp.BindAsync(CancellationToken.None).GetAwaiter().GetResult();
+            var remote = new IPEndPoint(IPAddress.Loopback, 1);
+            using (var transport = new UdpDatagramTransport(udp, remote))
+            {
+                byte[] one = { 1 };
+                byte[] two = { 2 };
+                Task first = Task.Run(() => transport.Send(one, 0, one.Length));
+                Assert.True(firstEntered.Wait(TimeSpan.FromSeconds(2)));
+                Task second = Task.Run(() => transport.Send(two, 0, two.Length));
+                Assert.True(
+                    secondEntered.Wait(TimeSpan.FromSeconds(2)),
+                    "second Send must reach ICallUdpTransport while the first await is still pending");
+                releaseFirst.TrySetResult(true);
+                Assert.True(first.Wait(TimeSpan.FromSeconds(2)));
+                Assert.True(second.Wait(TimeSpan.FromSeconds(2)));
+            }
+        }
+
         private static byte[] Slice(byte[] buf, int n)
         {
             var copy = new byte[n];
             Buffer.BlockCopy(buf, 0, copy, 0, n);
             return copy;
+        }
+    }
+
+    /// <summary>Invokes <paramref name="onSend"/> inside each SendAsync (sync completion).</summary>
+    internal sealed class GatedUdpTransport : ICallUdpTransport
+    {
+        private readonly Action _onSend;
+        private readonly CancellationTokenSource _closed = new CancellationTokenSource();
+        private bool _bound;
+
+        public GatedUdpTransport(Action onSend)
+        {
+            _onSend = onSend ?? throw new ArgumentNullException(nameof(onSend));
+        }
+
+        public Task BindAsync(CancellationToken cancellationToken)
+        {
+            _bound = true;
+            return Task.CompletedTask;
+        }
+
+        public Task SendAsync(byte[] payload, IPEndPoint remote, CancellationToken cancellationToken)
+        {
+            if (!_bound || _closed.IsCancellationRequested)
+            {
+                throw new ObjectDisposedException(nameof(GatedUdpTransport));
+            }
+
+            _onSend();
+            return Task.CompletedTask;
+        }
+
+        public Task<CallUdpDatagram> ReceiveAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<CallUdpDatagram>(null);
+
+        public void Dispose()
+        {
+            if (!_closed.IsCancellationRequested)
+            {
+                _closed.Cancel();
+            }
         }
     }
 

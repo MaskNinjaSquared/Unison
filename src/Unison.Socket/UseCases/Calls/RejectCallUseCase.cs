@@ -25,23 +25,27 @@ namespace Unison.Socket.UseCases.Calls
 
         public async Task ExecuteAsync(string callId, string toJid, string callCreatorJid)
         {
-            string meJid = _connection.MeId;
-            string stanzaId = !string.IsNullOrEmpty(meJid)
-                ? MessageContent.GenerateMessageId(meJid)
-                : _connection.GenerateMessageTag();
+            string meId = _connection.MeId;
+            string meLid = _connection.MeLid;
+            string fromJid = !string.IsNullOrEmpty(meLid) ? meLid : meId;
+            string stanzaId = !string.IsNullOrEmpty(meId)
+                ? MessageContent.GenerateMessageId(meId)
+                : (!string.IsNullOrEmpty(meLid)
+                    ? MessageContent.GenerateMessageId(meLid)
+                    : _connection.GenerateMessageTag());
 
             BinaryNode node = CallStanzaBuilders.BuildReject(
                 callId,
                 toJid,
                 callCreatorJid,
-                meJid,
+                fromJid,
                 stanzaId);
 
             _log.Info(
                 "[Call] reject send callId=" + callId +
                 " to=" + toJid +
                 " creator=" + callCreatorJid +
-                " me=" + (meJid ?? string.Empty) +
+                " me=" + (fromJid ?? string.Empty) +
                 " id=" + stanzaId);
 
             try

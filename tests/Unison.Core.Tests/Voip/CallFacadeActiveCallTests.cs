@@ -155,6 +155,92 @@ namespace Unison.Core.Tests.Voip
         }
 
         [Fact]
+        public async Task Mute_v2_before_answer_sends_accept_immediately_on_answer()
+        {
+            // Live dump: caller mute_v2 while still Ringing; Answer later waited forever.
+            var channel = new NullCallSignalingChannel();
+            var facade = Create(channel);
+            facade.NotifyCallEvents(new[] { Event(CallEventChromeKind.Incoming) });
+
+            facade.NotifyCallEvents(new[]
+            {
+                Event(CallEventChromeKind.Incoming, actionTag: "mute_v2")
+            });
+
+            Assert.Equal(0, channel.AcceptCount);
+            Assert.Equal(ActiveCallPhase.Ringing, facade.ActiveCall.Phase);
+
+            await facade.AnswerActiveCallAsync();
+
+            Assert.Equal(1, channel.AcceptCount);
+            Assert.Equal(ActiveCallPhase.Connecting, facade.ActiveCall.Phase);
+            Assert.Equal(WireFrom, channel.LastToJid);
+        }
+
+        [Fact]
+        public async Task Deferred_accept_mute_v2_also_applies_peer_mute_state()
+        {
+            var channel = new NullCallSignalingChannel();
+            var facade = Create(channel);
+            facade.NotifyCallEvents(new[] { Event(CallEventChromeKind.Incoming) });
+            await facade.AnswerActiveCallAsync();
+
+            CallEventNotifyRequest mute = Event(CallEventChromeKind.Incoming, actionTag: "mute_v2");
+            mute.MuteState = "1";
+            facade.NotifyCallEvents(new[] { mute });
+
+            Assert.Equal(1, channel.AcceptCount);
+            Assert.True(facade.ActiveCall.IsPeerMuted);
+        }
+
+        [Fact]
+        public async Task Mute_is_allowed_while_connecting_after_answer()
+        {
+            var facade = Create(new NullCallSignalingChannel());
+            facade.NotifyCallEvents(new[] { Event(CallEventChromeKind.Incoming) });
+            await facade.AnswerActiveCallAsync();
+
+            facade.SetMuted(true);
+
+            Assert.Equal(ActiveCallPhase.Connecting, facade.ActiveCall.Phase);
+            Assert.True(facade.ActiveCall.IsMuted);
+        }
+
+        [Fact]
+        public async Task Dialer_mute_v2_applies_peer_mute_without_accept()
+        {
+            var channel = new NullCallSignalingChannel();
+            var facade = Create(channel);
+
+            await facade.StartOutgoingAudioCallAsync(Peer);
+
+            Assert.NotNull(facade.ActiveCall);
+            Assert.Equal("test-call", facade.ActiveCall.CallId);
+            Assert.False(facade.ActiveCall.IsInbound);
+            Assert.False(facade.ActiveCall.IsPeerMuted);
+            Assert.Equal(0, channel.AcceptCount);
+
+            facade.NotifyCallEvents(new[]
+            {
+                new CallEventNotifyRequest
+                {
+                    CallId = "test-call",
+                    ChatJid = Peer,
+                    CallerJid = Self,
+                    SignalingToJid = Peer,
+                    ActionTag = "mute_v2",
+                    MuteState = "1",
+                    IsSignalingControl = true,
+                    Kind = CallEventChromeKind.Incoming,
+                    TimestampUtc = Now
+                }
+            });
+
+            Assert.Equal(0, channel.AcceptCount);
+            Assert.True(facade.ActiveCall.IsPeerMuted);
+        }
+
+        [Fact]
         public async Task End_after_answer_terminates_without_waiting_for_accept()
         {
             var channel = new NullCallSignalingChannel();
@@ -303,7 +389,7 @@ namespace Unison.Core.Tests.Voip
         }
 
         [Fact]
-        public async Task Peer_accept_while_dialing_goes_active()
+        public async Task Peer_accept_while_dialing_goes_connecting_until_media_ready()
         {
             var channel = new NullCallSignalingChannel();
             var facade = Create(channel);
@@ -314,8 +400,25 @@ namespace Unison.Core.Tests.Voip
             facade.NotifyCallEvents(new[] { accept });
 
             Assert.NotNull(facade.ActiveCall);
-            Assert.Equal(ActiveCallPhase.Active, facade.ActiveCall.Phase);
-            Assert.True(facade.ActiveCall.ConnectedAtUtc.HasValue);
+            Assert.Equal(ActiveCallPhase.Connecting, facade.ActiveCall.Phase);
+            Assert.False(facade.ActiveCall.ConnectedAtUtc.HasValue);
+        }
+
+        [Fact]
+        public async Task Peer_terminate_after_accept_ends_connecting_call()
+        {
+            var channel = new NullCallSignalingChannel();
+            var facade = Create(channel);
+            await facade.StartOutgoingAudioCallAsync(Peer);
+            CallEventNotifyRequest accept = Event(CallEventChromeKind.Completed, callId: "test-call");
+            accept.ActionTag = "accept";
+            facade.NotifyCallEvents(new[] { accept });
+
+            CallEventNotifyRequest terminate = Event(CallEventChromeKind.Completed, callId: "test-call");
+            terminate.ActionTag = "terminate";
+            facade.NotifyCallEvents(new[] { terminate });
+
+            Assert.Null(facade.ActiveCall);
         }
 
         [Fact]
@@ -341,7 +444,8 @@ namespace Unison.Core.Tests.Voip
 
             Assert.Contains(logs, line => line.Contains("decide action=Connect") && line.Contains("tag=accept"));
             CallRuntimeDiagnostics after = facade.CaptureRuntimeDiagnostics();
-            Assert.Equal(nameof(ActiveCallPhase.Active), after.Phase);
+            Assert.Equal(nameof(ActiveCallPhase.Connecting), after.Phase);
+            Assert.False(after.MediaReady);
             Assert.Equal("accept", after.LastCallTag);
             Assert.Equal(nameof(ActiveCallEventAction.Connect), after.LastCallDecision);
         }
@@ -594,6 +698,15 @@ namespace Unison.Core.Tests.Voip
                 string toJid,
                 string callCreatorJid,
                 string muteState,
+                CancellationToken cancellationToken) =>
+                Task.CompletedTask;
+
+            public Task SendTransportAsync(
+                string callId,
+                string toJid,
+                string callCreatorJid,
+                string transportMessageType,
+                string p2pCandRound,
                 CancellationToken cancellationToken) =>
                 Task.CompletedTask;
         }

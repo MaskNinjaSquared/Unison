@@ -22,14 +22,15 @@ namespace Unison.Voip.Engine
     }
 
     /// <summary>
-    /// Portable media coordinator for one call. Silence RTP can flow; mic/speaker
-    /// I/O is not wired — <see cref="IsMediaReady"/> stays false until AudioGraph.
+    /// Portable media coordinator for one call. <see cref="IsMediaReady"/> flips on the
+    /// first successfully decoded inbound RTP (meowcaller first_rtp_in → Active/ready).
     /// </summary>
     public sealed class CallEngine
     {
         private readonly object _gate = new object();
         private bool _acceptPending;
         private bool _muteV2Seen;
+        private bool _mediaReady;
         private string _relayHint;
         private CancellationTokenSource _mediaCts;
         private Task _mediaTask;
@@ -89,8 +90,17 @@ namespace Unison.Voip.Engine
             }
         }
 
-        /// <summary>Real I/O not ported — hosts keep IsMediaAvailable false.</summary>
-        public bool IsMediaReady => false;
+        /// <summary>True after the first inbound RTP frame unprotects and decodes.</summary>
+        public bool IsMediaReady
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _mediaReady;
+                }
+            }
+        }
 
         /// <summary>True while a relay media loop task is running.</summary>
         public bool IsMediaLoopRunning
@@ -100,6 +110,42 @@ namespace Unison.Voip.Engine
                 lock (_gate)
                 {
                     return _mediaTask != null;
+                }
+            }
+        }
+
+        /// <summary>Inbound RTP that failed WARP/unprotect (from the live media options).</summary>
+        public int UnprotectFailCount
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _mediaOptions != null ? _mediaOptions.UnprotectFailCount : 0;
+                }
+            }
+        }
+
+        /// <summary>Successfully decoded inbound audio frames.</summary>
+        public int DecodedAudioFrames
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _mediaOptions != null ? _mediaOptions.DecodedAudioFrames : 0;
+                }
+            }
+        }
+
+        /// <summary>Outbound RTP packets sent on the live media pipeline.</summary>
+        public long PacketsSent
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _mediaPipeline != null ? _mediaPipeline.PacketsSent : 0;
                 }
             }
         }
@@ -224,13 +270,43 @@ namespace Unison.Voip.Engine
                 }
 
                 _mediaPipe = pipe;
-                _mediaOptions = options;
+                _mediaReady = false;
+                RelayMediaOptions effective = options ?? new RelayMediaOptions();
+                Action priorReady = effective.OnFirstDecodedAudio;
+                effective.OnFirstDecodedAudio = () =>
+                {
+                    MarkMediaReady();
+                    if (priorReady != null)
+                    {
+                        priorReady();
+                    }
+                };
+                _mediaOptions = effective;
                 _mediaPipeline = RelayMediaLoop.CreateMediaPipeline(config);
                 _mediaCts = new CancellationTokenSource();
                 CancellationToken ct = _mediaCts.Token;
                 MediaPipeline media = _mediaPipeline;
-                _mediaTask = Task.Run(() => RelayMediaLoop.RunAsync(pipe, config, options, ct, media));
+                _mediaTask = Task.Run(
+                    () => RelayMediaLoop.RunAsync(pipe, config, effective, ct, media));
                 return true;
+            }
+        }
+
+        /// <summary>meowcaller first decoded RTP — media is actually flowing.</summary>
+        public void MarkMediaReady()
+        {
+            lock (_gate)
+            {
+                if (Phase == CallEnginePhase.Ended)
+                {
+                    return;
+                }
+
+                _mediaReady = true;
+                if (Phase == CallEnginePhase.Connecting || Phase == CallEnginePhase.Idle)
+                {
+                    Phase = CallEnginePhase.Active;
+                }
             }
         }
 
@@ -253,8 +329,7 @@ namespace Unison.Voip.Engine
                 return false;
             }
 
-            media.RekeyRecv(peerLid.Trim());
-            return true;
+            return media.RekeyRecv(peerLid.Trim());
         }
 
         public void StopRelayMedia()
@@ -274,6 +349,7 @@ namespace Unison.Voip.Engine
                 _mediaPipe = null;
                 _mediaOptions = null;
                 _mediaPipeline = null;
+                _mediaReady = false;
             }
 
             if (cts != null)

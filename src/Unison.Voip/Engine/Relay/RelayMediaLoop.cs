@@ -25,6 +25,9 @@ namespace Unison.Voip.Engine.Relay
     {
         public static readonly TimeSpan DefaultKeepalive = TimeSpan.FromSeconds(1);
 
+        /// <summary>meowcaller periodic SRTCP SR+SDES interval (1.5 s).</summary>
+        public static readonly TimeSpan DefaultSrtcpPeriod = TimeSpan.FromMilliseconds(1500);
+
         public static readonly TimeSpan DefaultFrameInterval =
             TimeSpan.FromMilliseconds(AudioFrameFormat.FrameSamples * 1000.0 / AudioFrameFormat.SampleRate);
 
@@ -216,19 +219,50 @@ namespace Unison.Voip.Engine.Relay
             await channel.SendAsync(allocate, cancellationToken).ConfigureAwait(false);
             await channel.SendAsync(BuildConsentPing(), cancellationToken).ConfigureAwait(false);
 
+            MediaSrtcpSender srtcp = null;
+            if (media != null &&
+                config.CallKey != null &&
+                config.CallKey.Length > 0 &&
+                !string.IsNullOrEmpty(config.SelfLid))
+            {
+                srtcp = new MediaSrtcpSender(config.CallKey, config.SelfLid, media.Ssrc, profileExtension: false);
+            }
+
             using (var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             {
                 CancellationToken ct = stop.Token;
                 // Watch completes after ~900ms — must not join WhenAny or it tears the call down.
                 Task silentWatch = SilentRelayWatchAsync(options, ct);
+                // meowcaller: reception reports feed the compound SR+SDES SRTCP.
+                var reception = new RtcpReceptionStatsSet();
+                MediaSrtcpReceiver srtcpRecv = null;
+                if (config.CallKey != null &&
+                    config.CallKey.Length > 0 &&
+                    !string.IsNullOrEmpty(config.PeerLid))
+                {
+                    srtcpRecv = new MediaSrtcpReceiver(config.CallKey, config.PeerLid);
+                }
+
                 var loops = new List<Task>
                 {
-                    RecvLoopAsync(channel, config, media, options, ct),
+                    RecvLoopAsync(channel, config, media, options, reception, srtcpRecv, ct),
                     KeepaliveLoopAsync(channel, allocate, options.KeepalivePeriod, ct)
                 };
                 if (sendLoop)
                 {
                     loops.Add(SendLoopAsync(channel, media, options, ct));
+                }
+
+                // SRTCP must NOT join WhenAny — a report fault must not tear down RTP
+                // (meowcaller runs it as an independent goroutine).
+                Task srtcpTask = null;
+                if (srtcp != null && media != null)
+                {
+                    TimeSpan srtcpPeriod = options != null && options.SrtcpPeriod > TimeSpan.Zero
+                        ? options.SrtcpPeriod
+                        : DefaultSrtcpPeriod;
+                    Note(options, "srtcp armed periodMs=" + (int)srtcpPeriod.TotalMilliseconds);
+                    srtcpTask = SrtcpLoopAsync(channel, media, srtcp, reception, options, ct);
                 }
 
                 Task first = await Task.WhenAny(loops).ConfigureAwait(false);
@@ -241,6 +275,18 @@ namespace Unison.Voip.Engine.Relay
                 catch
                 {
                     // Siblings fail with cancellation or a torn-down channel; the cause is `first`.
+                }
+
+                if (srtcpTask != null)
+                {
+                    try
+                    {
+                        await srtcpTask.ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        // Isolated — already logged inside the loop.
+                    }
                 }
 
                 if (first.IsFaulted && !cancellationToken.IsCancellationRequested)
@@ -276,6 +322,108 @@ namespace Unison.Voip.Engine.Relay
             }
         }
 
+        /// <summary>
+        /// meowcaller engine_media.go: independent goroutine, ticker 1.5s, compound
+        /// SR+SDES via sendMediaSrtcpReceptionReports (optional RR from reception).
+        /// Eager first tick (Unison) then the same period — meowcaller NewTicker waits
+        /// one period before the first fire; we send once immediately so the peer has
+        /// an SRTCP session before the ~3s type=3 hammer.
+        /// </summary>
+        private static async Task SrtcpLoopAsync(
+            IRelayMediaPipe channel,
+            MediaPipeline media,
+            MediaSrtcpSender srtcp,
+            RtcpReceptionStatsSet reception,
+            RelayMediaOptions options,
+            CancellationToken cancellationToken)
+        {
+            TimeSpan period = options != null && options.SrtcpPeriod > TimeSpan.Zero
+                ? options.SrtcpPeriod
+                : DefaultSrtcpPeriod;
+            bool firstNoted = false;
+            bool secondNoted = false;
+            bool rrArmedNoted = false;
+            int tick = 0;
+            int failCount = 0;
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                try
+                {
+                    tick++;
+                    ulong nowMs = (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    RtcpSenderStats stats = media.SenderStats();
+                    RtcpReceptionReport report = null;
+                    if (reception != null)
+                    {
+                        IReadOnlyList<RtcpReceptionReport> reports = reception.Reports(nowMs);
+                        if (reports != null && reports.Count > 0)
+                        {
+                            report = reports[0];
+                        }
+                    }
+
+                    byte[] packet = srtcp.ProtectSenderReport(stats, nowMs, report);
+                    await channel.SendAsync(packet, cancellationToken).ConfigureAwait(false);
+                    if (!firstNoted)
+                    {
+                        firstNoted = true;
+                        Note(
+                            options,
+                            "first SRTCP sender report bytes=" + packet.Length +
+                            " packetsSent=" + stats.PacketsSent +
+                            " hasRr=" + (report != null));
+                    }
+                    else if (!secondNoted)
+                    {
+                        secondNoted = true;
+                        Note(
+                            options,
+                            "srtcp tick2 bytes=" + packet.Length +
+                            " packetsSent=" + stats.PacketsSent +
+                            " hasRr=" + (report != null) +
+                            " lsr=" + (report != null ? report.LastSenderReport.ToString("X8") : "0"));
+                    }
+                    else if (tick == 3 || tick == 5 || (tick % 10) == 0)
+                    {
+                        Note(
+                            options,
+                            "srtcp tick n=" + tick +
+                            " bytes=" + packet.Length +
+                            " packetsSent=" + stats.PacketsSent);
+                    }
+
+                    if (!rrArmedNoted &&
+                        report != null &&
+                        report.LastSenderReport != 0)
+                    {
+                        rrArmedNoted = true;
+                        Note(
+                            options,
+                            "srtcp rr armed packetsSent=" + stats.PacketsSent +
+                            " lsr=" + report.LastSenderReport.ToString("X8") +
+                            " dlsr=" + report.DelaySinceLastSenderReport);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    failCount++;
+                    if (failCount == 1 || failCount == 5 || failCount == 20)
+                    {
+                        Note(
+                            options,
+                            "srtcp send failed count=" + failCount +
+                            " — " + (ex.Message ?? ex.GetType().Name));
+                    }
+                }
+
+                await Task.Delay(period, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
         /// <summary>Frame-paced from connect, not gated on capture: silence until real audio exists.</summary>
         private static async Task SendLoopAsync(
             IRelayMediaPipe channel,
@@ -305,7 +453,12 @@ namespace Unison.Voip.Engine.Relay
                     continue;
                 }
 
-                await channel.SendAsync(media.ProtectAudio(payload), cancellationToken).ConfigureAwait(false);
+                byte[] packet = media.ProtectAudio(payload);
+                await channel.SendAsync(packet, cancellationToken).ConfigureAwait(false);
+                if (media.PacketsSent == 1)
+                {
+                    Note(options, "first RTP sent to relay bytes=" + packet.Length);
+                }
             }
         }
 
@@ -332,12 +485,17 @@ namespace Unison.Voip.Engine.Relay
             RelayMediaConfig config,
             MediaPipeline media,
             RelayMediaOptions options,
+            RtcpReceptionStatsSet reception,
+            MediaSrtcpReceiver srtcpRecv,
             CancellationToken cancellationToken)
         {
             bool allocateSuccessNoted = false;
             bool allocateErrorNoted = false;
             bool bindingAnsweredNoted = false;
-            bool firstRtpNoted = false;
+            int firstUnprotectNoted = 0;
+            int readySignaled = 0;
+            int firstPeerSrtcpNoted = 0;
+            int peerSrtcpAuthFail = 0;
             while (!cancellationToken.IsCancellationRequested)
             {
                 byte[] packet = await channel.RecvAsync(cancellationToken).ConfigureAwait(false);
@@ -374,16 +532,121 @@ namespace Unison.Voip.Engine.Relay
                         }
 
                         break;
+                    case RelayPacketKind.Rtcp:
+                        // meowcaller: authenticate peer SRTCP and ObserveSenderReport for LSR/DLSR.
+                        HandlePeerSrtcp(
+                            packet,
+                            srtcpRecv,
+                            reception,
+                            options,
+                            ref firstPeerSrtcpNoted,
+                            ref peerSrtcpAuthFail);
+                        break;
                     case RelayPacketKind.Rtp:
-                        if (!firstRtpNoted)
-                        {
-                            firstRtpNoted = true;
-                            Note(options, "first RTP from relay (bridge up) bytes=" + packet.Length);
-                        }
-
-                        await PlayRtpAsync(packet, media, options, cancellationToken).ConfigureAwait(false);
+                        await PlayRtpAsync(
+                            packet,
+                            media,
+                            options,
+                            reception,
+                            cancellationToken,
+                            firstUnprotectGate: () => Interlocked.Exchange(ref firstUnprotectNoted, 1) == 0,
+                            readyGate: () => Interlocked.Exchange(ref readySignaled, 1) == 0)
+                            .ConfigureAwait(false);
                         break;
                 }
+            }
+        }
+
+        /// <summary>meowcaller RelayPacketRtcp branch — peer SR timing into reception stats.</summary>
+        private static void HandlePeerSrtcp(
+            byte[] packet,
+            MediaSrtcpReceiver srtcpRecv,
+            RtcpReceptionStatsSet reception,
+            RelayMediaOptions options,
+            ref int firstPeerSrtcpNoted,
+            ref int peerSrtcpAuthFail)
+        {
+            if (srtcpRecv == null || packet == null)
+            {
+                return;
+            }
+
+            uint senderSsrc;
+            if (!RtcpPacket.TryParseRtcpSenderSsrc(packet, out senderSsrc))
+            {
+                return;
+            }
+
+            byte clearPt = packet.Length > 1 ? packet[1] : (byte)0;
+            byte[] plain;
+            uint index;
+            if (!srtcpRecv.TryUnprotect(senderSsrc, packet, out plain, out index))
+            {
+                peerSrtcpAuthFail++;
+                if (peerSrtcpAuthFail == 1 || peerSrtcpAuthFail == 10 || peerSrtcpAuthFail == 50)
+                {
+                    Note(
+                        options,
+                        "peer SRTCP auth failed count=" + peerSrtcpAuthFail +
+                        " ssrc=" + senderSsrc.ToString("X8") +
+                        " pt=" + clearPt);
+                }
+
+                return;
+            }
+
+            if (reception == null || plain == null)
+            {
+                return;
+            }
+
+            uint reportSsrc;
+            uint ntpSeconds;
+            uint ntpFraction;
+            string srFate = "no-sr";
+            if (RtcpPacket.TryParseSenderReportTiming(plain, out reportSsrc, out ntpSeconds, out ntpFraction))
+            {
+                ulong nowMs = (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                srFate = reception.ObserveSenderReport(reportSsrc, ntpSeconds, ntpFraction, nowMs)
+                    ? "lsr-applied"
+                    : "lsr-pending";
+            }
+
+            int noted = Interlocked.Increment(ref firstPeerSrtcpNoted);
+            // firstPeerSrtcpNoted doubles as a 1-based counter after the first Exchange pattern;
+            // keep the first line plus sparse follow-ups (phone often sends RR before any SR).
+            if (noted == 1 || noted == 2 || noted == 5 || noted == 10 || (noted % 20) == 0)
+            {
+                Note(
+                    options,
+                    (noted == 1 ? "first peer SRTCP" : "peer SRTCP") +
+                    " n=" + noted +
+                    " bytes=" + packet.Length +
+                    " plain=" + plain.Length +
+                    " ssrc=" + senderSsrc.ToString("X8") +
+                    " index=" + index +
+                    " pt=" + clearPt +
+                    " " + DescribeRtcpPt(clearPt) +
+                    " " + srFate);
+            }
+        }
+
+        private static string DescribeRtcpPt(byte pt)
+        {
+            switch (pt)
+            {
+                case RtcpPacket.RtcpPtSr:
+                    return "SR";
+                case 201:
+                    return "RR";
+                case RtcpPacket.RtcpPtSdes:
+                    return "SDES";
+                case RtcpPacket.RtcpPtWaCompact:
+                    return "WA208";
+                case RtcpPacket.RtcpPtWaCompact2:
+                    return "WA209";
+                default:
+                    return "pt";
             }
         }
 
@@ -417,9 +680,12 @@ namespace Unison.Voip.Engine.Relay
             byte[] packet,
             MediaPipeline media,
             RelayMediaOptions options,
-            CancellationToken cancellationToken)
+            RtcpReceptionStatsSet reception,
+            CancellationToken cancellationToken,
+            Func<bool> firstUnprotectGate,
+            Func<bool> readyGate)
         {
-            if (media == null || options.Decoder == null || options.Sink == null)
+            if (media == null || options == null)
             {
                 return;
             }
@@ -429,13 +695,73 @@ namespace Unison.Voip.Engine.Relay
             if (!media.TryUnprotectAudio(packet, out header, out payload) ||
                 !RtpPacket.IsWhatsappOpusRtpPayload(header.PayloadType))
             {
+                int fails = Interlocked.Increment(ref options.UnprotectFailCount);
+                if (fails == 1 || fails == 10 || fails == 50)
+                {
+                    Note(options, "rtp unprotect/decode reject count=" + fails);
+                }
+
+                return;
+            }
+
+            if (reception != null)
+            {
+                ulong nowMs = (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                reception.Observe(
+                    header.Ssrc,
+                    header.SequenceNumber,
+                    header.Timestamp,
+                    nowMs,
+                    (uint)AudioFrameFormat.SampleRate);
+            }
+
+            if (firstUnprotectGate != null && firstUnprotectGate())
+            {
+                Note(
+                    options,
+                    "first RTP unprotect ok bytes=" + packet.Length +
+                    " ssrc=" + header.Ssrc.ToString("X8") +
+                    " seq=" + header.SequenceNumber);
+            }
+
+            if (options.Decoder == null || options.Sink == null)
+            {
+                // No playback device: peer audio still authenticates, so the call is up.
+                SignalMediaReady(options, readyGate, "first RTP authenticated, no playback (media ready)");
                 return;
             }
 
             float[] pcm = options.Decoder.Decode(payload);
-            if (pcm != null)
+            if (pcm == null)
             {
-                await options.Sink.WriteAsync(pcm, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            Interlocked.Increment(ref options.DecodedAudioFrames);
+            SignalMediaReady(options, readyGate, "first RTP decoded (media ready)");
+            await options.Sink.WriteAsync(pcm, cancellationToken).ConfigureAwait(false);
+        }
+
+        private static void SignalMediaReady(RelayMediaOptions options, Func<bool> readyGate, string detail)
+        {
+            if (readyGate == null || !readyGate())
+            {
+                return;
+            }
+
+            Note(options, detail);
+            Action ready = options.OnFirstDecodedAudio;
+            if (ready == null)
+            {
+                return;
+            }
+
+            try
+            {
+                ready();
+            }
+            catch
+            {
             }
         }
 

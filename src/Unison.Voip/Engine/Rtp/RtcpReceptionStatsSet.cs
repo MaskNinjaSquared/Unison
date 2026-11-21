@@ -3,6 +3,8 @@
 //
 // Independent RTCP reception state per inbound media SSRC. Once Retain has
 // supplied an authoritative roster, packets from SSRCs outside it are ignored.
+// Peer SRTCP often arrives before the first bridged RTP — stash SR timing and
+// apply it on the first Observe for that SSRC so LSR/DLSR is not lost.
 // Ports: meowcaller rtp/rtcp_reception_set.go (MIT)
 // =============================================================================
 using System.Collections.Generic;
@@ -13,6 +15,8 @@ namespace Unison.Voip.Engine.Rtp
     {
         private readonly object _gate = new object();
         private readonly Dictionary<uint, RtcpReceptionStats> _streams = new Dictionary<uint, RtcpReceptionStats>();
+        private readonly Dictionary<uint, PendingSenderReport> _pendingSenderReports =
+            new Dictionary<uint, PendingSenderReport>();
         private HashSet<uint> _allowedSsrcs;
         private bool _authoritative;
 
@@ -20,6 +24,8 @@ namespace Unison.Voip.Engine.Rtp
         public void Observe(uint ssrc, ushort sequence, uint rtpTimestamp, ulong arrivalMs, uint clockRate)
         {
             RtcpReceptionStats stream;
+            PendingSenderReport stashed = default(PendingSenderReport);
+            bool hasPending = false;
             lock (_gate)
             {
                 if (_authoritative && !_allowedSsrcs.Contains(ssrc))
@@ -31,22 +37,45 @@ namespace Unison.Voip.Engine.Rtp
                     stream = new RtcpReceptionStats();
                     _streams[ssrc] = stream;
                 }
+
+                if (_pendingSenderReports.TryGetValue(ssrc, out stashed))
+                {
+                    _pendingSenderReports.Remove(ssrc);
+                    hasPending = true;
+                }
             }
             stream.Observe(ssrc, sequence, rtpTimestamp, arrivalMs, clockRate);
+            if (hasPending)
+            {
+                stream.ObserveSenderReport(ssrc, stashed.NtpSeconds, stashed.NtpFraction, stashed.ArrivalMs);
+            }
         }
 
-        /// <summary>Records sender timing in the matching SSRC-specific state.</summary>
-        public void ObserveSenderReport(uint senderSsrc, uint ntpSeconds, uint ntpFraction, ulong arrivalMs)
+        /// <summary>
+        /// Records sender timing for an SSRC. Returns true when applied immediately;
+        /// false when stashed until the first RTP Observe (or ignored under Retain).
+        /// </summary>
+        public bool ObserveSenderReport(uint senderSsrc, uint ntpSeconds, uint ntpFraction, ulong arrivalMs)
         {
             RtcpReceptionStats stream;
             lock (_gate)
             {
+                if (_authoritative && (_allowedSsrcs == null || !_allowedSsrcs.Contains(senderSsrc)))
+                {
+                    return false;
+                }
+
                 if (!_streams.TryGetValue(senderSsrc, out stream))
                 {
-                    return;
+                    _pendingSenderReports[senderSsrc] = new PendingSenderReport(
+                        ntpSeconds,
+                        ntpFraction,
+                        arrivalMs);
+                    return false;
                 }
             }
             stream.ObserveSenderReport(senderSsrc, ntpSeconds, ntpFraction, arrivalMs);
+            return true;
         }
 
         /// <summary>Removes reception state for SSRCs absent from the authoritative active roster.</summary>
@@ -68,6 +97,19 @@ namespace Unison.Voip.Engine.Rtp
                 foreach (uint ssrc in departed)
                 {
                     _streams.Remove(ssrc);
+                }
+
+                var pendingGone = new List<uint>();
+                foreach (uint ssrc in _pendingSenderReports.Keys)
+                {
+                    if (!active.Contains(ssrc))
+                    {
+                        pendingGone.Add(ssrc);
+                    }
+                }
+                foreach (uint ssrc in pendingGone)
+                {
+                    _pendingSenderReports.Remove(ssrc);
                 }
             }
         }
@@ -92,6 +134,22 @@ namespace Unison.Voip.Engine.Rtp
                 }
             }
             return reports;
+        }
+
+        private readonly struct PendingSenderReport
+        {
+            public PendingSenderReport(uint ntpSeconds, uint ntpFraction, ulong arrivalMs)
+            {
+                NtpSeconds = ntpSeconds;
+                NtpFraction = ntpFraction;
+                ArrivalMs = arrivalMs;
+            }
+
+            public uint NtpSeconds { get; }
+
+            public uint NtpFraction { get; }
+
+            public ulong ArrivalMs { get; }
         }
     }
 }

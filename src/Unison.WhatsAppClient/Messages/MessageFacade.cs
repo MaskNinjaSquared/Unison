@@ -3635,6 +3635,21 @@ namespace Unison.WhatsAppClient.Messages
                 ? _strings.Get("Chat_SelfFallbackName", "You")
                 : "You";
 
+            // Verified / push names must land even when the body is a business shell we
+            // cannot yet render — otherwise official accounts stay nameless after history.
+            string nameFromMsg = request.VerifiedName ?? request.PushName;
+            if (!string.IsNullOrEmpty(nameFromMsg))
+            {
+                trace?.Mark("push-name");
+                IContactService contacts = _resolveContacts();
+                contacts?.AcceptIncomingPushName(
+                    nameFromMsg,
+                    request.EnvelopeIsFromMe,
+                    request.ParticipantJid,
+                    request.FromJid,
+                    request.IsOffline);
+            }
+
             trace?.Mark("render");
             MessageRenderInfo renderInfo = MessageRenderReader.Read(
                 request.Message,
@@ -3657,18 +3672,6 @@ namespace Unison.WhatsAppClient.Messages
             }
 
             string content = renderInfo.Content;
-            string nameFromMsg = request.VerifiedName ?? request.PushName;
-            if (!string.IsNullOrEmpty(nameFromMsg))
-            {
-                trace?.Mark("push-name");
-                IContactService contacts = _resolveContacts();
-                contacts?.AcceptIncomingPushName(
-                    nameFromMsg,
-                    request.EnvelopeIsFromMe,
-                    request.ParticipantJid,
-                    request.FromJid,
-                    request.IsOffline);
-            }
 
             trace?.Mark("sender-names");
             string participantJid = JidHelper.Normalize(request.ParticipantJid);

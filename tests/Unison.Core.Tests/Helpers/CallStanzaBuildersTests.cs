@@ -10,16 +10,18 @@ namespace Unison.Core.Tests.Helpers
         [Fact]
         public void BuildPreaccept_matches_meowcaller_sendPreaccept_order()
         {
+            // Wire path stamps Me.Lid (:device@lid) on from= — Unison does not inject identity.
             BinaryNode node = CallStanzaBuilders.BuildPreaccept(
                 "ABC",
                 "1555@s.whatsapp.net",
                 "1555@s.whatsapp.net",
                 stanzaId: "PRE1",
-                meJid: "me@s.whatsapp.net");
+                meJid: "274401232732233:4@lid");
 
             Assert.Equal("call", node.Tag);
             Assert.Equal("PRE1", node.GetAttribute("id"));
             Assert.Equal("1555@s.whatsapp.net", node.GetAttribute("to"));
+            Assert.Equal("274401232732233:4@lid", node.GetAttribute("from"));
 
             var children = node.Content as List<BinaryNode>;
             Assert.NotNull(children);
@@ -45,7 +47,10 @@ namespace Unison.Core.Tests.Helpers
                 "1555@s.whatsapp.net",
                 "1555@s.whatsapp.net",
                 stanzaId: "ACC1",
-                isVideo: true);
+                isVideo: true,
+                meJid: "274401232732233:4@lid");
+
+            Assert.Equal("274401232732233:4@lid", node.GetAttribute("from"));
 
             var children = node.Content as List<BinaryNode>;
             Assert.NotNull(children);
@@ -61,6 +66,27 @@ namespace Unison.Core.Tests.Helpers
             Assert.Equal("2", body[2].GetAttribute("medium"));
             Assert.Equal("encopt", body[3].Tag);
             Assert.Equal("metadata", body[4].Tag);
+        }
+
+        [Fact]
+        public void BuildAccept_wire_from_must_be_companion_lid_not_pn()
+        {
+            // PN Me.Id keys the phone to the wrong E2E participant vs SelfLid:device RTP.
+            BinaryNode withPn = CallStanzaBuilders.BuildAccept(
+                "ABC",
+                "peer@lid",
+                "peer@lid",
+                stanzaId: "ACC2",
+                meJid: "5511999999999:4@s.whatsapp.net");
+            Assert.Equal("5511999999999:4@s.whatsapp.net", withPn.GetAttribute("from"));
+
+            BinaryNode wireShape = CallStanzaBuilders.BuildAccept(
+                "ABC",
+                "peer@lid",
+                "peer@lid",
+                stanzaId: "ACC3",
+                meJid: "274401232732233:4@lid");
+            Assert.Equal("274401232732233:4@lid", wireShape.GetAttribute("from"));
         }
 
         [Fact]
@@ -255,6 +281,52 @@ namespace Unison.Core.Tests.Helpers
             Assert.NotNull(children);
             Assert.Equal("terminate", children[0].Tag);
             Assert.Null(children[0].GetAttribute("reason"));
+        }
+
+        [Fact]
+        public void BuildTransport_type9_omits_net_protocol_like_meowcaller()
+        {
+            BinaryNode node = CallStanzaBuilders.BuildTransport(
+                "ABC",
+                "peer@lid",
+                "creator@lid",
+                transportMessageType: "9",
+                p2pCandRound: "2",
+                stanzaId: "TR1");
+
+            Assert.Equal("TR1", node.GetAttribute("id"));
+            Assert.Null(node.GetAttribute("from"));
+
+            var children = node.Content as List<BinaryNode>;
+            Assert.NotNull(children);
+            BinaryNode action = children[0];
+            Assert.Equal("transport", action.Tag);
+            Assert.Equal("9", action.GetAttribute("transport-message-type"));
+            Assert.Equal("2", action.GetAttribute("p2p-cand-round"));
+
+            var body = action.Content as List<BinaryNode>;
+            Assert.NotNull(body);
+            Assert.Single(body);
+            Assert.Equal("net", body[0].Tag);
+            Assert.Equal("2", body[0].GetAttribute("medium"));
+            Assert.Null(body[0].GetAttribute("protocol"));
+        }
+
+        [Fact]
+        public void BuildTransport_non9_sets_net_protocol_0()
+        {
+            BinaryNode node = CallStanzaBuilders.BuildTransport(
+                "ABC",
+                "peer@lid",
+                "creator@lid",
+                transportMessageType: "3",
+                stanzaId: "TR2");
+
+            var children = node.Content as List<BinaryNode>;
+            Assert.NotNull(children);
+            var body = children[0].Content as List<BinaryNode>;
+            Assert.NotNull(body);
+            Assert.Equal("0", body[0].GetAttribute("protocol"));
         }
     }
 }

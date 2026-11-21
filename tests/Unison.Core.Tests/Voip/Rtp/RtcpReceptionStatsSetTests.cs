@@ -31,10 +31,26 @@ namespace Unison.Core.Tests.Voip.Rtp
         }
 
         [Fact]
-        public void Group_audio_reception_reports_ignore_unknown_sender_report()
+        public void ObserveSenderReport_before_rtp_stashes_until_first_observe()
         {
             var set = new RtcpReceptionStatsSet();
-            set.ObserveSenderReport(0x12345678, 1, 2, 3);
+            // Phone often sends SRTCP before the first bridged RTP.
+            Assert.False(set.ObserveSenderReport(SsrcA, 0x11223344, 0x55667788, 1_000));
+            Assert.Empty(set.Reports(1_100));
+
+            set.Observe(SsrcA, 299, 28_704_000, 1_050, 16_000);
+            var reports = set.Reports(1_620);
+
+            Assert.Single(reports);
+            Assert.Equal(SsrcA, reports[0].Ssrc);
+            Assert.Equal(0x33445566u, reports[0].LastSenderReport);
+        }
+
+        [Fact]
+        public void ObserveSenderReport_unknown_ssrc_does_not_create_a_report_alone()
+        {
+            var set = new RtcpReceptionStatsSet();
+            Assert.False(set.ObserveSenderReport(0x12345678, 1, 2, 3));
 
             Assert.Empty(set.Reports(4));
         }

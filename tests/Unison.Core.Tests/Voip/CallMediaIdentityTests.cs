@@ -80,5 +80,31 @@ namespace Unison.Core.Tests.Voip
 
             Assert.Equal(PeerBare, peer);
         }
+
+        [Fact]
+        public void Same_e2e_participant_treats_bare_lid_as_device_zero()
+        {
+            Assert.True(CallMediaIdentity.SameE2EParticipant(PeerBare, PeerBare));
+            Assert.True(CallMediaIdentity.SameE2EParticipant(PeerBare, "103264016146665:0@lid"));
+            Assert.False(CallMediaIdentity.SameE2EParticipant(PeerBare, PeerDevice));
+        }
+
+        [Theory]
+        [InlineData(false, false, false, false)]
+        [InlineData(true, false, false, false)]
+        [InlineData(false, true, false, false)]
+        [InlineData(true, true, false, true)]
+        [InlineData(true, true, true, false)]
+        public void Outbound_mute_v2_waits_for_media_and_peer_preaccept(
+            bool mediaStarted,
+            bool peerPrepared,
+            bool alreadySent,
+            bool expected)
+        {
+            // Live dump: mute fired before preaccept; peer then looped transport.
+            Assert.Equal(
+                expected,
+                OutboundMuteV2Timing.ShouldSend(mediaStarted, peerPrepared, alreadySent));
+        }
     }
 }

@@ -548,6 +548,13 @@ namespace Unison.WhatsAppClient.Contacts
                 return;
             }
 
+            // Hosted business JIDs must share the history chat's push-name key.
+            string canonicalSender = _jids.GetCanonicalJid(senderJid);
+            if (!string.IsNullOrEmpty(canonicalSender))
+            {
+                senderJid = canonicalSender;
+            }
+
             _pushNames.TryGetValue(senderJid, out string existingName);
             string sanitized = SanitizeForResolvedName(rawName, senderJid);
             PushNameAccept accept = PushNameAcceptDecision.Decide(
@@ -611,6 +618,12 @@ namespace Unison.WhatsAppClient.Contacts
             }
 
             string normalizedNotifyTarget = JidHelper.Normalize(targetNotifyJid);
+            string canonicalNotify = _jids.GetCanonicalJid(normalizedNotifyTarget);
+            if (!string.IsNullOrEmpty(canonicalNotify))
+            {
+                normalizedNotifyTarget = canonicalNotify;
+            }
+
             string sanitizedNotify = SanitizeForResolvedName(notify, normalizedNotifyTarget);
             if (string.IsNullOrEmpty(sanitizedNotify))
             {

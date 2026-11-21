@@ -174,6 +174,19 @@ namespace Unison.Core.Tests.ViewModels
             Assert.True(vm.IsRinging);
             Assert.True(vm.CanToggleSpeaker);
             Assert.False(vm.IsConnected);
+            Assert.False(vm.CanUseMediaControls);
+        }
+
+        [Theory]
+        [InlineData(ActiveCallPhase.Dialing)]
+        [InlineData(ActiveCallPhase.Connecting)]
+        [InlineData(ActiveCallPhase.Active)]
+        public void Media_controls_enabled_once_the_call_is_ours(ActiveCallPhase phase)
+        {
+            var (vm, calls, _) = Create();
+            calls.Publish(Call(phase));
+
+            Assert.True(vm.CanUseMediaControls);
         }
 
         [Fact]
@@ -213,6 +226,24 @@ namespace Unison.Core.Tests.ViewModels
             Assert.Equal(Peer, opened);
         }
 
+        [Fact]
+        public void Deferred_ui_apply_does_not_revive_ringing_after_answer()
+        {
+            // media-ready RaiseChanged (bg) queues Apply(Ringing); Answer then flips Active
+            // before that hop runs — Apply must re-read ActiveCall or End Call chrome never shows.
+            var chats = new ChatStateStore(new InlineDispatcher());
+            var calls = new FakeCalls();
+            var ui = new DeferredDispatcher();
+            var vm = new CallScreenViewModel(calls, chats, ui, strings: null, utcNow: () => Now);
+
+            calls.Publish(Call(ActiveCallPhase.Ringing));
+            calls.ReplaceSilent(Call(ActiveCallPhase.Active, Now));
+            ui.Drain();
+
+            Assert.False(vm.IsRinging);
+            Assert.True(vm.IsConnected);
+        }
+
         private sealed class FakeCalls : ICallService
         {
             public ActiveCallSnapshot ActiveCall { get; private set; }
@@ -230,6 +261,8 @@ namespace Unison.Core.Tests.ViewModels
                 ActiveCall = call;
                 ActiveCallChanged?.Invoke(this, EventArgs.Empty);
             }
+
+            public void ReplaceSilent(ActiveCallSnapshot call) => ActiveCall = call;
 
             public Task StartOutgoingAudioCallAsync(
                 string peerJid,
@@ -283,6 +316,29 @@ namespace Unison.Core.Tests.ViewModels
             {
                 action();
                 return Task.CompletedTask;
+            }
+        }
+
+        private sealed class DeferredDispatcher : IDispatcher
+        {
+            private readonly Queue<Action> _pending = new Queue<Action>();
+
+            public Task RunAsync(Action action, string caller = null, string callerFile = null)
+            {
+                if (action != null)
+                {
+                    _pending.Enqueue(action);
+                }
+
+                return Task.CompletedTask;
+            }
+
+            public void Drain()
+            {
+                while (_pending.Count > 0)
+                {
+                    _pending.Dequeue()();
+                }
             }
         }
 

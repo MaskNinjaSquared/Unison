@@ -29,7 +29,8 @@ namespace Unison.Core.Helpers.Calls
             CallEventNotifyRequest callEvent,
             bool callerIsSelf,
             ActiveCallSnapshot current,
-            DateTime nowUtc)
+            DateTime nowUtc,
+            bool eventFromIsSelf = false)
         {
             if (callEvent == null || string.IsNullOrWhiteSpace(callEvent.CallId))
             {
@@ -61,6 +62,16 @@ namespace Unison.Core.Helpers.Calls
                 }
 
                 // Still dialing: ignore chrome Completed / odd tags until accept or hangup.
+                return ActiveCallEventAction.Ignore;
+            }
+
+            // Another of our companions reject/busy/terminate must not tear down the
+            // call we are already Connecting/Active on (live dump: :60 reject busy).
+            if (sameCall &&
+                eventFromIsSelf &&
+                current.Phase != ActiveCallPhase.Ringing &&
+                current.Phase != ActiveCallPhase.Dialing)
+            {
                 return ActiveCallEventAction.Ignore;
             }
 

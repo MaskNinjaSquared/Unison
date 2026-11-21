@@ -23,6 +23,19 @@ namespace Unison.Core.Models
 
         public bool MediaLoop { get; set; }
 
+        /// <summary>True after first inbound RTP decoded (meowcaller media ready).</summary>
+        public bool MediaReady { get; set; }
+
+        public int UnprotectFailCount { get; set; }
+
+        public int DecodedAudioFrames { get; set; }
+
+        /// <summary>Outbound RTP packets protected and sent (meowcaller first_rtp_sent).</summary>
+        public long PacketsSent { get; set; }
+
+        /// <summary>Peer LID used for E2E recv (FormatE2E shape).</summary>
+        public string PeerMediaLid { get; set; }
+
         public DateTime DialDeadlineUtc { get; set; }
 
         public string LastCallTag { get; set; }

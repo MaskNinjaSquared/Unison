@@ -104,6 +104,13 @@ namespace Unison.Core.ViewModels
 
         public bool IsConnected => _call != null && _call.Phase == ActiveCallPhase.Active;
 
+        /// <summary>Mute / bluetooth: same phases CallFacade accepts (not while only ringing).</summary>
+        public bool CanUseMediaControls =>
+            _call != null &&
+            (_call.Phase == ActiveCallPhase.Dialing ||
+             _call.Phase == ActiveCallPhase.Connecting ||
+             _call.Phase == ActiveCallPhase.Active);
+
         public bool CanToggleSpeaker =>
             _call != null &&
             (_call.Phase == ActiveCallPhase.Ringing ||
@@ -192,8 +199,9 @@ namespace Unison.Core.ViewModels
 
         private void OnActiveCallChanged(object sender, EventArgs e)
         {
-            ActiveCallSnapshot call = _calls.ActiveCall;
-            _ = _ui.RunAsync(() => Apply(call));
+            // Re-read on the UI hop — a queued Apply that captured Ringing must not
+            // overwrite Answer→Active (media-ready RaiseChanged races the tap).
+            _ = _ui.RunAsync(() => Apply(_calls.ActiveCall));
         }
 
         private void Apply(ActiveCallSnapshot call)
@@ -210,6 +218,7 @@ namespace Unison.Core.ViewModels
             OnPropertyChanged(nameof(IsOpen));
             OnPropertyChanged(nameof(IsRinging));
             OnPropertyChanged(nameof(IsConnected));
+            OnPropertyChanged(nameof(CanUseMediaControls));
             OnPropertyChanged(nameof(CanToggleSpeaker));
             OnPropertyChanged(nameof(IsMuted));
             OnPropertyChanged(nameof(IsSpeakerOn));

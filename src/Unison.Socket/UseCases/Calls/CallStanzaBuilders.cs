@@ -24,6 +24,8 @@ namespace Unison.Socket.UseCases.Calls
         /// <summary>
         /// Eager prep on inbound offer (meowcaller <c>sendPreaccept</c>):
         /// audio(16000) → encopt → capability(Preaccept blob).
+        /// Wrapper <c>from</c>: pass device-qualified <c>Me.Lid</c> (Unison does not inject identity
+        /// on send). Never PN <c>Me.Id</c>. Mute/terminate still omit <c>from</c>.
         /// </summary>
         public static BinaryNode BuildPreaccept(
             string callId,
@@ -59,7 +61,8 @@ namespace Unison.Socket.UseCases.Calls
         /// <summary>
         /// Minimal inbound <c>accept</c> (meowcaller <c>BuildAccept</c> without relay yet):
         /// audio → [video] → net medium=2 → encopt → metadata.
-        /// Stops the caller ring; media still needs the engine.
+        /// Wrapper <c>from</c>: device-qualified <c>Me.Lid</c> so the phone rekeys recv to our
+        /// companion. Never PN <c>Me.Id</c> (peer keys break vs SelfLid:device).
         /// </summary>
         public static BinaryNode BuildAccept(
             string callId,
@@ -131,6 +134,60 @@ namespace Unison.Socket.UseCases.Calls
                     { "count", "0" }
                 });
 
+            return WrapCall(toJid, action, meJid, stanzaId);
+        }
+
+        /// <summary>
+        /// meowcaller <c>BuildTransport</c> / WACRG SIG-05:
+        /// optional <c>te priority=1</c> then <c>net medium=2</c>
+        /// (<c>protocol=0</c> omitted only when <c>transport-message-type=9</c>).
+        /// </summary>
+        public static BinaryNode BuildTransport(
+            string callId,
+            string toJid,
+            string callCreatorJid,
+            string transportMessageType = null,
+            string p2pCandRound = null,
+            byte[] relayTe = null,
+            string stanzaId = null,
+            string meJid = null)
+        {
+            Require(callId, nameof(callId));
+            Require(toJid, nameof(toJid));
+            Require(callCreatorJid, nameof(callCreatorJid));
+
+            var attrs = new Dictionary<string, string>
+            {
+                { "call-id", callId },
+                { "call-creator", callCreatorJid }
+            };
+            if (!string.IsNullOrEmpty(p2pCandRound))
+            {
+                attrs["p2p-cand-round"] = p2pCandRound;
+            }
+
+            if (!string.IsNullOrEmpty(transportMessageType))
+            {
+                attrs["transport-message-type"] = transportMessageType;
+            }
+
+            var children = new List<BinaryNode>();
+            if (relayTe != null && relayTe.Length > 0)
+            {
+                children.Add(new BinaryNode(
+                    "te",
+                    new Dictionary<string, string> { { "priority", "1" } },
+                    relayTe));
+            }
+
+            var netAttrs = new Dictionary<string, string> { { "medium", "2" } };
+            if (!string.Equals(transportMessageType, "9", StringComparison.Ordinal))
+            {
+                netAttrs["protocol"] = "0";
+            }
+
+            children.Add(new BinaryNode("net", netAttrs));
+            var action = new BinaryNode("transport", attrs, children);
             return WrapCall(toJid, action, meJid, stanzaId);
         }
 
@@ -387,7 +444,9 @@ namespace Unison.Socket.UseCases.Calls
                 attrs["id"] = stanzaId;
             }
 
-            // Baileys rejectCall sets from=me on the outer call wrapper.
+            // Reject + accept/preaccept set from= explicitly. Mute/terminate/offer omit it.
+            // Accept/preaccept must be Me.Lid (:device@lid), never the PN — Unison SendNode
+            // does not inject the companion identity the way whatsmeow often does.
             if (!string.IsNullOrEmpty(meJid))
             {
                 attrs["from"] = meJid;

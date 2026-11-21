@@ -196,7 +196,7 @@ namespace Unison.Uwp.Services.Socket
             if (type != "skmsg" &&
                 JidUtils.IsAnyLid(senderJid) &&
                 !string.IsNullOrEmpty(alternateSenderJid) &&
-                JidUtils.IsPnUser(alternateSenderJid))
+                JidUtils.IsAnyPn(alternateSenderJid))
             {
                 await _signal.CloneSessionAliasAsync(alternateSenderJid, senderJid).ConfigureAwait(false);
             }

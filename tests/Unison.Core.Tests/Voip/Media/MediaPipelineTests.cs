@@ -91,6 +91,26 @@ namespace Unison.Core.Tests.Voip.Media
         }
 
         [Fact]
+        public void SenderStats_tracks_packets_octets_and_last_rtp_timestamp()
+        {
+            var tx = new MediaPipeline(Iota32(), SelfLid, PeerLid, Ssrc, 960);
+            byte[] first = { 0x48, 1, 2, 3 };
+            byte[] second = { 0x48, 4, 5 };
+
+            tx.ProtectAudio(first);
+            RtcpSenderStats afterOne = tx.SenderStats();
+            Assert.Equal(1u, afterOne.PacketsSent);
+            Assert.Equal((uint)first.Length, afterOne.OctetsSent);
+            Assert.Equal(0u, afterOne.RtpTimestamp);
+
+            tx.ProtectAudio(second);
+            RtcpSenderStats afterTwo = tx.SenderStats();
+            Assert.Equal(2u, afterTwo.PacketsSent);
+            Assert.Equal((uint)(first.Length + second.Length), afterTwo.OctetsSent);
+            Assert.Equal(960u, afterTwo.RtpTimestamp);
+        }
+
+        [Fact]
         public void Unprotect_rejects_short_packet()
         {
             var rx = new MediaPipeline(Iota32(), SelfLid, PeerLid, Ssrc, 960);
@@ -117,9 +137,28 @@ namespace Unison.Core.Tests.Voip.Media
             Assert.True(us.TryUnprotectAudio(oldPacket, out header, out recovered));
             Assert.Equal(opus, recovered);
 
-            us.RekeyRecv(Iota32(), otherPeer);
+            Assert.True(us.RekeyRecv(Iota32(), otherPeer));
             Assert.False(us.TryUnprotectAudio(oldPacket, out header, out recovered));
             Assert.True(us.TryUnprotectAudio(newPacket, out header, out recovered));
+            Assert.Equal(opus, recovered);
+        }
+
+        [Fact]
+        public void RekeyRecv_noop_when_peer_formats_to_the_same_participant()
+        {
+            // Live dump: accept rekeyed bare↔:0 and reset ROC while media was flowing.
+            byte[] opus = { 0x48, 0x11, 0x22 };
+            var peerTx = new MediaPipeline(Iota32(), PeerLid, SelfLid, Ssrc, 960);
+            byte[] first = peerTx.ProtectAudio(opus);
+            byte[] second = peerTx.ProtectAudio(opus);
+
+            var us = new MediaPipeline(Iota32(), SelfLid, PeerLid, Ssrc, 960);
+            RtpHeader header;
+            byte[] recovered;
+            Assert.True(us.TryUnprotectAudio(first, out header, out recovered));
+
+            Assert.False(us.RekeyRecv("222222222222222@lid")); // same peer, bare ≡ :0
+            Assert.True(us.TryUnprotectAudio(second, out header, out recovered));
             Assert.Equal(opus, recovered);
         }
 

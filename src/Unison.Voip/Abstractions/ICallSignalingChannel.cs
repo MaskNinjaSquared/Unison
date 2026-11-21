@@ -57,5 +57,17 @@ namespace Unison.Voip.Abstractions
             string callCreatorJid,
             string muteState,
             CancellationToken cancellationToken);
+
+        /// <summary>
+        /// Outbound transport (meowcaller BuildTransport / WACRG SIG-05). Callee replies
+        /// to peer ICE type "3" with keepalive/reply type "9".
+        /// </summary>
+        Task SendTransportAsync(
+            string callId,
+            string toJid,
+            string callCreatorJid,
+            string transportMessageType,
+            string p2pCandRound,
+            CancellationToken cancellationToken);
     }
 }

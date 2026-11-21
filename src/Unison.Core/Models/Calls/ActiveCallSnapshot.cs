@@ -30,7 +30,8 @@ namespace Unison.Core.Models
             bool isMuted = false,
             bool isSpeakerOn = false,
             bool isBluetoothOn = false,
-            string signalingToJid = null)
+            string signalingToJid = null,
+            bool isPeerMuted = false)
         {
             CallId = callId;
             PeerJid = peerJid;
@@ -43,6 +44,7 @@ namespace Unison.Core.Models
             IsSpeakerOn = isSpeakerOn;
             IsBluetoothOn = isBluetoothOn;
             SignalingToJid = string.IsNullOrWhiteSpace(signalingToJid) ? peerJid : signalingToJid;
+            IsPeerMuted = isPeerMuted;
         }
 
         public string CallId { get; }
@@ -69,12 +71,16 @@ namespace Unison.Core.Models
 
         public bool IsBluetoothOn { get; }
 
+        /// <summary>Peer reported muted via inbound mute_v2 (meowcaller onMuteStateFn).</summary>
+        public bool IsPeerMuted { get; }
+
         public ActiveCallSnapshot With(
             ActiveCallPhase? phase = null,
             DateTime? connectedAtUtc = null,
             bool? isMuted = null,
             bool? isSpeakerOn = null,
-            bool? isBluetoothOn = null) =>
+            bool? isBluetoothOn = null,
+            bool? isPeerMuted = null) =>
             new ActiveCallSnapshot(
                 CallId,
                 PeerJid,
@@ -86,6 +92,7 @@ namespace Unison.Core.Models
                 isMuted ?? IsMuted,
                 isSpeakerOn ?? IsSpeakerOn,
                 isBluetoothOn ?? IsBluetoothOn,
-                SignalingToJid);
+                SignalingToJid,
+                isPeerMuted ?? IsPeerMuted);
     }
 }

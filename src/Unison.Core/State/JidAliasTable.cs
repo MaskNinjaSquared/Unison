@@ -160,11 +160,13 @@ namespace Unison.Core.State
         private string ResolveCanonical(string jid, bool promoteMisses)
         {
             if (string.IsNullOrEmpty(jid)) return jid;
-            string normalized = Normalize(jid);
+            // Live business endpoints use @hosted / @hosted.lid; history and the chat list
+            // key on the plain servers. Fold before alias lookup so both land on one row.
+            string normalized = JidHelper.ToPlainChatServer(jid);
 
             if (TryResolveAlias(normalized, promoteMisses, out var alias))
             {
-                string normalizedAlias = Normalize(alias);
+                string normalizedAlias = JidHelper.ToPlainChatServer(alias);
 
                 bool isBidirectionalSelfAlias =
                     IsSelfLinked(normalizedAlias) &&
@@ -283,7 +285,7 @@ namespace Unison.Core.State
         /// </summary>
         public bool IsLidLike(string jid)
         {
-            string normalized = Normalize(jid);
+            string normalized = JidHelper.ToPlainChatServer(jid);
             if (string.IsNullOrWhiteSpace(normalized))
             {
                 return false;

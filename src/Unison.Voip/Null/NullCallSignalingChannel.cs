@@ -137,5 +137,27 @@ namespace Unison.Voip.Null
             LastMuteState = muteState;
             return Task.CompletedTask;
         }
+
+        public int TransportCount { get; private set; }
+
+        public string LastTransportMessageType { get; private set; }
+
+        public string LastP2pCandRound { get; private set; }
+
+        public Task SendTransportAsync(
+            string callId,
+            string toJid,
+            string callCreatorJid,
+            string transportMessageType,
+            string p2pCandRound,
+            CancellationToken cancellationToken)
+        {
+            TransportCount++;
+            LastCallId = callId;
+            LastToJid = toJid;
+            LastTransportMessageType = transportMessageType;
+            LastP2pCandRound = p2pCandRound;
+            return Task.CompletedTask;
+        }
     }
 }

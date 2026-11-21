@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Unison.Voip.Abstractions;
+using Unison.Voip.Engine.Crypto;
 using Unison.Voip.Engine.Media;
 using Unison.Voip.Engine.Relay;
 using Unison.Voip.Engine.Rtp;
@@ -69,7 +70,8 @@ namespace Unison.Core.Tests.Voip.Relay
                     new RelayMediaOptions { KeepalivePeriod = TimeSpan.FromMilliseconds(40) },
                     cts.Token);
 
-                await WaitUntil(() => pipe.Count >= 4, TimeSpan.FromSeconds(2));
+                // allocate + ping + immediate SRTCP SR, then keepalive allocate + ping
+                await WaitUntil(() => pipe.Count >= 5, TimeSpan.FromSeconds(2));
                 cts.Cancel();
                 await Drain(loop);
             }
@@ -77,9 +79,12 @@ namespace Unison.Core.Tests.Voip.Relay
             List<byte[]> sent = pipe.Snapshot();
             Assert.True(IsAllocate(sent[0]));
             Assert.True(IsWhatsappPing(sent[1]));
-            Assert.Equal(sent[0], sent[2]);
-            Assert.True(IsWhatsappPing(sent[3]));
-            Assert.NotEqual(sent[1], sent[3]);
+            Assert.Contains(sent, IsSrtcpSenderReport);
+            int keepaliveAllocate = sent.FindIndex(1, p => IsAllocate(p) && p.SequenceEqual(sent[0]));
+            Assert.True(keepaliveAllocate > 1);
+            int secondPing = sent.FindIndex(keepaliveAllocate + 1, IsWhatsappPing);
+            Assert.True(secondPing > keepaliveAllocate);
+            Assert.NotEqual(sent[1], sent[secondPing]);
             Assert.DoesNotContain(sent, p => RelayPacketClassifier.ClassifyRelayPacket(p) == RelayPacketKind.Rtp);
         }
 
@@ -204,6 +209,159 @@ namespace Unison.Core.Tests.Voip.Relay
             Assert.Same(RecordingDecoder.Pcm, sink.Frames.Single());
         }
 
+        [Fact]
+        public async Task Run_signals_media_ready_once_on_first_decoded_rtp()
+        {
+            RelayMediaConfig config = SampleConfig();
+            var pipe = new RecordingPipe();
+            var peerTx = new MediaPipeline(config.CallKey, PeerLid, SelfLid, 0x0BADF00D, AudioFrameFormat.FrameSamples);
+            pipe.Enqueue(peerTx.ProtectAudio(new byte[] { 0x48, 0x01 }));
+            pipe.Enqueue(peerTx.ProtectAudio(new byte[] { 0x48, 0x02 }));
+            var sink = new RecordingSink();
+            int ready = 0;
+            var options = new RelayMediaOptions
+            {
+                Decoder = new RecordingDecoder(),
+                Sink = sink,
+                OnFirstDecodedAudio = () => Interlocked.Increment(ref ready)
+            };
+            using (var cts = new CancellationTokenSource())
+            {
+                Task loop = RelayMediaLoop.RunAsync(pipe, config, options, cts.Token);
+                await WaitUntil(() => sink.Count >= 2, TimeSpan.FromSeconds(2));
+                cts.Cancel();
+                await Drain(loop);
+            }
+
+            Assert.Equal(1, Volatile.Read(ref ready));
+            Assert.Equal(2, Volatile.Read(ref options.DecodedAudioFrames));
+        }
+
+        [Fact]
+        public async Task Run_without_playback_signals_media_ready_on_first_authenticated_rtp()
+        {
+            RelayMediaConfig config = SampleConfig();
+            var pipe = new RecordingPipe();
+            var peerTx = new MediaPipeline(config.CallKey, PeerLid, SelfLid, 0x0BADF00D, AudioFrameFormat.FrameSamples);
+            pipe.Enqueue(peerTx.ProtectAudio(new byte[] { 0x48, 0x01 }));
+            int ready = 0;
+            var options = new RelayMediaOptions
+            {
+                OnFirstDecodedAudio = () => Interlocked.Increment(ref ready)
+            };
+            using (var cts = new CancellationTokenSource())
+            {
+                Task loop = RelayMediaLoop.RunAsync(pipe, config, options, cts.Token);
+                await WaitUntil(() => Volatile.Read(ref ready) == 1, TimeSpan.FromSeconds(2));
+                cts.Cancel();
+                await Drain(loop);
+            }
+
+            Assert.Equal(1, Volatile.Read(ref ready));
+            Assert.Equal(0, Volatile.Read(ref options.UnprotectFailCount));
+        }
+
+        [Fact]
+        public async Task Run_counts_unprotect_failures_without_signalling_ready()
+        {
+            RelayMediaConfig config = SampleConfig();
+            var pipe = new RecordingPipe();
+            byte[] wrongKey = Enumerable.Range(100, 32).Select(i => (byte)i).ToArray();
+            var strangerTx = new MediaPipeline(wrongKey, PeerLid, SelfLid, 0x0BADF00D, AudioFrameFormat.FrameSamples);
+            pipe.Enqueue(strangerTx.ProtectAudio(new byte[] { 0x48, 0x01 }));
+            int ready = 0;
+            var options = new RelayMediaOptions
+            {
+                Decoder = new RecordingDecoder(),
+                Sink = new RecordingSink(),
+                OnFirstDecodedAudio = () => Interlocked.Increment(ref ready)
+            };
+            using (var cts = new CancellationTokenSource())
+            {
+                Task loop = RelayMediaLoop.RunAsync(pipe, config, options, cts.Token);
+                await WaitUntil(() => Volatile.Read(ref options.UnprotectFailCount) == 1, TimeSpan.FromSeconds(2));
+                cts.Cancel();
+                await Drain(loop);
+            }
+
+            Assert.Equal(0, Volatile.Read(ref ready));
+            Assert.Equal(0, Volatile.Read(ref options.DecodedAudioFrames));
+        }
+
+        /// <summary>
+        /// meowcaller recv path: peer SRTCP must be authenticated and fed into
+        /// reception stats so the next compound SR carries a non-zero LSR.
+        /// </summary>
+        [Fact]
+        public async Task Run_feeds_peer_srtcp_into_next_outbound_lsr()
+        {
+            await RunPeerSrtcpLsrCaseAsync(srtcpBeforeRtp: false);
+        }
+
+        /// <summary>
+        /// Dump 06:20: peer SRTCP landed before the first RTP; LSR must still arm.
+        /// </summary>
+        [Fact]
+        public async Task Run_feeds_peer_srtcp_before_rtp_into_next_outbound_lsr()
+        {
+            await RunPeerSrtcpLsrCaseAsync(srtcpBeforeRtp: true);
+        }
+
+        private static async Task RunPeerSrtcpLsrCaseAsync(bool srtcpBeforeRtp)
+        {
+            const uint peerSsrc = 0x0BADF00D;
+            RelayMediaConfig config = SampleConfig();
+            var pipe = new RecordingPipe();
+            var peerTx = new MediaPipeline(config.CallKey, PeerLid, SelfLid, peerSsrc, AudioFrameFormat.FrameSamples);
+            byte[] peerRtp = peerTx.ProtectAudio(new byte[] { 0x48, 0x01 });
+            var peerSrtcp = new MediaSrtcpSender(config.CallKey, PeerLid, peerSsrc);
+            byte[] peerReport = peerSrtcp.ProtectSenderReport(
+                new RtcpSenderStats { PacketsSent = 2, OctetsSent = 40, RtpTimestamp = 1920 },
+                1_700_000_000_500);
+
+            if (srtcpBeforeRtp)
+            {
+                pipe.Enqueue(peerReport);
+                pipe.Enqueue(peerRtp);
+            }
+            else
+            {
+                pipe.Enqueue(peerRtp);
+                pipe.Enqueue(peerReport);
+            }
+
+            var logs = new ConcurrentQueue<string>();
+            var options = new RelayMediaOptions
+            {
+                SrtcpPeriod = TimeSpan.FromMilliseconds(40),
+                Log = detail => logs.Enqueue(detail)
+            };
+
+            using (var cts = new CancellationTokenSource())
+            {
+                Task loop = RelayMediaLoop.RunAsync(pipe, config, options, cts.Token);
+                await WaitUntil(
+                    () => logs.Any(l => l != null && l.StartsWith("first peer SRTCP", StringComparison.Ordinal)),
+                    TimeSpan.FromSeconds(2));
+                await WaitUntil(
+                    () => pipe.Snapshot().Count(IsSrtcpSenderReport) >= 3 &&
+                          SnapshotHasOutboundLsr(pipe.Snapshot(), config),
+                    TimeSpan.FromSeconds(3));
+                cts.Cancel();
+                await Drain(loop);
+            }
+
+            Assert.Contains(logs, l => l != null && l.StartsWith("first peer SRTCP", StringComparison.Ordinal));
+            Assert.Contains(logs, l => l != null && l.Contains(" SR "));
+            if (srtcpBeforeRtp)
+            {
+                Assert.Contains(logs, l => l != null && l.Contains("lsr-pending"));
+            }
+
+            Assert.True(SnapshotHasOutboundLsr(pipe.Snapshot(), config));
+            Assert.Contains(logs, l => l != null && l.StartsWith("srtcp rr armed", StringComparison.Ordinal));
+        }
+
         private static RelayMediaConfig SampleConfig() =>
             new RelayMediaConfig
             {
@@ -237,6 +395,51 @@ namespace Unison.Core.Tests.Voip.Relay
 
         private static bool IsRtp(byte[] packet) =>
             RelayPacketClassifier.ClassifyRelayPacket(packet) == RelayPacketKind.Rtp;
+
+        // RTCP SR PT=200; SRTCP keeps the clear header prefix before the auth tag.
+        private static bool IsSrtcpSenderReport(byte[] packet) =>
+            packet != null && packet.Length >= 8 && (packet[0] & 0xC0) == 0x80 && packet[1] == 200;
+
+        private static bool SnapshotHasOutboundLsr(List<byte[]> sent, RelayMediaConfig config)
+        {
+            if (sent == null || config == null || config.CallKey == null)
+            {
+                return false;
+            }
+
+            string selfPid = SsrcDerivation.FormatE2ESrtpParticipantID(config.SelfLid);
+            uint selfSsrc = SsrcDerivation.DeriveWasmParticipantSsrc(config.CallId, selfPid, 0);
+            E2eSrtpKeys keys = E2eSrtp.DeriveE2eSrtcpKeys(config.CallKey, selfPid);
+            foreach (byte[] packet in sent)
+            {
+                if (!IsSrtcpSenderReport(packet))
+                {
+                    continue;
+                }
+
+                byte[] plain;
+                uint index;
+                if (!E2eSrtp.TryUnprotectSrtcp(keys, selfSsrc, packet, out plain, out index))
+                {
+                    continue;
+                }
+
+                // SR with RC>=1: LSR sits at offset 28 (SR) + 16 (into RR).
+                if (plain != null &&
+                    plain.Length >= 48 &&
+                    plain[1] == 200 &&
+                    (plain[0] & 0x1f) >= 1)
+                {
+                    uint lsr = RtpPacket.ReadUInt32(plain, 44);
+                    if (lsr != 0)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
 
         private static bool HasStunType(byte[] packet, ushort expected)
         {

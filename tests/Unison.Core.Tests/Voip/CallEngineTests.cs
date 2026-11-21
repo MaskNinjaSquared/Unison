@@ -17,6 +17,19 @@ namespace Unison.Core.Tests.Voip
         }
 
         [Fact]
+        public void MarkMediaReady_flips_ready_and_may_elevate_phase()
+        {
+            var engine = new CallEngine("c1", inbound: false);
+            Assert.Equal(CallEnginePhase.Connecting, engine.Phase);
+            Assert.False(engine.IsMediaReady);
+
+            engine.MarkMediaReady();
+
+            Assert.True(engine.IsMediaReady);
+            Assert.Equal(CallEnginePhase.Active, engine.Phase);
+        }
+
+        [Fact]
         public void MarkAnswerPending_waits_for_mute_v2_then_consumes_once()
         {
             var engine = new CallEngine("c1", inbound: true);

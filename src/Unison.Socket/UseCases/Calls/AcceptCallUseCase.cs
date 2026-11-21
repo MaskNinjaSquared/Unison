@@ -30,10 +30,16 @@ namespace Unison.Socket.UseCases.Calls
             string callCreatorJid,
             bool isVideo = false)
         {
-            string meJid = _connection.MeId;
-            string stanzaId = !string.IsNullOrEmpty(meJid)
-                ? MessageContent.GenerateMessageId(meJid)
-                : _connection.GenerateMessageTag();
+            // Stanza id seed may be PN; wrapper from= must be Me.Lid (:device@lid).
+            // Unison SendNode does not inject identity (whatsmeow often does), so omitting
+            // from= left the phone keying media to the wrong participant vs SelfLid:device.
+            string meId = _connection.MeId;
+            string meLid = _connection.MeLid;
+            string stanzaId = !string.IsNullOrEmpty(meId)
+                ? MessageContent.GenerateMessageId(meId)
+                : (!string.IsNullOrEmpty(meLid)
+                    ? MessageContent.GenerateMessageId(meLid)
+                    : _connection.GenerateMessageTag());
 
             BinaryNode node = CallStanzaBuilders.BuildAccept(
                 callId,
@@ -41,12 +47,13 @@ namespace Unison.Socket.UseCases.Calls
                 callCreatorJid,
                 stanzaId,
                 isVideo,
-                meJid);
+                meJid: meLid);
 
             _log.Info(
                 "[Call] accept send callId=" + callId +
                 " to=" + toJid +
                 " creator=" + callCreatorJid +
+                " from=" + (meLid ?? "-") +
                 " video=" + isVideo +
                 " id=" + stanzaId);
 

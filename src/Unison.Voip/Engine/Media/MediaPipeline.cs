@@ -19,9 +19,12 @@ namespace Unison.Voip.Engine.Media
         private readonly byte[] _callKey;
         private readonly E2eSrtpKeys _sendKeys;
         private E2eSrtpKeys _recvKeys;
+        private string _recvPeerLid;
         private readonly RtpStream _stream;
         private readonly RocTracker _sendRoc = new RocTracker();
         private RecvRocTracker _recvRoc = new RecvRocTracker();
+        private uint _octetsSent;
+        private uint _lastRtpTimestamp;
 
         public MediaPipeline(byte[] callKey, string selfLid, string peerLid, uint ssrc, uint samplesPerPacket)
         {
@@ -32,7 +35,8 @@ namespace Unison.Voip.Engine.Media
 
             _callKey = (byte[])callKey.Clone();
             _sendKeys = E2eSrtp.DeriveE2eKeys(_callKey, SsrcDerivation.FormatE2ESrtpParticipantID(selfLid));
-            _recvKeys = E2eSrtp.DeriveE2eKeys(_callKey, SsrcDerivation.FormatE2ESrtpParticipantID(peerLid));
+            _recvPeerLid = SsrcDerivation.FormatE2ESrtpParticipantID(peerLid ?? string.Empty);
+            _recvKeys = E2eSrtp.DeriveE2eKeys(_callKey, _recvPeerLid);
             _stream = new RtpStream(ssrc, samplesPerPacket, false);
         }
 
@@ -40,24 +44,44 @@ namespace Unison.Voip.Engine.Media
 
         public long PacketsSent { get; private set; }
 
-        /// <summary>
-        /// meowcaller RekeyRecv — switch inbound E2E keys to the answering/relay peer LID.
-        /// Send keys stay keyed to this client's self LID.
-        /// </summary>
-        public void RekeyRecv(byte[] callKey, string peerLid)
+        /// <summary>meowcaller MediaPipeline.SenderStats — feeds periodic SRTCP SR+SDES.</summary>
+        public RtcpSenderStats SenderStats()
         {
-            byte[] key = callKey ?? _callKey;
-            E2eSrtpKeys next = E2eSrtp.DeriveE2eKeys(
-                key,
-                SsrcDerivation.FormatE2ESrtpParticipantID(peerLid ?? string.Empty));
-            lock (_recvGate)
+            lock (_sendGate)
             {
-                _recvKeys = next;
-                _recvRoc = new RecvRocTracker();
+                return new RtcpSenderStats
+                {
+                    PacketsSent = (uint)PacketsSent,
+                    OctetsSent = _octetsSent,
+                    RtpTimestamp = _lastRtpTimestamp
+                };
             }
         }
 
-        public void RekeyRecv(string peerLid) => RekeyRecv(_callKey, peerLid);
+        /// <summary>
+        /// meowcaller RekeyRecv — switch inbound E2E keys to the answering/relay peer LID.
+        /// Send keys stay keyed to this client's self LID. No-op (false) when FormatE2E
+        /// is unchanged — resetting ROC mid-stream breaks an already-working recv path.
+        /// </summary>
+        public bool RekeyRecv(byte[] callKey, string peerLid)
+        {
+            string formatted = SsrcDerivation.FormatE2ESrtpParticipantID(peerLid ?? string.Empty);
+            lock (_recvGate)
+            {
+                if (string.Equals(formatted, _recvPeerLid, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                byte[] key = callKey ?? _callKey;
+                _recvKeys = E2eSrtp.DeriveE2eKeys(key, formatted);
+                _recvPeerLid = formatted;
+                _recvRoc = new RecvRocTracker();
+                return true;
+            }
+        }
+
+        public bool RekeyRecv(string peerLid) => RekeyRecv(_callKey, peerLid);
 
         /// <summary>RTP header + E2E-SRTP encrypted payload + WARP MI tag.</summary>
         public byte[] ProtectAudio(byte[] payload)
@@ -77,6 +101,12 @@ namespace Unison.Voip.Engine.Media
                 Buffer.BlockCopy(head, 0, packet, 0, head.Length);
                 Buffer.BlockCopy(encrypted, 0, packet, head.Length, encrypted.Length);
                 PacketsSent++;
+                unchecked
+                {
+                    _octetsSent += (uint)payload.Length;
+                }
+
+                _lastRtpTimestamp = header.Timestamp;
                 return Warp.AppendWarpMiTag(_sendKeys.AuthKey, packet, roc, Warp.WarpMiTagLen);
             }
         }

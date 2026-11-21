@@ -25,22 +25,27 @@ namespace Unison.Socket.UseCases.Calls
 
         public async Task ExecuteAsync(string callId, string toJid, string callCreatorJid)
         {
-            string meJid = _connection.MeId;
-            string stanzaId = !string.IsNullOrEmpty(meJid)
-                ? MessageContent.GenerateMessageId(meJid)
-                : _connection.GenerateMessageTag();
+            string meId = _connection.MeId;
+            string meLid = _connection.MeLid;
+            string stanzaId = !string.IsNullOrEmpty(meId)
+                ? MessageContent.GenerateMessageId(meId)
+                : (!string.IsNullOrEmpty(meLid)
+                    ? MessageContent.GenerateMessageId(meLid)
+                    : _connection.GenerateMessageTag());
 
+            // Same as accept: stamp companion LID on from= (never PN Me.Id).
             BinaryNode node = CallStanzaBuilders.BuildPreaccept(
                 callId,
                 toJid,
                 callCreatorJid,
                 stanzaId,
-                meJid);
+                meJid: meLid);
 
             _log.Info(
                 "[Call] preaccept send callId=" + callId +
                 " to=" + toJid +
                 " creator=" + callCreatorJid +
+                " from=" + (meLid ?? "-") +
                 " id=" + stanzaId);
 
             try

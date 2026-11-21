@@ -45,6 +45,14 @@ namespace Unison.Socket.Notifications
                             return CallStatus.Terminate;
                     }
 
+                // Signaling controls — never chrome Ringing (health dump was misleading).
+                case "transport":
+                case "preaccept":
+                case "mute_v2":
+                case "relaylatency":
+                case "relay":
+                    return CallStatus.Control;
+
                 default:
                     return CallStatus.Ringing;
             }
