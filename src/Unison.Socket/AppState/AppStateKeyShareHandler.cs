@@ -94,18 +94,23 @@ namespace Unison.Socket.AppState
 
             foreach (var key in share.Keys)
             {
-                if (key == null || key.KeyId == null || key.KeyId.KeyId == null || key.KeyData == null)
+                var id = key != null && key.KeyId != null && key.KeyId.KeyId != null
+                    ? Convert.ToBase64String(key.KeyId.KeyId.ToByteArray())
+                    : null;
+                if (id == null)
                 {
+                    _log.Warn("[AppState] Key share entry with no key id");
                     continue;
                 }
 
-                var keyData = key.KeyData.KeyData;
+                var keyData = key.KeyData != null ? key.KeyData.KeyData : null;
                 if (keyData == null || keyData.Length == 0)
                 {
+                    _log.Warn("[AppState] Phone answered key " + id + " without key data (it does not have it)");
                     continue;
                 }
 
-                var id = Convert.ToBase64String(key.KeyId.KeyId.ToByteArray());
+                _log.Info("[AppState] Key share entry " + id + " (" + keyData.Length + " bytes)");
                 await _keys.SetAsync(id, keyData.ToByteArray()).ConfigureAwait(false);
                 stored++;
                 newest = id;
