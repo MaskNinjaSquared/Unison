@@ -58,7 +58,7 @@ namespace Unison.Socket.Session
         public TimeSpan QrTimeout { get; set; } = TimeSpan.FromSeconds(60);
 
         /// <summary>rc14 embedded version. Hosts may override with a freshly fetched one.</summary>
-        public int[] Version { get; set; } = { 2, 3000, 1043857760 };
+        public int[] Version { get; set; } = { 2, 3000, 1056491763 };
 
         /// <summary>rc14 default browser tuple: os, browser, version.</summary>
         public string[] Browser { get; set; } = { "Mac OS", "Chrome", "14.4.1" };
