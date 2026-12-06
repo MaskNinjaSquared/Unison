@@ -392,7 +392,7 @@ namespace Unison.WhatsAppClient.Helpers
             }
 
             // Reactions are buffered onto a parent; they are not list/timeline rows alone.
-            if (msg.ReactionMessage != null)
+            if (msg.ReactionMessage != null || msg.EncReactionMessage != null)
             {
                 return true;
             }

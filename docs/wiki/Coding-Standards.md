@@ -10,11 +10,12 @@ Agents: read this before adding a view, service, façade, or socket use case.
 
 | Project | May reference | Must not |
 |---|---|---|
-| `Unison.Core` | `Unison.Baileys` | XAML, WinRT, `Unison.Uwp`, `Unison.WhatsAppClient` |
+| `Unison.Core` | No project references | XAML, WinRT, `Unison.Proto`, `Unison.Baileys`, `Unison.Socket`, `Unison.Uwp`, `Unison.WhatsAppClient` |
 | `Unison.WhatsAppClient` | `Unison.Core`, `Unison.Socket` | XAML, WinRT, `Unison.Uwp` |
 | `Unison.Socket` | `Unison.Baileys` | WinRT, SQLite, Core ViewModels |
-| `Unison.Baileys` | NuGet only | Other Unison projects |
-| `Unison.Background` | `Unison.Baileys` | Core, Socket, Application, XAML |
+| `Unison.Baileys` | `Unison.Proto` | Other Unison projects |
+| `Unison.Proto` | `Google.Protobuf` only (generated `WAProto.cs`) | Every Unison project |
+| `Unison.Background` | `Unison.Baileys`, `Unison.Proto` | Core, Socket, Application, XAML |
 | `Unison.Uwp` | All of the above | Protocol logic that belongs in Socket |
 
 - Contracts and ViewModels live in **Core** (presentation helpers only under `Helpers/`).
@@ -156,7 +157,7 @@ Composition root: `App.ConfigureServices` in `Unison.Uwp/App.xaml.cs`.
 
 **Required:**
 
-- New service → interface in `Unison.Core/Contracts` (WhatsApp domain → `Contracts/WhatsApp/`).
+- New service → interface in `Unison.Core/Contracts` (WhatsApp façade a ViewModel consumes → `Contracts/WhatsApp/`). Host ports, `*Host` / `*Socket` interfaces and dispatch helpers only the client and UWP use go in `Unison.WhatsAppClient/Abstractions` — `Core/Contracts/WhatsApp` keeps only what Core itself references.
 - Implementation in UWP `Services/` (WhatsApp → `Services/WhatsApp/<Area>/` as a **Facade**).
 - Register in `ConfigureServices`. Constructor-inject everywhere else.
 - After adding a façade that listens to client events, resolve it once at startup (see Profile/History) so it does not miss the first events.
@@ -165,7 +166,7 @@ Composition root: `App.ConfigureServices` in `Unison.Uwp/App.xaml.cs`.
 
 - New `Foo.Instance` / service locator except `App.Services` and `App.GetWhatsAppService()` at the existing composition edges.
 - Registering leftover `MessageService` / `ContactService` / `ConnectionService` / `ProfileService` under `Services/WhatsApp/` (not façades). Those files were deleted; do not recreate them.
-- `WhatsAppService.Instance` in new code. Resolve the façade that owns the subject (`IConnectionService`, `IMessageService`, …).
+- A static `WhatsAppService.Instance` (removed). Resolve the façade that owns the subject (`IConnectionService`, `IMessageService`, …).
 
 Existing singletons (`SocketBrokerCoordinator.Instance`, `RuntimeDiagnosticsService.Instance`, `LiveTilesService.Instance`) are **legacy**. New code takes the interface (`ISocketBrokerService`, `IRuntimeDiagnostics`, `ILiveTilesService`). Do not add more `.Instance` services.
 

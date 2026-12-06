@@ -155,7 +155,7 @@ namespace Unison.WhatsAppClient.Helpers
             }
 
             // Reaction envelopes are handled by IChatMessageMapper / IReactionMapper, not as rows.
-            if (unwrapped.ReactionMessage != null)
+            if (IncomingReactionEnvelope.IsPayload(unwrapped))
             {
                 return null;
             }
@@ -252,9 +252,92 @@ namespace Unison.WhatsAppClient.Helpers
                 return new MessageRenderInfo { Content = "[Call]" };
             }
 
+            MessageRenderInfo business;
+            if (TryReadBusinessMessage(unwrapped, out business))
+            {
+                return business;
+            }
+
+            if (unwrapped.SenderKeyDistributionMessage != null)
+            {
+                return null;
+            }
+
             if (log != null)
             {
                 log("Unknown message type, no content extracted: " + DescribeSetFields(unwrapped));
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Business / official-account shells (template, interactive, buttons, list, HSM).
+        /// Returns a placeholder when the type is present but carries no extractable text —
+        /// same idea as the background preview's <c>[Message]</c> fallback.
+        /// </summary>
+        private static bool TryReadBusinessMessage(Proto.Message unwrapped, out MessageRenderInfo info)
+        {
+            info = null;
+            if (unwrapped == null)
+            {
+                return false;
+            }
+
+            string text = FirstNonEmpty(
+                unwrapped.InteractiveMessage?.Body?.Text,
+                unwrapped.InteractiveMessage?.Header?.Title,
+                unwrapped.InteractiveMessage?.Footer?.Text,
+                unwrapped.TemplateMessage?.HydratedFourRowTemplate?.HydratedContentText,
+                unwrapped.TemplateMessage?.HydratedFourRowTemplate?.HydratedTitleText,
+                unwrapped.TemplateMessage?.HydratedTemplate?.HydratedContentText,
+                unwrapped.TemplateMessage?.HydratedTemplate?.HydratedTitleText,
+                unwrapped.TemplateMessage?.InteractiveMessageTemplate?.Body?.Text,
+                unwrapped.ButtonsMessage?.ContentText,
+                unwrapped.ButtonsMessage?.Text,
+                unwrapped.ListMessage?.Title,
+                unwrapped.ListMessage?.Description,
+                unwrapped.ProductMessage?.Body,
+                unwrapped.OrderMessage?.Message,
+                unwrapped.OrderMessage?.OrderTitle,
+                unwrapped.HighlyStructuredMessage?.HydratedHsm?.HydratedFourRowTemplate?.HydratedContentText,
+                unwrapped.HighlyStructuredMessage?.HydratedHsm?.HydratedTemplate?.HydratedContentText);
+
+            bool isBusinessShell =
+                unwrapped.InteractiveMessage != null ||
+                unwrapped.TemplateMessage != null ||
+                unwrapped.ButtonsMessage != null ||
+                unwrapped.ListMessage != null ||
+                unwrapped.HighlyStructuredMessage != null ||
+                unwrapped.ProductMessage != null ||
+                unwrapped.OrderMessage != null ||
+                unwrapped.InvoiceMessage != null;
+
+            if (!isBusinessShell)
+            {
+                return false;
+            }
+
+            info = new MessageRenderInfo
+            {
+                Content = string.IsNullOrWhiteSpace(text) ? "[Message]" : text.Trim()
+            };
+            return true;
+        }
+
+        private static string FirstNonEmpty(params string[] candidates)
+        {
+            if (candidates == null)
+            {
+                return null;
+            }
+
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                if (!string.IsNullOrWhiteSpace(candidates[i]))
+                {
+                    return candidates[i];
+                }
             }
 
             return null;

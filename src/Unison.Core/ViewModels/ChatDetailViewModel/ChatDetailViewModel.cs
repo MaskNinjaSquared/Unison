@@ -12,6 +12,7 @@ using Unison.Core.Exceptions;
 using Unison.Core.Factories;
 using Unison.Core.Helpers;
 using Unison.Core.Mappers;
+using Unison.Core.Contracts.Tuning;
 using Unison.Core.Models;
 using Unison.Core.State;
 
@@ -67,6 +68,9 @@ namespace Unison.Core.ViewModels
 
         /// <summary>Opens system URIs (tel:, http, …).</summary>
         private readonly IUriLauncher _uriLauncher;
+
+        /// <summary>WhatsApp VoIP (1:1 audio). Prefer over GSM when present.</summary>
+        private readonly ICallService _calls;
 
         /// <summary>UI-thread marshaling for live updates / elapsed ticks.</summary>
         private readonly IDispatcher _dispatcher;
@@ -202,8 +206,11 @@ namespace Unison.Core.ViewModels
             IProfileService profile = null,
             IShareService share = null,
             IChannelService channels = null,
-            ICameraPickService cameraPick = null)
+            ICameraPickService cameraPick = null,
+            IChatWindowTuning chatWindow = null,
+            ICallService calls = null)
         {
+            _calls = calls;
             _cameraPick = cameraPick;
             _channels = channels;
             _chatService = chatService;
@@ -244,12 +251,13 @@ namespace Unison.Core.ViewModels
                 "[Forward] ChatDetailViewModel ctor; IForwardMessagePicker=" +
                 (_forwardPicker != null ? "injected" : "NULL"));
 
-            // Open-chat bubble budget follows memory tier (not DeviceFamily): Unsupported/Low keep
-            // the old Mobile 30/80 window; High keeps the desktop 50/150.
-            SyncWorkloadStrategy uiWindow = SyncWorkloadStrategy.For(
-                _systemInfo != null ? _systemInfo.GetDeviceCategory() : DeviceCategory.High);
-            InitialUiMessageWindow = uiWindow.InitialUiMessageWindow;
-            MaxUiMessageWindow = uiWindow.MaxUiMessageWindow;
+            if (chatWindow == null)
+            {
+                throw new ArgumentNullException(nameof(chatWindow));
+            }
+
+            InitialUiMessageWindow = chatWindow.InitialUiMessageWindow;
+            MaxUiMessageWindow = chatWindow.MaxUiMessageWindow;
 
             Messages = new ObservableCollection<ChatMessageViewModel>();
 
@@ -339,7 +347,7 @@ namespace Unison.Core.ViewModels
                 () => _messageActions.CanCopy);
             ReplySelectedMessageCommand = new RelayCommand(
                 () => BeginReply(SelectedMessage),
-                () => _messageActions.CanReply);
+                () => CanCompose && _messageActions.CanReply);
             ForwardSelectedMessageCommand = new RelayCommand(
                 () =>
                 {
@@ -386,6 +394,7 @@ namespace Unison.Core.ViewModels
                 OpenActiveChatDetailInfo,
                 () => ActiveChat != null);
             CloseChatDetailInfoCommand = new RelayCommand(CloseChatDetailInfo);
+            InitBackgroundPickerCommands();
             AddContactCommand = new RelayCommand(
                 () => _ = AddContactAsync(),
                 () => CanAddToAddressBook);
@@ -1182,12 +1191,15 @@ namespace Unison.Core.ViewModels
             !ActiveChat.IsPersonal &&
             _contactService.CanAddToAddressBook(ActiveChat.JID);
 
-        /// <summary>1:1 chats with a resolvable phone number.</summary>
+        /// <summary>
+        /// 1:1 chats except Notes to Self — VoIP when <see cref="ICallService"/> is wired, else GSM tel:.
+        /// </summary>
         public bool CanCallPhone =>
             ActiveChat != null &&
             !ActiveChat.IsGroup &&
-            _uriLauncher != null &&
-            !string.IsNullOrEmpty(ResolveActiveChatPhone());
+            !ActiveChat.IsPersonal &&
+            (_calls != null ||
+             (_uriLauncher != null && !string.IsNullOrEmpty(ResolveActiveChatPhone())));
 
         private string ResolveActiveChatPhone()
         {
@@ -1217,6 +1229,30 @@ namespace Unison.Core.ViewModels
             }
 
             ChatItem chat = ActiveChat;
+            if (_calls != null && chat != null && !string.IsNullOrWhiteSpace(chat.JID))
+            {
+                try
+                {
+                    await _calls.StartOutgoingAudioCallAsync(chat.JID).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _diagnostics?.Write(
+                        "call",
+                        "outgoing-failed",
+                        "peer=" + chat.JID + "; " + ex.Message);
+                    if (_dialogs != null)
+                    {
+                        await _dialogs.ShowMessageAsync(
+                            _strings?.Get("ChatDetail_CallFailedTitle", "Call failed") ?? "Call failed",
+                            ex.Message,
+                            _strings?.Get("Common_Ok", "OK") ?? "OK").ConfigureAwait(false);
+                    }
+                }
+
+                return;
+            }
+
             string phone = ResolveActiveChatPhone();
             string label = chat.GetNameResolved(_strings);
             if (string.IsNullOrWhiteSpace(label))

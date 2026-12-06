@@ -629,6 +629,38 @@ namespace Unison.Background
             }
         }
 
+        /// <summary>
+        /// Drops a replaceable toast (e.g. stage-1 "New message" after decrypt
+        /// shows the sequence was reaction-only).
+        /// </summary>
+        public static bool ClearReplacement(string replacementTag, out string error)
+        {
+            error = string.Empty;
+            if (string.IsNullOrWhiteSpace(replacementTag))
+            {
+                return false;
+            }
+
+            try
+            {
+                // Same 16-char tail rule as ApplyReplacementIdentity.
+                string safeTag = replacementTag.Trim();
+                if (safeTag.Length > 16)
+                {
+                    safeTag = safeTag.Substring(safeTag.Length - 16);
+                }
+
+                ToastNotificationManager.History.Remove(safeTag, ToastGroup);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.GetType().Name + ":0x" +
+                        ex.HResult.ToString("X8");
+                return false;
+            }
+        }
+
         private static bool IsReconnectToastSuppressed()
         {
             try

@@ -18,7 +18,9 @@ namespace Unison.Socket.Models
         Timeout = 2,
         Reject = 3,
         Accept = 4,
-        Terminate = 5
+        Terminate = 5,
+        /// <summary>Engine-only tags (transport, preaccept, mute_v2, relaylatency) — not a ring.</summary>
+        Control = 6
     }
 
     public sealed class CallOffer
@@ -48,5 +50,41 @@ namespace Unison.Socket.Models
 
         /// <summary>Call length in seconds when the stanza carries it; otherwise 0.</summary>
         public int DurationSeconds { get; set; }
+
+        /// <summary>Child tag of the action node (offer, reject, terminate, …).</summary>
+        public string ActionTag { get; set; }
+
+        /// <summary>Optional reason / terminate_reason on reject or terminate.</summary>
+        public string Reason { get; set; }
+
+        /// <summary>mute_v2 <c>mute-state</c> attribute when present ("0" / "1").</summary>
+        public string MuteState { get; set; }
+
+        /// <summary>transport <c>transport-message-type</c> ("1"/"3"/"9") when present.</summary>
+        public string TransportMessageType { get; set; }
+
+        /// <summary>transport <c>p2p-cand-round</c> when present.</summary>
+        public string P2pCandRound { get; set; }
+
+        /// <summary>True when the action carried an <c>enc</c> child (opaque to Socket; for Voip).</summary>
+        public bool HasEncryptedPayload { get; set; }
+
+        /// <summary>Count of action children (opaque payload presence without copying bytes yet).</summary>
+        public int OpaqueChildCount { get; set; }
+
+        /// <summary>The action's call-creator attribute (stanza call-creator for replies).</summary>
+        public string CallCreator { get; set; }
+
+        /// <summary>Decrypted media root key from a live 1:1 offer; null otherwise. Never log it.</summary>
+        public byte[] CallKey { get; set; }
+
+        /// <summary>
+        /// &lt;relay&gt; under the action (offer / transport) or from the outbound offer
+        /// <c>ack class=call</c> allocation (ActionTag <c>relay</c>).
+        /// </summary>
+        public CallRelayInfo Relay { get; set; }
+
+        /// <summary>Caller relaylatency candidates the callee must echo back.</summary>
+        public System.Collections.Generic.List<CallRelayLatencyProbe> RelayLatencyProbes { get; set; }
     }
 }

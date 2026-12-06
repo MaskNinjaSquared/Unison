@@ -2,6 +2,179 @@
 
 Newest first.
 
+## Phase D stage 4 — `OfflineReplayWireHost` and `ReconnectHost` (netstandard)
+
+`OfflineReplayWireHost` (`Unison.WhatsAppClient/Helpers/Connection`) owns the history-sync wire owner, offline-replay release, its first-release latch and the offline-synced watchdog. `ReconnectHostAdapter` moved to WhatsAppClient as `ReconnectHost`, with `IReconnectLifecyclePort`. `IConnectionSocketControl` gained `IsTransportOpen` / `IsHandshakeComplete`. Move-only; the move-only path for the host ends here (health socket hosts are typed on the UWP socket, `ClearSessionOwner` is UWP wipe I/O). Needs an on-device pass: offline replay / FULL after offline, "Updating…" banner clear, network-drop reconnect, QR / 515.
+
+## Phase D stage 4 — `StartupMaintenanceHost` (netstandard)
+
+`StartupMaintenanceHost` (`Unison.WhatsAppClient/Helpers/Connection`) owns persisted UI load, deferred startup maintenance, post-sync enrichment, conversation resync, inactive-cache release and self-profile auth sync (owners already in WhatsAppClient; construction left the host). `IStartupMaintenanceHostPort` keeps connection-state init, window visibility, quiet/memory waits and the phone INPC on `WhatsAppService`. Move-only; cold-start / deferred / resync behaviour unchanged.
+
+## Phase E closed at mutations; audio playback prep fix
+
+Outgoing audio playback prep ran on a DTO copy since the send envelopes, so the timeline bubble never got its playable URI. It now runs inside `OutgoingMediaSend` on the accepted bubble. Phase E stops at the mutation envelopes: timeline, `Ensure*Available`, inbound and receipts keep the live Core `ChatMessage`, and the Core → WhatsAppClient flip is not scheduled. Details in [Netstandard WhatsApp client](Netstandard-WhatsApp-Client) § Phase E — closed at mutations.
+
+## Phase E — Auto I/O envelopes (send, react, pin, delete, chat flags, mark-read)
+
+Client-owned ports under `Unison.WhatsAppClient/Io`: text/media send, react, message pin, delete-for-me/everyone, chat pin/favourite/mark-read. Core façades adapt for ViewModels. No csproj flip; timeline still Core-shaped.
+
+## Phase D stage 4 — `ChatCatalogPersistenceHost` (netstandard)
+
+`ChatCatalogPersistenceHost` (`Unison.WhatsAppClient/Helpers/Chats`) owns the persist scheduler, both debounce timers (`ChatCatalogDebounceTimer` moved with it), the row buffer, `ChatCatalogDiskPersistence` and `OfflineReplayFlush`, and implements `IChatCatalogPersistence`, `IChatCatalogPersistHost` and `IOfflineReplayFlushIoHost`. DI resolves `IChatCatalogPersistence` and `OfflineReplayFlush` from it, so neither builds `WhatsAppService` any more. Debug prefix is `[ChatCatalogPersistenceHost]`. Move-only.
+
+## Message store — one instance
+
+`WhatsAppService` used to build its own `MessageStore` beside the DI singleton the facades use. Epoch rotation (logout wipe, conversation resync) ran only on the host's copy, so the singleton kept its own write lock, cache and the previous epoch folder until restart. The host now takes `IMessageStore` from DI.
+
+## Phase D stage 4 — `ConnectionSessionHost` (netstandard)
+
+`ConnectionSessionHost` (`Unison.WhatsAppClient/Helpers/Connection`) owns auth persistence, pairing restart, socket invalidate, logout notice, session-cleared event and the auth / session-initialized / socket-error / connection-update wire owners, plus `LatchFatalSession`, `ReportStreamError` and the pre-session close threshold. `WhatsAppService` answers `IConnectionSessionHostPort` (health stop, status publish, pairing trace, self alias filing, self phone persist, post-replay, `AuthStore` save). `ClearSessionOwner` stays wired in the host: its steps are UWP storage and UI wipes. The unused `WaitForSessionEstablishedOwner` is deleted. Debug prefix for these lines is now `[ConnectionSessionHost]`. Event order (QR, 515, fatal, logout) unchanged.
+
+## Phase D stage 4 — `HistoryCatchUpHost` moves to netstandard
+
+`HistoryCatchUpHost` now lives in `Unison.WhatsAppClient` (`Helpers/History`). The live socket reaches it through `IConnectionSocketControl` (UWP: `SlotConnectionSocketControl` over the socket slot), on-demand stanzas through the DI `IHistoryOnDemandSocket` (the bridge, same socket), and soft reconnect through `SoftReconnectCoordinator`. `SocketOwnedHistoryOnDemand` is gone. Verbose log goes through `ProtocolRuntimeLog`, which the host already routes to `WhatsAppService.Log`.
+
+## Phase D stage 4 — history catch-up cluster leaves the host
+
+`HistoryCatchUpHost` (UWP, DI) owns the FULL / catch-up / silent chain / hydration / first-sync release owners and implements the history host ports; `WhatsAppService` loses about 900 lines and five interfaces. Move-only: no threshold or order change.
+
+## Chat list — visible reconcile converges in one pass
+
+`ChatListVisibleReconcile` drops stale rows first and moves only rows off the longest already-ordered run. A dozen stale rows near the top no longer turn into one Move per row below them (dozens of budgeted passes, each a visible flicker).
+
+## Phase D stage 3 — fixed history pacing leaves the host
+
+FULL / ON_DEMAND / hydration timing constants moved from `WhatsAppService` to `HistoryOnDemandPacing`, pinned by tests. Move-only: no value changed.
+
+## Phase D stage 2 — reconnect adapter from DI
+
+`ReconnectHostAdapter` (soft reconnect + auto-reconnect loop I/O) and `CurrentSocketHealthHost` are built in `App.ConfigureServices`; the connect lifecycle port is resolved lazily. Reconnect loop errors raise on `ConnectionEventHub`. No delay or threshold change.
+
+## Phase D stage 1 — connection events and first wire owners in DI
+
+`IConnectionEventSource` is now `ConnectionEventHub` (DI) instead of `WhatsAppService`. Session-established gate, first-sync list-hold latches and decrypted counters moved out of host fields into DI singletons. QR / socket-facade / inbound-node / decrypted-message wire owners are built in `App.ConfigureServices`. No reconnect / FULL / pump / broker behaviour change.
+
+## Build 33 — call screen + Phase D host hygiene
+
+Startup failure screen (green + save-to-disk) and package `2.5.33.0`. Call screen from live offers (see entry below). Phase D Auto batch 2: remaining one-liner host forwards inlined onto owners; catch-up / offline / diagnostics hosts and the constructor wiring moved to `WhatsAppService` partials (main ~820 lines). No FULL / pump / broker / silent-chain change. Wire owners stay constructed in the host ctor until on-device + Opus.
+
+## Call screen (Legacy) — ringing from live offers
+
+`CallFacade` now tracks the one active call from the socket's live call statuses (`ActiveCallEventPolicy`: fresh offer from someone else rings, terminal status for the same id ends it, stale replays never ring). `CallScreenViewModel` + `LegacyCallView` show it in a full-window popup over any theme: square photo/placeholder with WHATSAPP CALL brand, status (dialing / receiving / running time), name, number, and a square-key dock (speaker, mute, bluetooth, end call ×2, message). Media is still not ported: the screen can reject or hang up, not answer. See [VoIP](Voip).
+
+## Build 32 — catch-up FULL request gets an ack deadline
+
+b31/b32 after pairing: `full-history-requested` + banner, then no ack journal of either kind and the snapshot showed no FULL pending while the banner and the enrichment hold stayed up. The watchdog only arms on an accepted ack, so an unanswered or silently dropped request left nothing to finish the catch-up. `FullHistoryAckDeadlineDispatch` is armed at send for catch-up requests (deadline = catch-up idle abort): an unacked request is cleared and the catch-up finished (`full-history-ack-missing`); a banner with no FULL request behind it is finished (`full-history-catch-up-orphaned`). Accepted requests are left to the watchdog. No FULL / catch-up / silent-chain number changed.
+
+## Build 31 fixes — rejected FULL ack ends catch-up; chat-list release budget
+
+A rejected FULL_HISTORY ack clears the registry, so no watchdog or quiet lot could ever finish the catch-up it opened: banner, deferred enrichment (avatars) and toast suppression stayed up for the session (b31 fb8e90ad, after pairing). `FullHistoryAckRejectedDispatch` now finishes the catch-up (`full-history-ack-rejected`, releases enrichment) when it is active; both ack outcomes are journaled (`full-history-ack-accepted` / `-rejected`). Chat-list release ticks timed the per-turn budget from before skipping rows already on screen, so every tick released only the first batch (437 rows in 51 ticks on Low); `ChatListReleaseBudgetPolicy` starts the clock at the first add. No FULL / catch-up / silent-chain number changed.
+
+## VoIP skeleton — Unison.Voip + reject/terminate (Opus review next)
+
+New Unison.Voip package (ports ICallAudioSource/Sink, ICallUdpTransport, ICallSignalingChannel, CallSession). Socket UseCases RejectCall / TerminateCall match meowcaller stanza shape. CallFacade / ICallService + UWP stub IO factory and SocketCallSignalingChannel in DI. Engine modules (stun/relay/srtp/mlow) are scaffolds only — no audio yet. Primary SOT: [purpshell/meowcaller](https://github.com/purpshell/meowcaller); Baileys.cpp discarded. See [VoIP](Voip).
+
+## Phase D — socket/auth slots and reconnect adapter leave WhatsAppService
+
+`_socket` / `_authState` are now `ConnectionSlot<T>` DI singletons (WhatsAppClient). Health hosts read the slot (`ConnectionHealthSocketHost`, new `CurrentSocketHealthHost`). Soft / auto reconnect and pairing stage-2 host I/O moved to `ReconnectHostAdapter` (owns `SoftReconnectCoordinator`) behind `IReconnectLifecyclePort`. Wire-owner assembly stays in the constructor. No policy, threshold or ordering change; needs an on-device pass (QR / 515 stage 2, network-drop reconnect, live + offline replay, suspend/resume, pump stall, phone logout).
+
+## Auto batch after Phase D — host forwards + partials (Opus quick review)
+
+About 45 low/medium mechanical edits: WhatsAppService one-liner private forwards inlined onto owners/dispatches; `SessionFlagsHost`, `HistoryHosts` partials; Identity + HostAdapters absorbed more host surfaces; IncomingPump stays ports-only. No policy/threshold change. Opus quick review done (orphaned doc comments re-attached); details in [Netstandard WhatsApp client](Netstandard-WhatsApp-Client) § Auto batch after Phase D.
+
+## Phase D — pump, connection latches and health adapter leave WhatsAppService
+
+The host now drains through the injected `IncomingMessagePump` (no private forwards, no fallback pump); `DecryptedMessageWireOwner` maps the wire envelope onto the pump request. Reconnect / pairing / logout latches moved to `ConnectionSessionFlags` (WhatsAppClient, DI singleton). The nested health-monitor adapter is now `ConnectionHealthSocketHost` behind `IConnectionHealthOwnerPort`. No policy, threshold or ordering change; needs an on-device pass (pairing, reconnect, offline replay, suspend/resume, pump stall).
+See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client).
+## Core keeps only façade contracts; WhatsAppService dead code out
+
+`PlaceholderResendDispatch`, `HistoryOnDemandDispatch` (+ `HistoryFullRequestResult`) and `OfflineReplayTips` moved from Core State to WhatsAppClient with their host ports. Another 29 connection / persistence / alias / thumbnail ports left `Core/Contracts/WhatsApp` for `WhatsAppClient.Abstractions`; Core now holds only the façades ViewModels consume plus `IConnectionEventSource`, `IConnectionSoftReconnect`, `ILidMappingMemory`, `IGroupNaming`, `IGroupParticipantLookup`, `IDebugSendService`. `WhatsAppService`: always-null owner parameters gone, `IRuntimeDiagnostics` / `InitGateOwner` required, the snapshot's UI-hold count is filled by `RuntimeDiagnosticsService`; dead code removed (static `Instance`, replay-diagnostics suppression + `ReplayDiagnosticNoise`, `AutoReconnectAsync`, 16 unused private members). No behaviour change; pump / reconnect untouched.
+See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client).
+
+## Auto-safe refactor batch — knobs + host ports off Core
+
+Fifty mechanical steps: product tuning interfaces (`ISocketBootstrapTuning`, `IProfilePictureCacheTuning`, `IGroupRosterStoreTuning`, `ILidMappingPersistTuning`, `IChatListUiTuning`, `IChatWindowTuning`) on `SyncProductPolicy` so UWP adapters and list/detail VMs stop taking `SyncWorkloadStrategy`; ~21 host ports moved from `Core/Contracts/WhatsApp` to `WhatsAppClient.Abstractions` (`IBaileysMediaDownload` → `IMediaSocketDownload`); `InitGateOwner` + `IRuntimeDiagnostics` wired into `WhatsAppService`; `HostAdapters` partial.
+See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client).
+
+## Slice B — Core no longer references Unison.Proto
+
+Proto-shaped members left the Core contracts: wire ingress moved to `IMessageWireIngress` / `IHistoryWireIngress` / `IStatusWireIngress` in `Unison.WhatsAppClient.Abstractions` (each extends its Core contract), internal pipeline steps left `IMessageService`, `HistorySyncReceived` raises the domain `HistorySyncNotice`, host ports / `Incoming*Request` / `SentMessageRetryRebuild` moved to WhatsAppClient, and `IPlaceholderResendSocket` takes `MissingMessageCandidate`. `Unison.Core.csproj` has no project reference left.
+See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client).
+
+## Slice A — proto→domain mappers live in WhatsAppClient
+
+`ProtoMessageUnwrap`, `ChatMessageMapper` (incl. `TryMapReaction`) and `ReactionPayloadMapper` moved to `Unison.WhatsAppClient`. Core `IChatMessageMapper` / `IReactionMapper` are domain-only (`MapIndividual`, Apply).
+See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client).
+
+## P4 done — Core no longer references Baileys
+
+Generated `WAProto.cs` moved unchanged to a new `src/Unison.Proto` project (netstandard2.0, `Google.Protobuf` only). `Unison.Core.csproj` references `Unison.Proto` instead of `Unison.Baileys`; Baileys, UWP and Background reference `Unison.Proto` too (old-style csproj files need it explicitly so the DLL is packaged). Layer table, `AGENTS.md` and layout docs updated.
+See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client).
+
+## P4 steps 1–4 — no Baileys protocol types on Core contracts
+
+Superseded by Slice B — Core has no protocol project reference.
+
+`IGroupService` no longer takes a group IQ node (`MessageFacade` parses with `GroupMetadataReader`). Receipts reach Core as `ReceiptFacts` (moved to `Core.Models`), read in `SocketFacadeWireOwner`. The link-code relay (`ISocketFacadeWireHost.RaiseLinkCodeCompanionReg`, `WhatsAppService.OnLinkCodeCompanionReg`) was removed: `SocketBridge` never raised it and `PairingFlow` owns link-code pairing. `ConnectionSocketSessionRequest.AuthState` is an opaque `object`. The Core → Baileys reference stays: Core still uses the generated `Proto` types.
+See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client).
+
+## P4 inventory — Core still references Baileys (plan only)
+
+Superseded by Slice B — Core has no protocol project reference.
+
+Four Core contracts still name Baileys types: group metadata apply and receipts take
+`BinaryNode`, link-code raises `BinaryNode`, connect-open carries `AuthState`. Wiki records
+the callers and the per-contract migration (reuse `GroupMetadataSnapshot`, move `ReceiptFacts`
+into Core, a three-blob link-code DTO, opaque `object` for `AuthState`). The project
+reference stays until that plan is executed.
+See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client).
+
+## WhatsAppService reads product tuning, not the device tier
+
+The host no longer computes pacing from `SyncWorkloadStrategy` / `SyncBudget`. It receives
+the single DI `SyncProductPolicy` and both maintenance coordinators. New `ISyncPhaseTuning`
+(startup quiet floor and deferred quiet, shortened while the first-sync list is held;
+catch-up idle abort); `IHistorySyncTuning` gains finalize quiet / FULL finalize delay;
+`IEnrichmentTuning` gains post-sync serialize + quiet wait. Same values per tier / frugal.
+See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client).
+
+## Startup / post-replay product coordinators
+
+`StartupMaintenanceCoordinator` and `PostReplayMaintenanceCoordinator` in Core own the
+deferred-startup gate and post-replay abort/quiet/delayed-bulk decisions. WhatsAppClient
+dispatch no longer has `DeferredStartupGate` / `PostReplayMaintenanceGates`. Same behaviour;
+façade-driving orchestration still on the host until Phase D.
+See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client).
+
+## Product coordinators + agent boundaries (docs)
+
+Wiki now describes Core **coordinators** (not `UseCase`) over façade contracts for
+Unison-only rules, and an Opus vs cheaper-model execution table: what is safe to
+implement without Opus (tuning/coordinators/TDD) vs what stays Opus / on-device /
+explicit ask (incoming pump, reconnect timers, silent FULL behaviour change, Phase E,
+P4). See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client).
+
+## Product policy out of the WhatsApp client (Phase P)
+
+Device tier and frugal mode no longer reach `Unison.WhatsAppClient` as
+`SyncWorkloadStrategy` / `SyncBudget` / `DeviceCategory`. Core owns the decisions in
+`SyncProductPolicy`, exposed through tier-free tuning contracts (`ISyncLoadMode`,
+`IHistorySyncTuning`, `IEnrichmentTuning`, `IStartupMaintenanceTuning`); façades and
+owners take those or plain values. Deferred startup and post-replay maintenance gates
+are neutral (`DeferredStartupGate`). Same values as before per tier / frugal.
+See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client).
+
+## WhatsAppService extraction — 30 history/connection host interfaces to owners
+
+Manual resync, SQLite lot progress, FULL watchdogs, catch-up finish and reconnect
+fallbacks, the silent / periodic / tracked FULL_HISTORY chain, force-repair and
+session-open latches, post-offline freshness, hydration fallback and three
+connection seams (auth persist, session gate wait, pairing-restart mark) moved from
+`WhatsAppService` into `…Owner` classes in `Unison.WhatsAppClient`. State that only
+those paths touched (resync waiter, silent-chain state, reconnect-fallback stamps,
+first-sync unlock latch) now lives in the owner. No behaviour change intended.
+See [WhatsAppService extraction](WhatsAppService-Extraction).
+
 ## ChatDetail docks — x:Load Ensure on open
 
 `AttachMenuBar` / `ReactionEmojiDock` were gated with `x:Load`, but Unison and

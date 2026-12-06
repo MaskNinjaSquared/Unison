@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using System.Windows.Input;
 using Unison.Core.Constants;
 using Unison.Core.Contracts;
+using Unison.Core.Contracts.Tuning;
 using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Factories;
 using Unison.Core.Helpers;
@@ -83,7 +84,8 @@ namespace Unison.Core.ViewModels
         private readonly ISessionLogger _sessionLogger;
         private readonly IRuntimeDiagnostics _diagnostics;
         private readonly ILocalSettings _localSettings;
-        private readonly SyncWorkloadStrategy _workload;
+        private readonly IChatListUiTuning _chatListUi;
+        private readonly ISyncLoadMode _loadMode;
         private readonly ChatListInitialPaintGate _listPaintGate;
         private readonly ChatListDeepLinkHoldGate _deepLinkHold;
         private readonly ChatListColdPopulateGate _coldPopulateGate;
@@ -167,9 +169,9 @@ namespace Unison.Core.ViewModels
         /// </summary>
         private const int BatchBudgetMs = 8;
 
-        private int BatchSize => _workload.ChatListReleaseBatchSize;
+        private int BatchSize => _chatListUi.ChatListReleaseBatchSize;
 
-        private int PreviewHydrateBatchSize => _workload.PreviewHydrateBatchSize;
+        private int PreviewHydrateBatchSize => _chatListUi.PreviewHydrateBatchSize;
         private static readonly TimeSpan VisibleRefreshDebounceGenerous = TimeSpan.FromMilliseconds(80);
         private static readonly TimeSpan VisibleRefreshDebounceFrugal = TimeSpan.FromMilliseconds(320);
         /// <summary>Longer coalesce after name-apply storms so one refresh covers many titles.</summary>
@@ -266,7 +268,7 @@ namespace Unison.Core.ViewModels
             ISessionLogger sessionLogger = null,
             IRuntimeDiagnostics diagnostics = null,
             ILocalSettings localSettings = null,
-            SyncWorkloadStrategy workload = null,
+            IChatListUiTuning chatListUi = null,
             ChatListInitialPaintGate listPaintGate = null,
             ChatListDeepLinkHoldGate deepLinkHold = null,
             ChatListColdPopulateGate coldPopulateGate = null,
@@ -276,8 +278,10 @@ namespace Unison.Core.ViewModels
             NewConversationViewModel newConversation = null,
             ILocalContactsService localContacts = null,
             IChatListCatalogContext catalog = null,
-            SyncStatusChannel syncStatus = null)
+            SyncStatusChannel syncStatus = null,
+            ISyncLoadMode loadMode = null)
         {
+            _loadMode = loadMode;
             _jids = jids ?? throw new ArgumentNullException(nameof(jids));
             _catalog = catalog;
             _syncStatus = syncStatus;
@@ -288,7 +292,7 @@ namespace Unison.Core.ViewModels
             _diagnostics = diagnostics;
             _localSettings = localSettings;
             _systemInfo = systemInfo;
-            _workload = workload ?? HighSyncWorkload.Instance;
+            _chatListUi = chatListUi ?? throw new ArgumentNullException(nameof(chatListUi));
             _listPaintGate = listPaintGate;
             _deepLinkHold = deepLinkHold;
             _coldPopulateGate = coldPopulateGate;

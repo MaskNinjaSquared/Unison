@@ -211,7 +211,7 @@ namespace Unison.Socket.Messages
                 // Another of our devices sent it; this receipt syncs our own read state.
                 type = "sender";
 
-                if (JidUtils.IsLidUser(envelope.Key.RemoteJid) || JidUtils.IsLidUser(envelope.Key.RemoteJidAlt))
+                if (JidUtils.IsAnyLid(envelope.Key.RemoteJid) || JidUtils.IsAnyLid(envelope.Key.RemoteJidAlt))
                 {
                     participant = envelope.Author;
                 }

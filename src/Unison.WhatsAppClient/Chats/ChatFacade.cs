@@ -1,4 +1,4 @@
-// =============================================================================
+﻿// =============================================================================
 // ChatFacade
 //
 // The conversation itself as a subject: pinned or not, read or not, there or
@@ -26,6 +26,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Unison.Core.Constants;
 using Unison.Core.Contracts;
+using Unison.Core.Contracts.Tuning;
 using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Helpers;
 using Unison.Core.Helpers.Chats;
@@ -37,11 +38,12 @@ using Unison.Socket.AppState;
 using Unison.Socket.Models;
 using Unison.Socket.UseCases.Messages;
 using Unison.WhatsAppClient.Abstractions;
+using Unison.WhatsAppClient.Io.Chats;
 using Unison.WhatsAppClient.Helpers;
 
 namespace Unison.WhatsAppClient.Chats
 {
-    public sealed class ChatFacade : IChatService
+    public sealed class ChatFacade : IChatService, IChatFlagsIo
     {
         public event EventHandler FavoritesMembershipChanged;
 
@@ -90,6 +92,7 @@ namespace Unison.WhatsAppClient.Chats
         private readonly HistoryOnDemandRegistry _historyRequests;
         private readonly PendingMessageQueue _pendingMessages;
         private readonly Func<IHistoryService> _resolveHistory;
+        private readonly ISyncLoadMode _loadMode;
         private readonly OfflineReplayTips _offlineReplayTips;
         private readonly SessionTipAuthorCache _tipAuthorCache;
         private readonly IPersonStore _people;
@@ -190,8 +193,10 @@ namespace Unison.WhatsAppClient.Chats
             IPersonStore people = null,
             IUiWorkHolds uiHolds = null,
             Func<bool> isReplayDrainActive = null,
-            ILocalSettings localSettings = null)
+            ILocalSettings localSettings = null,
+            ISyncLoadMode loadMode = null)
         {
+            _loadMode = loadMode;
             // Null → assume drain active so PreferFrugal still defers when tests omit the gate.
             _isReplayDrainActive = isReplayDrainActive ?? (() => true);
             _uiHolds = uiHolds ?? new UiWorkHolds(
@@ -242,21 +247,21 @@ namespace Unison.WhatsAppClient.Chats
                 OfflineReplayTipThrottle,
                 OfflineReplayTipSteadyThrottle,
                 () => OfflineReplayUiPolicy.TipBusyQuietAfterFlush(
-                    PreferFrugalSyncBudget,
+                    PreferFrugal,
                     IsReplayDrainActive),
                 () => OfflineReplayUiPolicy.DeferTipPaintUntilSettle(
-                    PreferFrugalSyncBudget,
+                    PreferFrugal,
                     IsReplayDrainActive),
                 OfflineReplayTipDeferredBackstop);
             _remoteChatSettings = new KeyedLatestCoalescer<string, RemoteChatSettings>(
                 ApplyRemoteChatSettingsBatchAsync,
-                () => StormWindowPolicy.For(PreferFrugalSyncBudget),
+                () => StormWindowPolicy.For(PreferFrugal),
                 RemoteChatSettings.Merge,
                 StringComparer.OrdinalIgnoreCase);
         }
 
-        private bool PreferFrugalSyncBudget =>
-            _resolveHistory != null && _resolveHistory().PreferFrugalSyncBudget;
+        private bool PreferFrugal =>
+            _loadMode != null && _loadMode.PreferFrugal;
 
         private bool IsReplayDrainActive
         {
@@ -572,9 +577,25 @@ namespace Unison.WhatsAppClient.Chats
             }
         }
 
-        public async Task SetPinnedAsync(ChatItem chat, bool pinned)
+        public Task SetPinnedAsync(ChatItem chat, bool pinned)
         {
             if (chat == null || string.IsNullOrWhiteSpace(chat.JID))
+            {
+                return Task.CompletedTask;
+            }
+
+            return SetPinnedAsync(new SetChatPinnedRequest
+            {
+                ChatJid = chat.JID,
+                Pinned = pinned,
+                PreviousPinned = chat.IsChatPinned
+            });
+        }
+
+        /// <inheritdoc />
+        public async Task SetPinnedAsync(SetChatPinnedRequest request)
+        {
+            if (request == null || string.IsNullOrWhiteSpace(request.ChatJid))
             {
                 return;
             }
@@ -582,13 +603,13 @@ namespace Unison.WhatsAppClient.Chats
             // RC14's chatModify writes the patch under the chat id exactly as the caller holds
             // it - it never rewrites PN to LID. The canonical JID is the same id the local row
             // and the mark-read path use, so the pin lands in the collection the phone reads.
-            var canonicalJid = _jids.GetCanonicalJid(chat.JID);
-            var wasPinned = chat.IsChatPinned;
+            var canonicalJid = _jids.GetCanonicalJid(request.ChatJid);
+            var wasPinned = request.PreviousPinned;
 
             await ApplyLocalChatFlagsAsync(
                 canonicalJid,
-                pinned: pinned,
-                pinnedTimestamp: pinned
+                pinned: request.Pinned,
+                pinnedTimestamp: request.Pinned
                     ? (long?)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
                     : null).ConfigureAwait(false);
 
@@ -600,7 +621,7 @@ namespace Unison.WhatsAppClient.Chats
 
             try
             {
-                await _account.SetPinnedAsync(canonicalJid, pinned).ConfigureAwait(false);
+                await _account.SetPinnedAsync(canonicalJid, request.Pinned).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -608,9 +629,9 @@ namespace Unison.WhatsAppClient.Chats
                 // reinstall in name only, and would sort the list against what every other
                 // device shows.
                 var details =
-                    "chatJid=" + chat.JID +
+                    "chatJid=" + request.ChatJid +
                     "; canonicalJid=" + canonicalJid +
-                    "; requestedPinned=" + pinned +
+                    "; requestedPinned=" + request.Pinned +
                     "; previousPinned=" + wasPinned;
 
                 Debug.WriteLine(
@@ -647,21 +668,37 @@ namespace Unison.WhatsAppClient.Chats
             }
         }
 
-        public async Task SetFavoriteAsync(ChatItem chat, bool favorite)
+        public Task SetFavoriteAsync(ChatItem chat, bool favorite)
         {
             if (chat == null || string.IsNullOrWhiteSpace(chat.JID))
             {
-                return;
+                return Task.CompletedTask;
             }
 
-            string canonicalJid = _jids.GetCanonicalJid(chat.JID);
-            bool wasFavorite = chat.IsFavorite;
-            if (wasFavorite == favorite)
+            return SetFavoriteAsync(new SetChatFavoriteRequest
+            {
+                ChatJid = chat.JID,
+                Favorite = favorite,
+                PreviousFavorite = chat.IsFavorite
+            });
+        }
+
+        /// <inheritdoc />
+        public async Task SetFavoriteAsync(SetChatFavoriteRequest request)
+        {
+            if (request == null || string.IsNullOrWhiteSpace(request.ChatJid))
             {
                 return;
             }
 
-            await ApplyLocalFavoriteAsync(canonicalJid, favorite).ConfigureAwait(false);
+            string canonicalJid = _jids.GetCanonicalJid(request.ChatJid);
+            bool wasFavorite = request.PreviousFavorite;
+            if (wasFavorite == request.Favorite)
+            {
+                return;
+            }
+
+            await ApplyLocalFavoriteAsync(canonicalJid, request.Favorite).ConfigureAwait(false);
             RaiseFavoritesMembershipChanged();
 
             if (!_account.IsAvailable)
@@ -677,8 +714,8 @@ namespace Unison.WhatsAppClient.Chats
                 // already wrote RememberFavorite + SQLite, so the cache is the wire source of truth.
                 IList<string> fullList = CollectFavoriteJids();
                 Debug.WriteLine(
-                    "[ChatFacade] Favorite patch sending favorite=" + favorite +
-                    "; chatJid=" + chat.JID +
+                    "[ChatFacade] Favorite patch sending favorite=" + request.Favorite +
+                    "; chatJid=" + request.ChatJid +
                     "; canonicalJid=" + canonicalJid +
                     "; listCount=" + fullList.Count);
                 await _account.SetFavoritesListAsync(fullList, add: true).ConfigureAwait(false);
@@ -690,9 +727,9 @@ namespace Unison.WhatsAppClient.Chats
                 // picker look dead: overlay closed, then the star vanished after a failed
                 // regular_low patch (MAC / LT-hash). Wire catches up on the next good sync.
                 string details =
-                    "chatJid=" + chat.JID +
+                    "chatJid=" + request.ChatJid +
                     "; canonicalJid=" + canonicalJid +
-                    "; requestedFavorite=" + favorite +
+                    "; requestedFavorite=" + request.Favorite +
                     "; previousFavorite=" + wasFavorite;
                 Debug.WriteLine(
                     "[ChatFacade] Favorite patch failed; keeping local membership: " +
@@ -953,7 +990,7 @@ namespace Unison.WhatsAppClient.Chats
                 return;
             }
 
-            ILowPriorityDispatcher lowUi = PreferFrugalSyncBudget ? _ui as ILowPriorityDispatcher : null;
+            ILowPriorityDispatcher lowUi = PreferFrugal ? _ui as ILowPriorityDispatcher : null;
             for (int start = 0; start < work.Count; start += ChatFlagUiSliceSize)
             {
                 int from = start;
@@ -1090,15 +1127,30 @@ namespace Unison.WhatsAppClient.Chats
             public List<ChatItem> Touched { get; } = new List<ChatItem>();
         }
 
-        public async Task MarkReadAsync(ChatItem chat)
+        public Task MarkReadAsync(ChatItem chat)
         {
             if (chat == null || string.IsNullOrWhiteSpace(chat.JID))
+            {
+                return Task.CompletedTask;
+            }
+
+            return MarkReadAsync(new MarkChatReadRequest
+            {
+                ChatJid = chat.JID,
+                UnreadCount = chat.UnreadCount
+            });
+        }
+
+        /// <inheritdoc />
+        public async Task MarkReadAsync(MarkChatReadRequest request)
+        {
+            if (request == null || string.IsNullOrWhiteSpace(request.ChatJid))
             {
                 return;
             }
 
-            var unread = chat.UnreadCount;
-            var jid = _jids.GetCanonicalJid(chat.JID);
+            var unread = request.UnreadCount;
+            var jid = _jids.GetCanonicalJid(request.ChatJid);
             var openSw = Stopwatch.StartNew();
 
             // Cleared first, and unconditionally: the badge is the part the user is looking at, it
@@ -2389,8 +2441,7 @@ namespace Unison.WhatsAppClient.Chats
             if (chatForReorder != null)
             {
                 bool preferFrugal =
-                    _resolveHistory != null &&
-                    _resolveHistory().PreferFrugalSyncBudget;
+                    PreferFrugal;
                 if (LiveIncomingStripUiPolicy.SkipCatalogueReposition(preferFrugal))
                 {
                     // Soft-invalidate Visible order — same as offline softOrder. Avoids
@@ -2459,8 +2510,7 @@ namespace Unison.WhatsAppClient.Chats
             var reorderRows = new List<ChatItem>();
             var touchedJids = new List<string>(summaries.Count);
             bool preferFrugal =
-                _resolveHistory != null &&
-                _resolveHistory().PreferFrugalSyncBudget;
+                PreferFrugal;
 
             for (int start = 0; start < summaries.Count; start += OfflineReplayUiSliceSize)
             {
@@ -3419,6 +3469,10 @@ namespace Unison.WhatsAppClient.Chats
         /// <inheritdoc />
         public bool RequiresVisibleReorder(string propertyName) =>
             ChatListReorderTrigger.RequiresVisibleReorder(propertyName);
+
+        /// <inheritdoc />
+        public bool RequiresCommunityProjection(string propertyName) =>
+            ChatListReorderTrigger.RequiresCommunityProjection(propertyName);
 
         /// <inheritdoc />
         public bool ShouldHoldChatListRows(

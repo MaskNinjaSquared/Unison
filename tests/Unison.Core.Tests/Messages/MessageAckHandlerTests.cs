@@ -9,6 +9,7 @@ using Unison.Baileys.Protocol;
 using Unison.Socket.Abstractions;
 using Unison.Socket.Events;
 using Unison.Socket.Messages;
+using Unison.Socket.Models;
 using Xunit;
 
 namespace Unison.Core.Tests.Messages
@@ -48,6 +49,68 @@ namespace Unison.Core.Tests.Messages
             Assert.Empty(bus.Emitted);
             Assert.Empty(log.Warnings);
             Assert.Contains(log.Debugs, line => line.Contains("phash=2:abc"));
+        }
+
+        [Fact]
+        public async Task Clean_call_ack_with_relay_emits_call_allocation()
+        {
+            // meowcaller onCallAck: outbound offer's relay allocation arrives only in
+            // <ack class="call"><relay call-id=…>…</relay></ack>.
+            var bus = new RecordingBus();
+            var log = new RecordingLog();
+            var handler = new MessageAckHandler(bus, log);
+            var relay = new BinaryNode(
+                "relay",
+                new Dictionary<string, string> { { "call-id", "CID-RELAY" } },
+                new List<BinaryNode>
+                {
+                    new BinaryNode("key", null, new byte[] { 0xAA }),
+                    new BinaryNode(
+                        "te2",
+                        new Dictionary<string, string>
+                        {
+                            { "relay_id", "1" },
+                            { "relay_name", "gru1" },
+                            { "token_id", "0" },
+                            { "auth_token_id", "5" },
+                            { "is_fna", "0" }
+                        },
+                        new byte[] { 10, 0, 0, 1, 0x0D, 0x96 })
+                });
+            var ack = new BinaryNode(
+                "ack",
+                new Dictionary<string, string>
+                {
+                    { "class", "call" },
+                    { "from", "s.whatsapp.net" },
+                    { "id", "3EB0OFFER" }
+                },
+                new List<BinaryNode> { relay });
+
+            await handler.HandleAsync(ack);
+
+            Assert.Equal(WaEventKind.Call, Assert.Single(bus.Emitted).Kind);
+            var offers = Assert.IsType<List<CallOffer>>(bus.Emitted[0].Payload);
+            CallOffer offer = Assert.Single(offers);
+            Assert.Equal("CID-RELAY", offer.Id);
+            Assert.Equal("relay", offer.ActionTag);
+            Assert.NotNull(offer.Relay);
+            Assert.Equal(new byte[] { 0xAA }, offer.Relay.Key);
+            Assert.Single(offer.Relay.Endpoints);
+            Assert.Contains(log.Debugs, line => line.Contains("relay allocation") && line.Contains("CID-RELAY"));
+        }
+
+        [Fact]
+        public async Task Clean_call_ack_without_relay_publishes_nothing()
+        {
+            var bus = new RecordingBus();
+            var log = new RecordingLog();
+            var handler = new MessageAckHandler(bus, log);
+
+            await handler.HandleAsync(Ack("call", "s.whatsapp.net", "3EB0PLAIN"));
+
+            Assert.Empty(bus.Emitted);
+            Assert.Contains(log.Debugs, line => line.Contains("without") && line.Contains("relay"));
         }
 
         [Fact]
