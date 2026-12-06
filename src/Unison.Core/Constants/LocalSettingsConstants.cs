@@ -152,6 +152,12 @@ namespace Unison.Core.Constants
         /// </summary>
         public const string RecentEmojis = "RecentEmojis";
 
+        /// <summary>
+        /// WhatsApp Web client version triplet as <c>primary,secondary,tertiary</c>
+        /// (Baileys <c>baileys-version.json</c>). Empty until first resolve/fetch; not a UI setting.
+        /// </summary>
+        public const string WaWebClientVersion = "WaWebClientVersion";
+
         public static IReadOnlyDictionary<string, object> Defaults { get; } =
             new Dictionary<string, object>
             {
@@ -190,7 +196,8 @@ namespace Unison.Core.Constants
                 { PublishWindowsUserDataAccountId, "" },
                 { PublishWindowsContactListId, "" },
                 { PublishWindowsAnnotationListId, "" },
-                { RecentEmojis, "" }
+                { RecentEmojis, "" },
+                { WaWebClientVersion, "" }
             };
     }
 }

@@ -26,6 +26,7 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly ISocketBootstrapTuning _bootstrap;
         private readonly IRuntimeDiagnostics _diagnostics;
         private readonly ICallService _calls;
+        private readonly IWaWebClientVersionService _waWebVersion;
 
         public UwpConnectionSocketSessionFactory(
             IWhatsAppTransportFactory transports,
@@ -33,7 +34,8 @@ namespace Unison.Uwp.Services.WhatsApp
             ProfilePictureQueryCache pictureCache,
             ISocketBootstrapTuning bootstrap,
             IRuntimeDiagnostics diagnostics,
-            ICallService calls)
+            ICallService calls,
+            IWaWebClientVersionService waWebVersion)
         {
             _calls = calls ?? throw new ArgumentNullException(nameof(calls));
             _transports = transports ?? throw new ArgumentNullException(nameof(transports));
@@ -41,6 +43,7 @@ namespace Unison.Uwp.Services.WhatsApp
             _pictureCache = pictureCache ?? throw new ArgumentNullException(nameof(pictureCache));
             _bootstrap = bootstrap ?? throw new ArgumentNullException(nameof(bootstrap));
             _diagnostics = diagnostics ?? throw new ArgumentNullException(nameof(diagnostics));
+            _waWebVersion = waWebVersion ?? throw new ArgumentNullException(nameof(waWebVersion));
         }
 
         public object CreateAndWire(ConnectionSocketSessionRequest request)
@@ -71,6 +74,13 @@ namespace Unison.Uwp.Services.WhatsApp
                 request.LidMappings as LidMappingStore,
                 _pictureCache,
                 _bootstrap.InitialPreKeyUploadCount);
+
+            int[] waVersion = _waWebVersion.ResolveForConnect();
+            bridge.ApplyWaWebClientVersion(waVersion);
+            _diagnostics.Write(
+                "connection",
+                "wa-web-version-applied",
+                "version=" + string.Join(".", Array.ConvertAll(waVersion, v => v.ToString())));
 
             SocketBridgeRemoteHooks.Attach(
                 bridge,

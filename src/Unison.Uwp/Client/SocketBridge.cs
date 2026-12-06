@@ -129,6 +129,20 @@ namespace Unison.Uwp.Client
 
             return config;
         }
+
+        /// <summary>
+        /// Overrides <see cref="SocketConfig.Version"/> from the host cache/fetch
+        /// (<see cref="IWaWebClientVersionService"/>). Must run before Noise connect.
+        /// </summary>
+        public void ApplyWaWebClientVersion(int[] version)
+        {
+            if (version == null || version.Length != 3)
+            {
+                return;
+            }
+
+            _config.Version = (int[])version.Clone();
+        }
         private readonly ISocketLog _log;
         private readonly object _gate = new object();
 
