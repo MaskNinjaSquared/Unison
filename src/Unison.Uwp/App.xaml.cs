@@ -244,6 +244,7 @@ namespace Unison.Uwp
             services.AddSingleton<IStartTilePinService, StartTilePinService>();
             services.AddSingleton<IMediaDiskUsageService, MediaDiskUsageService>();
             services.AddSingleton<ILocalSettings, LocalSettingsService>();
+            services.AddSingleton<IWaWebClientVersionService, WaWebClientVersionService>();
             services.AddSingleton<IEmojiRecentStore, EmojiRecentStore>();
             services.AddSingleton<IAppMemoryInfo, WinRtAppMemoryInfo>();
             services.AddSingleton<ShellThemeService>();
@@ -1401,6 +1402,13 @@ namespace Unison.Uwp
             Services.GetRequiredService<IDebugSendService>().Start();
 #endif
             RuntimeDiagnosticsService.Instance.AttachSnapshotSource(whatsAppImpl);
+
+            // Seed LocalSettings WaWebClientVersion from embedded default if empty, then
+            // refresh from Baileys baileys-version.json (bump applies on next connect).
+            IWaWebClientVersionService waWebVersion =
+                Services.GetRequiredService<IWaWebClientVersionService>();
+            waWebVersion.ResolveForConnect();
+            _ = waWebVersion.RefreshFromRemoteAsync();
         }
 
         /// <summary>

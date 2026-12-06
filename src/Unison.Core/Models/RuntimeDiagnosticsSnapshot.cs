@@ -11,6 +11,13 @@ namespace Unison.Core.Models
     {
         public DateTime CapturedUtc { get; set; }
         public string ConnectionStatus { get; set; }
+
+        /// <summary>
+        /// WhatsApp Web client version triplet for Noise payload (cache / embedded),
+        /// displayed as <c>primary.secondary.tertiary</c> for Debug.
+        /// </summary>
+        public string WaWebClientVersion { get; set; }
+
         public bool IsServiceConnected { get; set; }
         public bool IsSocketConnected { get; set; }
         public bool IsHandshakeComplete { get; set; }
@@ -216,6 +223,7 @@ namespace Unison.Core.Models
             sb.AppendLine();
             sb.AppendLine("Connection");
             sb.AppendLine("  Status: " + (ConnectionStatus ?? "<none>"));
+            sb.AppendLine("  WA Web version: " + (WaWebClientVersion ?? "<none>"));
             sb.AppendLine("  Service ready: " + YesNo(IsServiceConnected));
             sb.AppendLine("  WebSocket: " + YesNo(IsSocketConnected));
             sb.AppendLine("  Handshake: " + YesNo(IsHandshakeComplete));

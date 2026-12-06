@@ -7,9 +7,12 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Unison.Background;
+using Unison.Core.Constants;
 using Unison.Core.Contracts;
 using Unison.Core.Contracts.WhatsApp;
+using Unison.Core.Helpers.Connection;
 using Unison.Core.Models;
+using Unison.Uwp.Helpers;
 using Unison.Uwp.Transport;
 using Windows.ApplicationModel;
 using Windows.Storage;
@@ -217,7 +220,7 @@ namespace Unison.Uwp.Services
                 var source = _snapshotSource;
                 if (source == null)
                 {
-                    return new RuntimeDiagnosticsSnapshot
+                    return ApplyWaWebClientVersion(new RuntimeDiagnosticsSnapshot
                     {
                         CapturedUtc = DateTime.UtcNow,
                         ConnectionStatus = "whatsapp-not-attached",
@@ -227,23 +230,47 @@ namespace Unison.Uwp.Services
                         WebPDecodeStatus = Helpers.WebPDecoder.LastDecodeStatus,
                         WebPLibInPackage = Helpers.WebPDecoder.LibWebPInPackage,
                         WebPSharpYuvInPackage = Helpers.WebPDecoder.LibSharpYuvInPackage
-                    };
+                    });
                 }
 
                 RuntimeDiagnosticsSnapshot snapshot = source.CaptureRuntimeSnapshot();
                 snapshot.UiHoldTimeoutCount = UiHoldTimeoutCount;
                 ApplyCallDiagnostics(snapshot);
-                return snapshot;
+                return ApplyWaWebClientVersion(snapshot);
             }
             catch (Exception ex)
             {
                 RecordException("health", "snapshot-failed", ex);
-                return new RuntimeDiagnosticsSnapshot
+                return ApplyWaWebClientVersion(new RuntimeDiagnosticsSnapshot
                 {
                     CapturedUtc = DateTime.UtcNow,
                     ConnectionStatus = "snapshot-error"
-                };
+                });
             }
+        }
+
+        private static RuntimeDiagnosticsSnapshot ApplyWaWebClientVersion(
+            RuntimeDiagnosticsSnapshot snapshot)
+        {
+            if (snapshot == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                string raw = LocalSettingsAccess.Current.Get<string>(
+                    LocalSettingsConstants.WaWebClientVersion);
+                int[] version = WaWebClientVersion.Resolve(raw);
+                snapshot.WaWebClientVersion =
+                    version[0] + "." + version[1] + "." + version[2];
+            }
+            catch
+            {
+                snapshot.WaWebClientVersion = snapshot.WaWebClientVersion ?? "<none>";
+            }
+
+            return snapshot;
         }
 
         public async Task FlushAsync(string reason)

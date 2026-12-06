@@ -57,7 +57,10 @@ namespace Unison.Socket.Session
 
         public TimeSpan QrTimeout { get; set; } = TimeSpan.FromSeconds(60);
 
-        /// <summary>rc14 embedded version. Hosts may override with a freshly fetched one.</summary>
+        /// <summary>
+        /// Embedded WhatsApp Web version (lockstep with Core <c>WaWebClientVersion.Default</c>).
+        /// Host overrides from LocalSettings / Baileys <c>baileys-version.json</c> before connect.
+        /// </summary>
         public int[] Version { get; set; } = { 2, 3000, 1056491763 };
 
         /// <summary>rc14 default browser tuple: os, browser, version.</summary>
