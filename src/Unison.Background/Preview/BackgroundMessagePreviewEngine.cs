@@ -15,7 +15,14 @@ namespace Unison.Background
         public int ReplayedFrames { get; set; }
         public int DecodedMessageNodes { get; set; }
         public int CurrentSequenceMessageNodes { get; set; }
+        /// <summary>Decrypted reaction payloads in the current sequence (not toasted).</summary>
+        public int ReactionSkipped { get; set; }
         public bool TimedOut { get; set; }
+
+        /// <summary>True when this sequence had reactions and no real-message toast candidates.</summary>
+        public bool IsReactionOnlySequence =>
+            ReactionSkipped > 0 &&
+            (Notifications == null || Notifications.Count == 0);
     }
 
     /// <summary>
@@ -102,17 +109,26 @@ namespace Unison.Background
                     {
                         result.CurrentSequenceMessageNodes++;
                     }
+
+                    bool reactionSkipped;
                     BackgroundNotificationContent content =
                         TryProcessMessageNode(
                             node,
                             authState,
                             signal,
-                            displayNames);
-                    if (entry.Sequence == notificationSequence &&
-                        content != null &&
-                        content.IsRealMessage)
+                            displayNames,
+                            out reactionSkipped);
+                    if (entry.Sequence == notificationSequence)
                     {
-                        result.Notifications.Add(content);
+                        if (reactionSkipped)
+                        {
+                            result.ReactionSkipped++;
+                        }
+
+                        if (content != null && content.IsRealMessage)
+                        {
+                            result.Notifications.Add(content);
+                        }
                     }
                 }
             }
@@ -124,8 +140,10 @@ namespace Unison.Background
             BinaryNode node,
             AuthState authState,
             SignalHandler signal,
-            IDictionary<string, string> displayNames)
+            IDictionary<string, string> displayNames,
+            out bool reactionSkipped)
         {
+            reactionSkipped = false;
             string from = Attribute(node, "from");
             string participant = Attribute(node, "participant");
             string addressingMode = Attribute(node, "addressing_mode");
@@ -211,6 +229,13 @@ namespace Unison.Background
                             author,
                             message.SenderKeyDistributionMessage,
                             participantAlt);
+                    }
+
+                    // Align with foreground: reactions update chips only — never toast.
+                    if (IsReactionPayload(message))
+                    {
+                        reactionSkipped = true;
+                        continue;
                     }
 
                     string preview = ExtractPreview(message);
@@ -373,10 +398,10 @@ namespace Unison.Background
             if (value.LocationMessage != null ||
                 value.LiveLocationMessage != null)
                 return "[Location]";
-            if (value.ReactionMessage != null)
-                return WithCaption(
-                    "[Reaction]",
-                    value.ReactionMessage.Text);
+            // Reactions are counted via IsReactionPayload — never a toast body.
+            if (value.ReactionMessage != null ||
+                value.EncReactionMessage != null)
+                return null;
             if (value.PollCreationMessage != null)
                 return WithCaption(
                     "[Poll]",
@@ -400,6 +425,18 @@ namespace Unison.Background
             if (value.SenderKeyDistributionMessage != null)
                 return null;
             return "[Message]";
+        }
+
+        /// <summary>
+        /// Same criterion as Socket <c>MessageContent.GetMessageType</c> → reaction
+        /// (plain or encrypted). Background must not reference Socket/Core.
+        /// </summary>
+        internal static bool IsReactionPayload(Message message)
+        {
+            Message value = Unwrap(message);
+            return value != null &&
+                   (value.ReactionMessage != null ||
+                    value.EncReactionMessage != null);
         }
 
         private static Message Unwrap(Message message)

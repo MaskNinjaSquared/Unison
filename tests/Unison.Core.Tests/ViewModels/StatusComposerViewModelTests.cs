@@ -8,6 +8,7 @@ using Unison.Core.State;
 using Unison.Core.Tests.Helpers;
 using Unison.Core.ViewModels;
 using Xunit;
+using Unison.WhatsAppClient.Messages;
 
 namespace Unison.Core.Tests.ViewModels
 {
@@ -485,7 +486,6 @@ namespace Unison.Core.Tests.ViewModels
 
             public string DescribeStatusItem(HistoryStatus item, int index = -1) => string.Empty;
 
-            public Task IngestLiveFromDecryptedAsync(IncomingLiveStatusRequest request) => Task.CompletedTask;
 
             public Task<string> PublishTextStatusAsync(StatusTextPost post) => Task.FromResult("id");
         }
@@ -541,7 +541,6 @@ namespace Unison.Core.Tests.ViewModels
 
             public string DescribeStatusItem(HistoryStatus item, int index = -1) => string.Empty;
 
-            public Task IngestLiveFromDecryptedAsync(IncomingLiveStatusRequest request) => Task.CompletedTask;
         }
 
         private sealed class RecordingNotifications : INotificationService
@@ -558,7 +557,7 @@ namespace Unison.Core.Tests.ViewModels
                 bool isCommunityAnnounce = false, bool isFavorite = false, bool isChannel = false) { }
 
             public void NotifyCallAlert(
-                string title, string body, string chatJid = null, bool updateLiveTile = false, bool isFavorite = false) { }
+                string title, string body, string chatJid = null, bool updateLiveTile = false, bool isFavorite = false, bool isVideo = false) { }
 
             public void RefreshUnreadState(IEnumerable<ChatItem> chats) { }
 

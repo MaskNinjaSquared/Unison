@@ -753,8 +753,10 @@ namespace Unison.Baileys.Client
         {
             senderJid = WA.NormalizeDeviceJid(senderJid);
             alternateSenderJid = string.IsNullOrWhiteSpace(alternateSenderJid) ? null : WA.NormalizeDeviceJid(alternateSenderJid);
+            // Prefer any LID space alternate (plain @lid or Meta-hosted @hosted.lid).
             string directDecryptionJid = !string.IsNullOrWhiteSpace(alternateSenderJid) &&
-                alternateSenderJid.EndsWith("@lid", StringComparison.OrdinalIgnoreCase)
+                (alternateSenderJid.EndsWith("@hosted.lid", StringComparison.OrdinalIgnoreCase) ||
+                 alternateSenderJid.EndsWith("@lid", StringComparison.OrdinalIgnoreCase))
                     ? alternateSenderJid
                     : senderJid;
             if (data == null || data.Length < 1) return null;

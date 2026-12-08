@@ -362,6 +362,8 @@ namespace Unison.Background
             string realError = string.Empty;
             int realCandidates = 0;
             int currentSequenceMessageNodes = 0;
+            int reactionSkipped = 0;
+            bool reactionOnlySequence = false;
             try
             {
                 IList<BrokerJournalPendingEntry> pending =
@@ -373,6 +375,8 @@ namespace Unison.Background
                             sequence,
                             DateTime.UtcNow.AddSeconds(6));
                 realCandidates = preview.Notifications.Count;
+                reactionSkipped = preview.ReactionSkipped;
+                reactionOnlySequence = preview.IsReactionOnlySequence;
                 foreach (BackgroundNotificationContent content in
                         preview.Notifications)
                 {
@@ -397,6 +401,7 @@ namespace Unison.Background
                     "notifications",
                     "real-preview-attempt sequence=" + sequence +
                     " candidates=" + realCandidates +
+                    " reactionSkipped=" + reactionSkipped +
                     " shown=" + fullPreviewShown +
                     " replayEntries=" + preview.ReplayedEntries +
                     " replayFrames=" + preview.ReplayedFrames +
@@ -416,6 +421,23 @@ namespace Unison.Background
                     "notifications",
                     "real-preview-failed sequence=" + sequence +
                     " error=" + realError);
+            }
+
+            // Foreground never toasts reactions; clear stage-1 placeholder when
+            // decrypt shows this sequence was reaction-only.
+            if (reactionOnlySequence)
+            {
+                string clearError;
+                bool cleared = BackgroundToastPresenter.ClearReplacement(
+                    replacementTag,
+                    out clearError);
+                await BrokerLog.AppendAsync(
+                    "notifications",
+                    "reaction-toast-suppressed sequence=" + sequence +
+                    " reactionSkipped=" + reactionSkipped +
+                    " clearedPlaceholder=" + cleared +
+                    " error=" + (clearError ?? string.Empty));
+                return;
             }
 
             bool anyRealPreviewShown =

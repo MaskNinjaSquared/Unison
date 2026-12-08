@@ -273,6 +273,9 @@ namespace Unison.Core.ViewModels
                 if (_refreshDeferredForEnrichment && !_chatService.MatchesListEnrichmentPhase(message))
                 {
                     _refreshDeferredForEnrichment = false;
+                    // LinkedParent often lands during groups enrichment while refresh was deferred.
+                    // Prune those subgroups under their hub — do not rebuild the whole catalogue.
+                    PruneLinkedCommunityChildrenFromRoot();
                     if (_visibleOrderDirty)
                     {
                         // Cold reattach deferred mid-enrichment: VisibleChats is still empty —
@@ -287,9 +290,11 @@ namespace Unison.Core.ViewModels
                         // re-ran BuildVisibleRefreshSource (~10s on ARM with hubs) for pin/tip dirt.
                         // But a single hop of 250+ Moves leaves ListView layout running after Exit
                         // (cfb6fa4f: ~380s ui-stall active=none after SyncStatus hide).
-                        else if (PreferFrugalUi &&
-                            string.IsNullOrWhiteSpace(SearchQuery) &&
-                            _activeFilter == ChatListFilter.All)
+                        else if (VisibleMoveMissPolicy.PreferInPlaceReorder(
+                            PreferFrugalUi,
+                            VisibleChats.Count,
+                            filterIsAll: _activeFilter == ChatListFilter.All,
+                            searchEmpty: string.IsNullOrWhiteSpace(SearchQuery)))
                         {
                             if (VisibleChatReorderPolicy.PreferAsyncDrain(
                                     PreferFrugalUi,
@@ -341,7 +346,7 @@ namespace Unison.Core.ViewModels
                     return FormatPhaseWithCount(
                         "ChatList_FetchingGroups", "Loading group info... {0} of {1}", current, total);
                 case SyncPhaseStatus.HistoryCatchUp:
-                    return GetPhaseString("ChatList_SyncingHistory", "Synchronizing historyâ€¦");
+                    return GetPhaseString("ChatList_SyncingHistory", "Synchronizing history…");
                 default:
                     return null;
             }
@@ -375,7 +380,7 @@ namespace Unison.Core.ViewModels
             return _strings == null ? fallback : _strings.Get(key, fallback);
         }
 
-        private async void History_SyncReceived(object sender, global::Proto.HistorySync sync)
+        private async void History_SyncReceived(object sender, HistorySyncNotice sync)
         {
             await _dispatcher.RunAsync(() =>
             {
@@ -418,13 +423,21 @@ namespace Unison.Core.ViewModels
 
                 // OnDemand is tip/timeline for chats already on screen — RefreshVisibleChats
                 // recycled ~250 list containers under an open detail (Mobile freeze).
+                // After first unlock, trailing Full/Recent chunks must not rebuild either —
+                // hydrate owns tips; InitialSyncProgress already released the batch once.
                 bool onDemand = sync != null &&
-                    HistoryListUiRefresh.IsOnDemandSyncType(sync.SyncType.ToString());
-                if (!HistoryListUiRefresh.ShouldRefreshVisibleChatsOnHistorySync(onDemand))
+                    HistoryListUiRefresh.IsOnDemandSyncType(sync.SyncType);
+                bool listPainted = VisibleChats.Count > 0 || IsChatListMaterialized;
+                if (!HistoryListUiRefresh.ShouldRefreshVisibleChatsOnHistorySync(
+                        onDemand,
+                        listAlreadyMaterialized: listPainted))
                 {
                     TraceListLifecycle(
-                        "history-sync-ondemand-skip-refresh",
-                        BuildListSnapshot("type=" + (sync?.SyncType.ToString() ?? "null")));
+                        "history-sync-skip-refresh",
+                        BuildListSnapshot(
+                            "type=" + (sync?.SyncType ?? "null") +
+                            "; onDemand=" + onDemand +
+                            "; painted=" + listPainted));
                     return;
                 }
 
@@ -852,6 +865,29 @@ namespace Unison.Core.ViewModels
 
             if (!_batchRendering)
             {
+                // Joined tip-hydrate slices: one order pass after the queue empties.
+                if (_visibleOrderDirty &&
+                    VisibleChats.Count > 1 &&
+                    !IsListHeldForSync &&
+                    !IsInSafeMode)
+                {
+                    PruneLinkedCommunityChildrenFromRoot();
+                    if (VisibleMoveMissPolicy.PreferInPlaceReorder(
+                            PreferFrugalUi,
+                            VisibleChats.Count,
+                            filterIsAll: _activeFilter == ChatListFilter.All,
+                            searchEmpty: string.IsNullOrWhiteSpace(SearchQuery)))
+                    {
+                        ReorderVisibleChatsInPlace();
+                    }
+                    else
+                    {
+                        ScheduleRefreshVisibleChats(
+                            PreferFrugalUi ? MoveMissRefreshDebounceFrugal : (TimeSpan?)null,
+                            coalesceIfArmed: true);
+                    }
+                }
+
                 return;
             }
 
@@ -947,22 +983,29 @@ namespace Unison.Core.ViewModels
                 return;
             }
 
-            // Tip-only updates leave VisibleChats full; still re-pin order this turn —
-            // unless chat-open owns the timeline gate (Moves recycle list under detail).
+            // Tip-only updates leave VisibleChats full; never Move mid-wave — join slices and
+            // re-pin once in OnPreviewHydrateQueueDrained (offline-style settle paint).
             bool timelineHeld = _timelinePriority != null && _timelinePriority.IsHeld;
+            bool settling = _batchRendering || IsInSafeMode || IsListHeldForSync;
             if (updated > 0 &&
                 createdCount == 0 &&
                 VisibleChats.Count > 0 &&
-                HistoryListUiRefresh.ShouldReorderVisibleOnTipHydrate(timelineHeld))
+                HistoryListUiRefresh.ShouldReorderVisibleOnTipHydrate(
+                    timelineHeld,
+                    settling,
+                    hydrateQueueStillPending: true))
             {
                 ReorderVisibleChatsInPlace();
             }
-            else if (updated > 0 && createdCount == 0 && timelineHeld)
+            else if (updated > 0 && createdCount == 0 && VisibleChats.Count > 0)
             {
                 _visibleOrderDirty = true;
                 TraceListLifecycle(
                     "hydrate-tip-skip-reorder",
-                    BuildListSnapshot("updated=" + updated + "; reason=timeline-priority"));
+                    BuildListSnapshot(
+                        "updated=" + updated +
+                        "; timeline=" + timelineHeld +
+                        "; settling=" + settling));
             }
 
             // Painted list + tip-only hydrate (OnDemand 1 chat, live preview chunk): do not
@@ -1031,6 +1074,18 @@ namespace Unison.Core.ViewModels
             _visibleOrderDirty = true;
             if (IsListHeldForSync || _batchRendering || IsInSafeMode)
             {
+                return;
+            }
+
+            // Metadata often stamps LinkedParent here — prune root copies first.
+            if (PruneLinkedCommunityChildrenFromRoot() > 0 &&
+                VisibleMoveMissPolicy.PreferInPlaceReorder(
+                    PreferFrugalUi,
+                    VisibleChats.Count,
+                    filterIsAll: _activeFilter == ChatListFilter.All,
+                    searchEmpty: string.IsNullOrWhiteSpace(SearchQuery)))
+            {
+                ReorderVisibleChatsInPlace();
                 return;
             }
 
@@ -1168,6 +1223,7 @@ namespace Unison.Core.ViewModels
                             filterIsAll: _activeFilter == ChatListFilter.All,
                             searchEmpty: string.IsNullOrWhiteSpace(SearchQuery)))
                     {
+                        PruneLinkedCommunityChildrenFromRoot();
                         // Rebuild here was the 1520 stall (buildMs/Continue). Painted All list:
                         // drain Moves in place like enrichment-end.
                         if (VisibleChatReorderPolicy.PreferAsyncDrain(
@@ -1220,6 +1276,7 @@ namespace Unison.Core.ViewModels
                     filterIsAll: _activeFilter == ChatListFilter.All,
                     searchEmpty: string.IsNullOrWhiteSpace(SearchQuery)))
             {
+                PruneLinkedCommunityChildrenFromRoot();
                 if (VisibleChatReorderPolicy.PreferAsyncDrain(PreferFrugalUi, VisibleChats.Count))
                 {
                     _ = DrainFrugalVisibleReorderAsync();
@@ -1324,18 +1381,37 @@ namespace Unison.Core.ViewModels
                 _visibleOrderDirty = true;
                 // While RefreshVisibleChats builds/applies, pin ApplyTo must not nest another
                 // ScheduleRefresh (that stacked Continues until enter→exit spanned tens of seconds).
-                if (IsRefreshing || _batchRendering)
+                if (IsRefreshing || _batchRendering || _chatState.IsBulkCatalogueMutating)
                 {
                     return;
                 }
 
                 // While the first sync holds the list, the release builds it sorted from scratch;
                 // a dispatcher post per preview hydrate would only queue no-ops on the UI thread.
-                if (!IsListHeldForSync)
+                if (IsListHeldForSync)
                 {
-                    _ = DeferVisibleOrderRepairAsync();
+                    return;
                 }
 
+                // LinkedParent / IsCommunityParent: prune linked rows off the root under their
+                // hub. Frugal PreferInPlaceReorder only Moves and used to leave root copies.
+                if (_chatService.RequiresCommunityProjection(e.PropertyName))
+                {
+                    _ = _dispatcher.RunAsync(() =>
+                    {
+                        if (PruneLinkedCommunityChildrenFromRoot() > 0)
+                        {
+                            return;
+                        }
+
+                        ScheduleRefreshVisibleChats(
+                            PreferFrugalUi ? MoveMissRefreshDebounceFrugal : (TimeSpan?)null,
+                            coalesceIfArmed: true);
+                    });
+                    return;
+                }
+
+                _ = DeferVisibleOrderRepairAsync();
                 return;
             }
 

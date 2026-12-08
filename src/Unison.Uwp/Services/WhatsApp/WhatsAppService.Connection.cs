@@ -40,58 +40,56 @@ using Windows.Networking.Sockets;
 
 namespace Unison.Uwp.Services.WhatsApp
 {
-    public partial class WhatsAppService
+    public partial class WhatsAppService :
+        IConnectionHealthOwnerPort,
+        IReconnectLifecyclePort,
+        IConnectionSessionHostPort,
+        IStartupMaintenanceHostPort
     {
+        // --- IStartupMaintenanceHostPort -------------------------------------
 
-        private static TaskCompletionSource<bool> CreateSessionEstablishedTcs()
-        {
-            return new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        }
+        Task IStartupMaintenanceHostPort.InitializeConnectionStateAsync() =>
+            InitializeConnectionStateAsync();
 
-        private Task PersistAuthStateAsync(IWhatsAppSocket sourceSocket, string reason) =>
-            PersistAuthStateDispatch.RunAsync(this, sourceSocket, reason);
+        bool IStartupMaintenanceHostPort.IsAuthRegistered =>
+            _authSlot.Current != null && _authSlot.Current.Registered;
 
-        // --- IPersistAuthStateHost -------------------------------------------
+        bool IStartupMaintenanceHostPort.IsAppWindowVisible => IsAppWindowVisible;
 
-        object IPersistAuthStateHost.ResolveAuthToSave(object sourceSocket)
-        {
-            var typed = sourceSocket as IWhatsAppSocket;
-            return typed?.Auth ?? _socket?.Auth ?? _authState;
-        }
+        Task IStartupMaintenanceHostPort.WaitForStartupQuietAsync(
+            TimeSpan budget,
+            string reason,
+            CancellationToken token) =>
+            WaitForStartupQuietAsync(budget, reason, token);
 
-        void IPersistAuthStateHost.LogSkipAuthStateSave(string reason) =>
-            Debug.WriteLine(
-                $"[WhatsAppService] Skipping auth-state save for {reason}: no live auth state");
+        Task<bool> IStartupMaintenanceHostPort.WaitForMemoryHeadroomAsync(
+            string reason,
+            CancellationToken token) =>
+            WaitForMemoryHeadroomAsync(reason, token);
 
-        async Task IPersistAuthStateHost.AssignAndSaveAuthAsync(object auth)
-        {
-            var authToSave = auth as AuthState;
-            if (authToSave == null)
-            {
-                return;
-            }
+        void IStartupMaintenanceHostPort.NotifyCurrentUserPhoneChanged() =>
+            OnPropertyChanged(nameof(CurrentUserPhone));
 
-            _authState = authToSave;
-            await _authStore.SaveAsync(authToSave);
-        }
+        // --- IConnectionSessionHostPort --------------------------------------
 
-        private Task WaitForSessionEstablishedAsync(string reason) =>
-            WaitForSessionEstablishedDispatch.RunAsync(this, reason);
+        void IConnectionSessionHostPort.StopConnectionHealthMonitor(string reason) =>
+            StopConnectionHealthMonitor(reason);
 
-        // --- IWaitForSessionEstablishedHost ----------------------------------
-
-        void IWaitForSessionEstablishedHost.LogWaitingForSession(string reason) =>
-            Log($"[WhatsAppService] Waiting for session establishment before processing {reason}.");
-
-        Task IWaitForSessionEstablishedHost.WaitSessionEstablishedGateAsync() =>
-            _sessionEstablishedTcs.Task;
-
-        void IWaitForSessionEstablishedHost.LogSessionGateAborted(string reason, Exception error) =>
-            Log(
-                $"[WhatsAppService] Startup gate completed abnormally while waiting to process {reason}; aborting gated work. {error.Message}");
-
-        private void PublishConnectionUpdate(string status) =>
+        void IConnectionSessionHostPort.PublishConnectionStatus(string status) =>
             PublishConnectionUpdateDispatch.Run(this, status);
+
+        void IConnectionSessionHostPort.PairingTrace(string message) => PairingTrace(message);
+
+        void IConnectionSessionHostPort.FileSelfIdentityAliases(string source) =>
+            FileSelfIdentityAliases(source);
+
+        void IConnectionSessionHostPort.EnsureSelfPhonePersisted() =>
+            _startupHost.EnsureSelfPhonePersisted();
+
+        void IConnectionSessionHostPort.SchedulePostReplay(int offlineCount) =>
+            _startupHost.SchedulePostReplay(offlineCount);
+
+        Task IConnectionSessionHostPort.SaveAuthAsync(AuthState auth) => _authStore.SaveAsync(auth);
 
         // --- IPublishConnectionUpdateHost ------------------------------------
 
@@ -111,7 +109,7 @@ namespace Unison.Uwp.Services.WhatsApp
         {
                 string clearError;
             bool cleared = BackgroundToastPresenter.ClearReconnectRequired(out clearError);
-                RuntimeDiagnosticsService.Instance.Write(
+                _diagnostics.Write(
                     "notifications",
                     "reconnect-required-toast-cleared",
                 "status=" + status +
@@ -123,7 +121,7 @@ namespace Unison.Uwp.Services.WhatsApp
             Interlocked.Exchange(ref _diagnosticsLastConnectionEventUtcTicks, DateTime.UtcNow.Ticks);
 
         void IPublishConnectionUpdateHost.WriteConnectionStatusJournal(string status) =>
-            RuntimeDiagnosticsService.Instance.Write(
+            _diagnostics.Write(
                 "connection",
                 "status",
                 "value=" + status + "; serviceReady=" + IsConnected);
@@ -132,45 +130,10 @@ namespace Unison.Uwp.Services.WhatsApp
             Debug.WriteLine("[WhatsAppService] Connection status -> " + status);
 
         void IPublishConnectionUpdateHost.RaiseConnectionUpdate(string status) =>
-            OnConnectionUpdate?.Invoke(this, status);
+            _events.RaiseConnectionUpdate(status);
 
-        void IPublishConnectionUpdateHost.SyncOfflineSyncedWatchdog(string status)
-        {
-            if (string.Equals(status, "open", StringComparison.Ordinal))
-            {
-                // Connect prepare already resets the latch for a new socket. If pending
-                // notifications arrived before this open event, HasReleased is true — do not
-                // clear it or arm a watchdog that would force a second release.
-                if (_offlineReplayLatch.HasReleased)
-                {
-                    return;
-                }
-
-                _offlineReplayLatch.ResetForNewOpen();
-                _offlineSyncedWatchdog?.Arm();
-                return;
-            }
-
-            if (string.Equals(status, "synced", StringComparison.Ordinal) ||
-                string.Equals(status, "close", StringComparison.Ordinal) ||
-                string.Equals(status, "closed", StringComparison.Ordinal) ||
-                string.Equals(status, "reconnecting", StringComparison.Ordinal) ||
-                string.Equals(status, "connecting", StringComparison.Ordinal) ||
-                string.Equals(status, "background", StringComparison.Ordinal) ||
-                string.Equals(status, "suspended", StringComparison.Ordinal))
-            {
-                _offlineSyncedWatchdog?.Cancel(status);
-            }
-        }
-
-        private bool IsOfflineSyncedWatchdogTransportReady()
-        {
-            var socket = _socket;
-            return ConnectionTransportReady.IsReady(
-                socket != null,
-                socket != null && socket.IsConnected,
-                socket != null && socket.IsHandshakeComplete);
-        }
+        void IPublishConnectionUpdateHost.SyncOfflineSyncedWatchdog(string status) =>
+            _offlineReplayWire.SyncWatchdogWithStatus(status);
 
         /// <summary>
         /// Writes the suppress flag used by the background toast presenter (winmd cannot
@@ -195,14 +158,14 @@ namespace Unison.Uwp.Services.WhatsApp
 
         internal bool IsCurrentSocket(object sender)
         {
-            return sender != null && ReferenceEquals(_socket, sender);
+            return sender != null && ReferenceEquals(_socketSlot.Current, sender);
         }
 
         private void StopConnectionHealthMonitor(string reason)
         {
             // Always disarm — Arm is Low/Mobile-only, but Stop is cheap and keeps
             // a leftover schedule from firing after socket teardown.
-            SilentFullHistoryChainDispatch.Stop(this, reason ?? string.Empty);
+            _historyCatchUp.StopSilentChain(reason ?? string.Empty);
             _healthMonitors.Stop(reason);
         }
 
@@ -212,10 +175,10 @@ namespace Unison.Uwp.Services.WhatsApp
             // Mobile (cascade off): silent probes are the progressive path after
             // empty-ack ghost. High keeps cascade + periodic safety instead.
             if (SilentFullHistoryPolicy.ShouldArmOnHealthStart(
-                    _workload.AllowStagnantHistoryRepairCascade))
+                    HistoryTuning.AllowStagnantRepairCascade))
             {
                 // Arm only — first fire waits for loud catch-up finish + tip stale.
-                SilentFullHistoryChainDispatch.Arm(this, "post-init", fireSoon: false);
+                _historyCatchUp.ArmSilentChain("post-init", fireSoon: false);
             }
         }
 
@@ -236,13 +199,20 @@ namespace Unison.Uwp.Services.WhatsApp
 
         Task IConnectionHealthMonitorIoHost.RunPeriodicFullHistorySafetyLoopAsync(
             CancellationToken token) =>
-            PeriodicFullHistorySafetyLoopAsync(token);
+            _historyCatchUp.RunPeriodicFullHistorySafetyLoopAsync(token);
 
         private Task ConnectionHealthLoopAsync(IWhatsAppSocket socket, CancellationToken token)
         {
             // ConnectionStabilityExperiment: defer-aware (usync / FULL_HISTORY) by default.
             // Flip Enabled off to restore the pure 1.8.3 force-reconnect loop for A/B.
-            var host = new ConnectionHealthMonitorHost(this, socket);
+            var host = new ConnectionHealthSocketHost(
+                this,
+                socket,
+                _socketSlot,
+                _sessionFlags,
+                _incomingPump,
+                _diagnostics,
+                _usyncGate);
             if (ConnectionStabilityExperiment.UseDeferAwareHealthMonitor)
             {
                 return ConnectionHealthMonitor.RunDeferAwareAsync(host, token);
@@ -251,119 +221,17 @@ namespace Unison.Uwp.Services.WhatsApp
             return ConnectionHealthMonitor.RunLegacy183Async(host, token);
         }
 
-        /// <summary>
-        /// Binds one monitored socket into <see cref="IConnectionHealthMonitorHost"/> for
-        /// <see cref="ConnectionHealthMonitor"/>.
-        /// </summary>
-        private sealed class ConnectionHealthMonitorHost :
-            IConnectionHealthMonitorHost,
-            IForceDisconnectMonitoredSocketHost
+        // --- IConnectionHealthOwnerPort --------------------------------------
+
+        bool IConnectionHealthOwnerPort.IsHistoryCatchUpActive => IsHistoryCatchUpActive();
+
+        void IConnectionHealthOwnerPort.RequestSoftReconnect(string reason) =>
+            _softReconnect.Schedule(reason);
+
+        void IConnectionHealthOwnerPort.LatchFatalAndReportStream(string code)
         {
-            private readonly WhatsAppService _owner;
-            private readonly IWhatsAppSocket _socket;
-
-            public ConnectionHealthMonitorHost(WhatsAppService owner, IWhatsAppSocket socket)
-            {
-                _owner = owner;
-                _socket = socket;
-            }
-
-            public bool ShouldAbortLoop =>
-                _owner._suppressReconnect || _owner._fatalSessionEnded;
-
-            public bool IsMonitoredSocketCurrent =>
-                ReferenceEquals(_owner._socket, _socket);
-
-            public bool IsMonitoredSocketConnected =>
-                _socket.IsConnected && _socket.IsHandshakeComplete;
-
-            public Task DelayCheckIntervalAsync(CancellationToken token) =>
-                Task.Delay(ConnectionHealthPolicy.CheckInterval, token);
-
-            public void RestartIncomingPumpIfStalled()
-            {
-                if (!_owner.IsIncomingMessagePumpStalled(ConnectionHealthPolicy.IncomingPumpStallLimit))
-                {
-                        return;
-                    }
-
-                        RuntimeDiagnosticsService.Instance.Write(
-                            "messages",
-                            "incoming-pump-health-restart",
-                    "stage=" + _owner.IncomingPumpStage);
-                _owner.ResetIncomingMessagePump("health-stall", requeueCurrent: true);
-                _owner.RestartIncomingMessagePumpIfNeeded();
-            }
-
-            public bool IsNodeProcessingStalled =>
-                _socket.HasStalledNodeProcessing(ConnectionHealthPolicy.NodeProcessingStallLimit);
-
-            public bool HasFreshBackgroundConnection =>
-                _socket.HasFreshConnection(ConnectionHealthProfile.Background.FreshnessLimit);
-
-            public bool IsUsyncGateHeld =>
-                _owner._usyncGate != null && _owner._usyncGate.IsHeld;
-
-            public bool IsHistoryCatchUpActive => _owner.IsHistoryCatchUpActive();
-
-            public Task<bool> ProbeBackgroundAsync() =>
-                _socket.ProbeConnectionAsync(ConnectionHealthProfile.Background.ProbeTimeoutMs);
-
-            public int QueuedNodeProcessingCount => _socket.QueuedNodeProcessingCount;
-
-            public int PendingQueryCount => _socket.PendingQueryCount;
-
-            public void ForceDisconnectMonitoredSocket() =>
-                ForceDisconnectMonitoredSocketDispatch.Run(this);
-
-            bool IForceDisconnectMonitoredSocketHost.IsMonitoredSocketCurrent =>
-                ReferenceEquals(_owner._socket, _socket);
-
-            void IForceDisconnectMonitoredSocketHost.DisconnectMonitoredSocketBestEffort()
-        {
-            try
-            {
-                    _socket.Disconnect();
-                }
-                catch
-                {
-                }
-            }
-
-            void IForceDisconnectMonitoredSocketHost.ClearCurrentSocketReferenceIfStillMonitored()
-            {
-                if (ReferenceEquals(_owner._socket, _socket))
-                {
-                    _owner._socket = null;
-                }
-            }
-
-            public void RequestSoftReconnect(string reason) =>
-                _owner.ScheduleAutoReconnect(reason);
-
-            public void WriteHealthJournal(string eventName, string detail) =>
-                RuntimeDiagnosticsService.Instance.Write("connection", eventName, detail);
-
-            public void LogHealth(string message) =>
-                Debug.WriteLine("[WhatsAppService] " + message);
-
-            public void RecordHealthException(Exception error) =>
-                RuntimeDiagnosticsService.Instance.RecordException(
-                            "connection",
-                    "health-monitor-failed",
-                    error);
-
-            public string TryGetExplicitLogoutStreamCode(Exception error)
-            {
-                string fatalCode = WhatsAppService.TryExtractFatalStreamCodeFromException(error);
-                return IsExplicitLogoutStreamCode(fatalCode) ? fatalCode : null;
-            }
-
-            public void LatchFatalAndReportStream(string code)
-            {
-                _owner.LatchFatalSession("health-" + code);
-                _owner.ReportStreamError(code);
-            }
+            _connectionSession.LatchFatalSession("health-" + code);
+            _connectionSession.ReportStreamError(code);
         }
 
         internal void PairingTrace(string message)
@@ -380,89 +248,20 @@ namespace Unison.Uwp.Services.WhatsApp
             Debug.WriteLine(line);
         }
 
-        /// <summary>
-        /// Marks the 515 pairing-restart window. Must run as early as possible — on Mobile the
-        /// transport often closes with 1006 BEFORE the "restart" status is published, and that
-        /// premature close must not schedule the generic AutoReconnect loop.
-        /// </summary>
-        private void MarkPairingRestartPending(string reason) =>
-            MarkPairingRestartPendingDispatch.Run(this, reason);
+        // --- IReconnectLifecyclePort -----------------------------------------
 
-        // --- IMarkPairingRestartPendingHost ----------------------------------
+        bool IReconnectLifecyclePort.IsConnected => IsConnected;
 
-        bool IMarkPairingRestartPendingHost.PairingRestartPending
-        {
-            get => _pairingRestartPending;
-            set => _pairingRestartPending = value;
-        }
+        Task IReconnectLifecyclePort.InitializeAsync() => InitializeAsync();
 
-        void IMarkPairingRestartPendingHost.ClearPreSessionCloseAsFatal() =>
-            _countPreSessionCloseAsFatal = false;
+        Task IReconnectLifecyclePort.ConnectAsync() => ConnectAsync();
 
-        void IMarkPairingRestartPendingHost.ResetPreSessionCloseStreak() =>
-            Interlocked.Exchange(ref _preSessionCloseStreak, 0);
+        void IReconnectLifecyclePort.PublishReconnectingStatus() =>
+            PublishConnectionUpdateDispatch.Run(this, "reconnecting");
 
-        void IMarkPairingRestartPendingHost.TracePairingRestartPending(string reason) =>
-                PairingTrace("pairingRestartPending=true reason=" + (reason ?? string.Empty));
+        void IReconnectLifecyclePort.PairingTrace(string message) => PairingTrace(message);
 
-        /// <summary>
-        /// Owns stage-2 reconnect after pair-success / 515. Idempotent under
-        /// <see cref="SoftReconnectCoordinator"/>.
-        /// </summary>
-        private void TryStartPairingStage2Reconnect(string reason) =>
-            TryStartPairingStage2ReconnectDispatch.Run(this, reason);
-
-        // --- ITryStartPairingStage2ReconnectHost -----------------------------
-
-        bool ITryStartPairingStage2ReconnectHost.SuppressReconnect => _suppressReconnect;
-
-        bool ITryStartPairingStage2ReconnectHost.FatalSessionEnded => _fatalSessionEnded;
-
-        void ITryStartPairingStage2ReconnectHost.TracePairingStage2(string message) =>
-            PairingTrace(message);
-
-        void ITryStartPairingStage2ReconnectHost.MarkPairingRestartPending(string reason) =>
-            MarkPairingRestartPending(reason);
-
-        bool ITryStartPairingStage2ReconnectHost.TryClaimReconnectSlot() =>
-            _softReconnect.TryClaimReconnectSlot();
-
-        void ITryStartPairingStage2ReconnectHost.StopConnectionHealthMonitor(string reason) =>
-            StopConnectionHealthMonitor(reason);
-
-        void ITryStartPairingStage2ReconnectHost.FireAndForgetPairingStage2Reconnect() =>
-            _ = ReconnectForPairingAsync();
-
-        private void ScheduleAutoReconnect(string reason) =>
-            _softReconnect.Schedule(reason);
-
-        // --- ISoftReconnectIoHost --------------------------------------------
-
-        bool ISoftReconnectIoHost.SuppressReconnect => _suppressReconnect;
-
-        bool ISoftReconnectIoHost.FatalSessionEnded => _fatalSessionEnded;
-
-        bool ISoftReconnectIoHost.PairingRestartPending => _pairingRestartPending;
-
-        bool ISoftReconnectIoHost.IsAuthPresent => _authState != null;
-
-        bool ISoftReconnectIoHost.IsAuthRegistered =>
-            _authState != null && _authState.Registered;
-
-        bool ISoftReconnectIoHost.IsConnected => IsConnected;
-
-        void ISoftReconnectIoHost.LogAutoReconnectScheduled(string reason) =>
-            Debug.WriteLine("[WhatsAppService] Scheduling persistent reconnect: " + reason);
-
-        void ISoftReconnectIoHost.WriteAutoReconnectScheduled(string reason) =>
-            RuntimeDiagnosticsService.Instance.Write("connection", "reconnect-scheduled", reason);
-
-        void ISoftReconnectIoHost.TracePairingSkippedForPending(string reason) =>
-                        PairingTrace(
-                            "ScheduleAutoReconnect SKIPPED (pairingRestartPending) reason=" +
-                            (reason ?? string.Empty));
-
-        void ISoftReconnectIoHost.TraceScheduleAutoReconnectReason(string reason)
+        void IReconnectLifecyclePort.TraceScheduleAutoReconnectReason(string reason)
         {
             try
             {
@@ -477,17 +276,18 @@ namespace Unison.Uwp.Services.WhatsApp
             }
         }
 
-        void ISoftReconnectIoHost.FireAndForgetAutoReconnect(Func<Task> work) =>
-            _ = Task.Run(work);
+        void IReconnectLifecyclePort.MarkPairingRestartPending(string reason) =>
+            _connectionSession.MarkPairingRestartPending.Run(reason);
 
-        Task ISoftReconnectIoHost.RunAutoReconnectLoopAsync(string reason) =>
-            AutoReconnectLoopAsync(reason);
+        void IReconnectLifecyclePort.StopConnectionHealthMonitor(string reason) =>
+            StopConnectionHealthMonitor(reason);
 
-        void ISoftReconnectIoHost.TryStartPairingStage2Reconnect(string reason) =>
-            TryStartPairingStage2Reconnect(reason);
-
-
-
+        /// <summary>
+        /// Reconnects after close code 515 to complete pairing stage 2.
+        /// Orchestration lives in <see cref="ConnectionPairingStage2"/>.
+        /// </summary>
+        void IReconnectLifecyclePort.FireAndForgetPairingStage2Reconnect() =>
+            _ = ConnectionPairingStage2.RunAsync(this);
         /// <summary>
         /// Loads only the durable session and the storage roots required to connect.
         /// Chat rows are deliberately excluded so a cold launch can start Noise/Signal
@@ -498,15 +298,15 @@ namespace Unison.Uwp.Services.WhatsApp
             await _initGate.EnterAsync().ConfigureAwait(false);
             try
             {
-                RuntimeDiagnosticsService.Instance.Write(
+                _diagnostics.Write(
                     "startup",
                     "connection-state-init-begin",
-                    "hasAuth=" + (_authState != null));
+                    "hasAuth=" + (_authSlot.Current != null));
                 await InitializeConnectionStateDispatch.RunAsync(this).ConfigureAwait(false);
-                RuntimeDiagnosticsService.Instance.Write(
+                _diagnostics.Write(
                     "startup",
                     "connection-state-init-end",
-                    "registered=" + (_authState != null && _authState.Registered));
+                    "registered=" + (_authSlot.Current != null && _authSlot.Current.Registered));
             }
             finally
             {
@@ -516,10 +316,10 @@ namespace Unison.Uwp.Services.WhatsApp
 
         // --- IInitializeConnectionStateHost ----------------------------------
 
-        bool IInitializeConnectionStateHost.HasAuthState => _authState != null;
+        bool IInitializeConnectionStateHost.HasAuthState => _authSlot.Current != null;
 
         void IInitializeConnectionStateHost.NoteConnectionStateInitStep(string step) =>
-            RuntimeDiagnosticsService.Instance.Write(
+            _diagnostics.Write(
                 "startup",
                 "connection-state-init-step",
                 "step=" + (step ?? string.Empty));
@@ -528,7 +328,7 @@ namespace Unison.Uwp.Services.WhatsApp
             _messageStore.InitializeAsync();
 
         void IInitializeConnectionStateHost.LoadHistoryFreshnessRepairState() =>
-                LoadHistoryFreshnessRepairState();
+                _historyCatchUp.LoadFreshnessRepairState();
 
         async Task IInitializeConnectionStateHost.RecoverPendingIncomingJournalAsync()
         {
@@ -540,28 +340,28 @@ namespace Unison.Uwp.Services.WhatsApp
 
         async Task IInitializeConnectionStateHost.LoadOrCreateAuthStateAsync()
         {
-                _authState = await _authStore.LoadAsync();
-                if (_authState == null)
+                _authSlot.Current = await _authStore.LoadAsync();
+                if (_authSlot.Current == null)
                 {
-                    _authState = AuthState.Create();
+                    _authSlot.Current = AuthState.Create();
                 Debug.WriteLine(
                     "[WhatsAppService] Created NEW AuthState (ObjID: " +
-                    _authState.GetHashCode() + ")");
+                    _authSlot.Current.GetHashCode() + ")");
                 }
                 else
                 {
                 Debug.WriteLine(
                     "[WhatsAppService] Loaded EXISTING AuthState (ObjID: " +
-                    _authState.GetHashCode() + "), registered: " + _authState.Registered);
+                    _authSlot.Current.GetHashCode() + "), registered: " + _authSlot.Current.Registered);
             }
         }
 
         void IInitializeConnectionStateHost.ApplyLinkedAccountReconnectToastGate()
         {
             bool hasActiveAccount = LinkedAccountGate.HasLinkedAccount(
-                _authState.Registered,
-                _authState.Me != null,
-                _authState.Me != null ? _authState.Me.Id : null);
+                _authSlot.Current.Registered,
+                _authSlot.Current.Me != null,
+                _authSlot.Current.Me != null ? _authSlot.Current.Me.Id : null);
             SetSuppressReconnectToast(!hasActiveAccount);
         }
 
@@ -574,7 +374,7 @@ namespace Unison.Uwp.Services.WhatsApp
 
             // All tiers: WarmMaxPairs == 0 — no boot seed (Mobile or High). High only
             // keeps a larger in-memory LRU; pairs enter RAM on demand.
-            RuntimeDiagnosticsService.Instance.Write(
+            _diagnostics.Write(
                 "startup",
                 "lid-warm-skipped",
                 "reason=on-demand;maxPairs=0");
@@ -594,7 +394,7 @@ namespace Unison.Uwp.Services.WhatsApp
                 Task finished = await Task.WhenAny(load, Task.Delay(AliasBudgetMs)).ConfigureAwait(false);
                 if (finished != load)
                 {
-                    RuntimeDiagnosticsService.Instance.Write(
+                    _diagnostics.Write(
                         "startup",
                         "jid-aliases-timeout",
                         "budgetMs=" + AliasBudgetMs);
@@ -609,7 +409,7 @@ namespace Unison.Uwp.Services.WhatsApp
                             try
                             {
                                 ApplyPersistedJidAliases(t.Result);
-                                RuntimeDiagnosticsService.Instance.Write(
+                                _diagnostics.Write(
                                     "startup",
                                     "jid-aliases-deferred-done",
                                     "count=" + (t.Result != null ? t.Result.Count : 0));
@@ -630,7 +430,7 @@ namespace Unison.Uwp.Services.WhatsApp
             catch (Exception ex)
             {
                 Debug.WriteLine("[WhatsAppService] JID alias load failed: " + ex.Message);
-                RuntimeDiagnosticsService.Instance.Write(
+                _diagnostics.Write(
                     "startup",
                     "jid-aliases-failed",
                     ex.Message);
@@ -704,7 +504,7 @@ namespace Unison.Uwp.Services.WhatsApp
         }
 
         void IInitializeConnectionStateHost.SyncSelfProfileFromAuth() =>
-            SyncSelfProfileFromAuth();
+            _startupHost.SyncSelfProfileFromAuth();
 
         /// <summary>
         /// Compatibility path for callers that genuinely need both connection state and
@@ -714,7 +514,7 @@ namespace Unison.Uwp.Services.WhatsApp
         public async Task InitializeAsync()
         {
             await InitializeConnectionStateAsync();
-            if (_authState?.Registered == true)
+            if (_authSlot.Current?.Registered == true)
             {
                 await LoadPersistedUiStateAsync();
             }
@@ -722,11 +522,11 @@ namespace Unison.Uwp.Services.WhatsApp
 
         public async Task<bool> IsRegisteredAsync()
         {
-            if (_authState == null) await InitializeConnectionStateAsync();
+            if (_authSlot.Current == null) await InitializeConnectionStateAsync();
             return LinkedAccountGate.IsRegisteredWithIdentity(
-                _authState != null,
-                _authState != null && _authState.Registered,
-                _authState != null && _authState.Me != null);
+                _authSlot.Current != null,
+                _authSlot.Current != null && _authSlot.Current.Registered,
+                _authSlot.Current != null && _authSlot.Current.Me != null);
         }
 
         /// <summary>
@@ -734,7 +534,7 @@ namespace Unison.Uwp.Services.WhatsApp
         /// unlink from: an unregistered or already-closed session has nobody to tell.
         /// </summary>
         public Task NotifyServerLogoutAsync(string reason = null) =>
-            _serverLogout.RunAsync(reason);
+            _connectionSession.ServerLogout.RunAsync(reason);
 
         public Task ClearSessionAsync() => _clearSession.RunAsync();
 
@@ -744,27 +544,23 @@ namespace Unison.Uwp.Services.WhatsApp
         /// </summary>
         public Task ResumeAsync() => ConnectionResume.RunAsync(this);
 
-        bool IConnectionResumeHost.IsFatalSessionEnded => _fatalSessionEnded;
-
         Task<bool> IConnectionResumeHost.IsRegisteredAsync() => IsRegisteredAsync();
 
-        void IConnectionResumeHost.ClearSuppressReconnect() => _suppressReconnect = false;
-
         Task<bool> IConnectionResumeHost.ConsumeBrokerReconnectRequestAsync() =>
-            ConsumeBrokerReconnectRequestAsync();
+            BrokerReconnectConsumeDispatch.RunAsync(this);
 
         void IConnectionResumeHost.MarkForceFreshConnectOnResume() =>
                 Interlocked.Exchange(ref _forceFreshConnectOnResume, 1);
 
         async Task<bool> IConnectionResumeHost.TryReclaimBrokerOwnedSocketAsync()
         {
-            var brokerSocket = _socket;
+            var brokerSocket = _socketSlot.Current;
             if (brokerSocket == null || !brokerSocket.IsSocketOwnedByBroker)
             {
                 return false;
             }
 
-                RuntimeDiagnosticsService.Instance.Write(
+                _diagnostics.Write(
                     "socket-broker",
                     "resume-reclaim-start",
                     "transport=" + brokerSocket.TransportName);
@@ -774,9 +570,9 @@ namespace Unison.Uwp.Services.WhatsApp
                     {
                         Interlocked.Exchange(ref _forceFreshConnectOnResume, 0);
                         StartConnectionHealthMonitor(brokerSocket);
-                        RestartIncomingMessagePumpIfNeeded();
-                        PublishConnectionUpdate("connected");
-                        RuntimeDiagnosticsService.Instance.Write(
+                        _incomingPump.RestartIfNeeded();
+                        PublishConnectionUpdateDispatch.Run(this, "connected");
+                        _diagnostics.Write(
                             "socket-broker",
                             "resume-reclaim-complete",
                             "transport=" + brokerSocket.TransportName);
@@ -785,7 +581,7 @@ namespace Unison.Uwp.Services.WhatsApp
                 }
                 catch (Exception ex)
                 {
-                    RuntimeDiagnosticsService.Instance.RecordException(
+                    _diagnostics.RecordException(
                         "socket-broker",
                         "resume-reclaim-failed",
                         ex);
@@ -802,17 +598,17 @@ namespace Unison.Uwp.Services.WhatsApp
             EnsureConnectedAsync(timeoutMs, forceFreshTransport);
 
         void IConnectionResumeHost.RestartIncomingMessagePumpIfNeeded() =>
-                RestartIncomingMessagePumpIfNeeded();
+                _incomingPump.RestartIfNeeded();
 
         void IConnectionResumeHost.RequestSoftReconnect(string reason) =>
-            ScheduleAutoReconnect(reason);
+            _softReconnect.Schedule(reason);
 
         void IConnectionResumeHost.WriteResumeJournal(string eventName, string detail)
         {
             string enriched = string.Equals(eventName, "fast-resume-start", StringComparison.Ordinal)
                 ? detail + "; sharedKeyStore=" + (_sharedKeyStore != null)
                 : detail;
-            RuntimeDiagnosticsService.Instance.Write("connection", eventName, enriched);
+            _diagnostics.Write("connection", eventName, enriched);
         }
 
         void IConnectionResumeHost.RecordResumeException(string eventName, Exception error)
@@ -821,9 +617,6 @@ namespace Unison.Uwp.Services.WhatsApp
                 "[WhatsAppService] Immediate resume reconnect failed: " +
                 (error != null ? error.Message : string.Empty));
         }
-
-        private Task<bool> ConsumeBrokerReconnectRequestAsync() =>
-            BrokerReconnectConsumeDispatch.RunAsync(this);
 
         // --- IBrokerReconnectConsumeHost -------------------------------------
 
@@ -849,7 +642,7 @@ namespace Unison.Uwp.Services.WhatsApp
         }
 
         void IBrokerReconnectConsumeHost.WriteBrokerReconnectLockTimeout() =>
-                    RuntimeDiagnosticsService.Instance.Write(
+                    _diagnostics.Write(
                         "socket-broker",
                         "reconnect-request-lock-timeout");
 
@@ -877,7 +670,7 @@ namespace Unison.Uwp.Services.WhatsApp
         void IBrokerReconnectConsumeHost.WriteBrokerReconnectConsumed(
             BrokerReconnectOwnershipSnapshot snapshot,
             bool brokerEntryMissing) =>
-                RuntimeDiagnosticsService.Instance.Write(
+                _diagnostics.Write(
                     "socket-broker",
                     "reconnect-request-consumed",
                 "id=" + snapshot.SocketId +
@@ -892,8 +685,8 @@ namespace Unison.Uwp.Services.WhatsApp
             await SocketBrokerCoordinator.DisposeBrokerSocketAsync(snapshot.SocketId)
                 .ConfigureAwait(false);
 
-                IWhatsAppSocket staleSocket = _socket;
-                _socket = null;
+                IWhatsAppSocket staleSocket = _socketSlot.Current;
+                _socketSlot.Current = null;
                 if (staleSocket != null)
                 {
                     try { staleSocket.Disconnect(); } catch { }
@@ -904,7 +697,7 @@ namespace Unison.Uwp.Services.WhatsApp
             }
 
         void IBrokerReconnectConsumeHost.RecordBrokerReconnectConsumeFailed(Exception error) =>
-                RuntimeDiagnosticsService.Instance.RecordException(
+                _diagnostics.RecordException(
                     "socket-broker",
                     "reconnect-request-consume-failed",
                 error);
@@ -920,7 +713,7 @@ namespace Unison.Uwp.Services.WhatsApp
         {
             get
             {
-                var socket = _socket;
+                var socket = _socketSlot.Current;
                 return ConnectionTransportReady.IsReady(
                     socket != null,
                     socket != null && socket.IsConnected,
@@ -932,7 +725,7 @@ namespace Unison.Uwp.Services.WhatsApp
         {
             get
             {
-                var socket = _socket;
+                var socket = _socketSlot.Current;
                 return socket != null && socket.IsSocketOwnedByBroker;
             }
         }
@@ -942,7 +735,7 @@ namespace Unison.Uwp.Services.WhatsApp
 
         void IConnectionBrokerTransferHost.RestartHealthMonitor()
         {
-            var socket = _socket;
+            var socket = _socketSlot.Current;
             if (socket != null)
             {
                 StartConnectionHealthMonitor(socket);
@@ -950,14 +743,14 @@ namespace Unison.Uwp.Services.WhatsApp
         }
 
         Task IConnectionBrokerTransferHost.PersistBackgroundDisplayNamesAsync() =>
-                    PersistBackgroundDisplayNamesAsync();
+                    _backgroundDisplayNames.PersistAsync();
 
         Task IConnectionBrokerTransferHost.PrepareForSuspendAsync() =>
             PrepareForSuspendAsync();
 
         Task<bool> IConnectionBrokerTransferHost.TransferSocketToBrokerAsync(string reason)
         {
-            var socket = _socket;
+            var socket = _socketSlot.Current;
             if (socket == null)
             {
                 return Task.FromResult(false);
@@ -967,107 +760,25 @@ namespace Unison.Uwp.Services.WhatsApp
         }
 
         void IConnectionBrokerTransferHost.PublishBackgroundConnection() =>
-            PublishConnectionUpdate("background");
+            PublishConnectionUpdateDispatch.Run(this, "background");
 
         void IConnectionBrokerTransferHost.WriteBrokerJournal(string eventName, string detail)
         {
             string enriched = detail;
             if (string.Equals(eventName, "service-transfer-complete", StringComparison.Ordinal))
             {
-                var socket = _socket;
+                var socket = _socketSlot.Current;
                 enriched = "transport=" +
                     (socket != null ? socket.TransportName : string.Empty) +
                     "; " +
                     detail;
             }
 
-            RuntimeDiagnosticsService.Instance.Write("socket-broker", eventName, enriched);
+            _diagnostics.Write("socket-broker", eventName, enriched);
         }
 
         void IConnectionBrokerTransferHost.RecordBrokerException(string eventName, Exception error) =>
-            RuntimeDiagnosticsService.Instance.RecordException("socket-broker", eventName, error);
-
-        /// <summary>
-        /// The verified keep-alive normally produces an inbound IQ result every
-        /// twenty seconds. Fresh frames alone are not sufficient when the ordered
-        /// protocol queue stopped making progress: in that state the socket can
-        /// answer pings while user messages never reach the application.
-        /// </summary>
-        private Task<bool> IsCurrentSocketHealthyAsync() =>
-            IsCurrentSocketHealthyDispatch.RunAsync(this);
-
-        // --- IIsCurrentSocketHealthyHost -------------------------------------
-
-        object IIsCurrentSocketHealthyHost.CurrentSocket => _socket;
-
-        bool IIsCurrentSocketHealthyHost.SocketHasStalledNodeProcessing(object socket)
-        {
-            var typed = socket as IWhatsAppSocket;
-            return typed != null &&
-                typed.HasStalledNodeProcessing(ConnectionHealthPolicy.NodeProcessingStallLimit);
-        }
-
-        bool IIsCurrentSocketHealthyHost.SocketHasFreshConnection(object socket)
-        {
-            var typed = socket as IWhatsAppSocket;
-            return typed != null &&
-                typed.HasFreshConnection(ConnectionHealthProfile.OnDemand.FreshnessLimit);
-        }
-
-        bool IIsCurrentSocketHealthyHost.SocketIsConnected(object socket) =>
-            socket is IWhatsAppSocket typed && typed.IsConnected;
-
-        bool IIsCurrentSocketHealthyHost.SocketIsHandshakeComplete(object socket) =>
-            socket is IWhatsAppSocket typed && typed.IsHandshakeComplete;
-
-        int IIsCurrentSocketHealthyHost.SocketQueuedNodeProcessingCount(object socket) =>
-            socket is IWhatsAppSocket typed ? typed.QueuedNodeProcessingCount : 0;
-
-        void IIsCurrentSocketHealthyHost.LogNodeQueueStalled(int depth) =>
-            Debug.WriteLine(
-                "[WhatsAppService] Socket node queue is stalled (depth=" + depth + ")");
-
-        Task<bool> IIsCurrentSocketHealthyHost.ProbeSocketConnectionAsync(object socket)
-        {
-            var typed = socket as IWhatsAppSocket;
-            if (typed == null)
-            {
-                return Task.FromResult(false);
-            }
-
-            return typed.ProbeConnectionAsync(ConnectionHealthProfile.OnDemand.ProbeTimeoutMs);
-        }
-
-        bool IIsCurrentSocketHealthyHost.SuppressReconnect
-        {
-            get => _suppressReconnect;
-            set => _suppressReconnect = value;
-        }
-
-        void IIsCurrentSocketHealthyHost.DisconnectSocket(object socket)
-        {
-            var typed = socket as IWhatsAppSocket;
-            if (typed == null)
-            {
-                return;
-            }
-
-            try
-            {
-                typed.Disconnect();
-            }
-            catch
-            {
-            }
-            }
-
-        void IIsCurrentSocketHealthyHost.ClearCurrentSocketIfSame(object socket)
-        {
-            if (ReferenceEquals(_socket, socket))
-            {
-                _socket = null;
-            }
-        }
+            _diagnostics.RecordException("socket-broker", eventName, error);
 
         /// <summary>
         /// Ensures that the socket is usable before an operation that requires the
@@ -1091,11 +802,17 @@ namespace Unison.Uwp.Services.WhatsApp
         Task IConnectionEnsureHost.EnsureConnectedAsync(int timeoutMs, bool forceFreshTransport) =>
             EnsureConnectedAsync(timeoutMs, forceFreshTransport);
 
+        /// <summary>
+        /// The verified keep-alive normally produces an inbound IQ result every
+        /// twenty seconds. Fresh frames alone are not sufficient when the ordered
+        /// protocol queue stopped making progress: in that state the socket can
+        /// answer pings while user messages never reach the application.
+        /// </summary>
         Task<bool> IConnectionEnsureHost.IsCurrentSocketHealthyAsync() =>
-            IsCurrentSocketHealthyAsync();
+            IsCurrentSocketHealthyDispatch.RunAsync(_currentSocketHealth);
 
         void IConnectionEnsureHost.DropCurrentSocketForFastResume() =>
-                    DropCurrentSocketForFastResume();
+                    DropCurrentSocketForFastResumeDispatch.Run(this);
 
         Task<bool> IConnectionEnsureHost.IsRegisteredAsync() => IsRegisteredAsync();
 
@@ -1105,7 +822,7 @@ namespace Unison.Uwp.Services.WhatsApp
 
         async Task IConnectionEnsureHost.WaitForSessionEstablishedAsync(int timeoutMs)
         {
-            Task gate = _sessionEstablishedTcs.Task;
+            Task gate = _sessionEstablished.Task;
             Task gateCompleted = await Task.WhenAny(gate, Task.Delay(timeoutMs)).ConfigureAwait(false);
             if (gateCompleted != gate)
             {
@@ -1122,22 +839,19 @@ namespace Unison.Uwp.Services.WhatsApp
             }
         }
 
-        private void DropCurrentSocketForFastResume() =>
-            DropCurrentSocketForFastResumeDispatch.Run(this);
-
         // --- IDropCurrentSocketForFastResumeHost -----------------------------
 
         object IDropCurrentSocketForFastResumeHost.TakeCurrentSocketOrNull()
         {
-            var socket = _socket;
-            _socket = null;
+            var socket = _socketSlot.Current;
+            _socketSlot.Current = null;
             return socket;
         }
 
         bool IDropCurrentSocketForFastResumeHost.SuppressReconnect
         {
-            get => _suppressReconnect;
-            set => _suppressReconnect = value;
+            get => _sessionFlags.SuppressReconnect;
+            set => _sessionFlags.SuppressReconnect = value;
         }
 
         void IDropCurrentSocketForFastResumeHost.DisconnectAndDisposeSocket(object socket)
@@ -1172,19 +886,19 @@ namespace Unison.Uwp.Services.WhatsApp
         }
 
         void IConnectAsyncHost.WriteConnectSkippedAlreadyHealthy() =>
-                    RuntimeDiagnosticsService.Instance.Write(
+                    _diagnostics.Write(
                         "connection",
                         "connect-skipped",
                         "reason=already-healthy");
 
         void IConnectAsyncHost.WriteConnectAbortedFatal() =>
-            RuntimeDiagnosticsService.Instance.Write(
+            _diagnostics.Write(
                 "connection",
                 "connect-aborted",
                 "reason=fatal-session-ended");
 
         void IConnectAsyncHost.WriteConnectForceFreshForQr() =>
-                    RuntimeDiagnosticsService.Instance.Write(
+                    _diagnostics.Write(
                         "connection",
                         "connect-force-fresh-for-qr",
                         "reason=unregistered-reconnect");
@@ -1206,7 +920,7 @@ namespace Unison.Uwp.Services.WhatsApp
 
         void IConnectAsyncHost.WriteConnectPrepareAbort(ConnectionConnectPrepareResult result)
                 {
-                    RuntimeDiagnosticsService.Instance.Write(
+                    _diagnostics.Write(
                         "connection",
                 ConnectionConnectAbortedJournal.EventName,
                 ConnectionConnectAbortedJournal.DetailForPrepareAbort(result));
@@ -1214,7 +928,7 @@ namespace Unison.Uwp.Services.WhatsApp
 
         void IConnectAsyncHost.LogConnectAuthState()
         {
-            var auth = _authState;
+            var auth = _authSlot.Current;
             Debug.WriteLine(
                 "[WhatsAppService] ConnectAsync using AuthState (ObjID: " +
                 auth.GetHashCode() +
@@ -1226,7 +940,7 @@ namespace Unison.Uwp.Services.WhatsApp
 
         bool IConnectAsyncHost.ComputeReuseLoadedKeyStore()
         {
-            var auth = _authState;
+            var auth = _authSlot.Current;
             return ConnectionConnectPrepare.ShouldReuseLoadedKeyStore(
                 _sharedKeyStore != null,
                 auth.Sessions.Count,
@@ -1236,70 +950,21 @@ namespace Unison.Uwp.Services.WhatsApp
         Task IConnectAsyncHost.OpenConnectAsync(bool reuseLoadedKeyState) =>
             ConnectionConnectOpen.RunAsync(_connectionOpen, _socketSessions, reuseLoadedKeyState);
 
-        public Task AutoReconnectAsync()
-        {
-            ScheduleAutoReconnect("explicit-auto-reconnect");
-            return Task.CompletedTask;
-        }
-
-        private Task AutoReconnectLoopAsync(string trigger) =>
-            AutoReconnectLoopDispatch.RunAsync(this, trigger);
-
-        // --- IAutoReconnectLoopHost ------------------------------------------
-
-        bool IAutoReconnectLoopHost.SuppressReconnect => _suppressReconnect;
-
-        bool IAutoReconnectLoopHost.FatalSessionEnded => _fatalSessionEnded;
-
-        bool IAutoReconnectLoopHost.PairingRestartPending => _pairingRestartPending;
-
-        bool IAutoReconnectLoopHost.IsAuthStatePresent => _authState != null;
-
-        bool IAutoReconnectLoopHost.IsAuthRegistered =>
-            _authState != null && _authState.Registered;
-
-        Task<bool> IAutoReconnectLoopHost.IsCurrentSocketHealthyAsync() =>
-            IsCurrentSocketHealthyAsync();
-
-        Task IAutoReconnectLoopHost.InitializeAsync() => InitializeAsync();
-
-        Task IAutoReconnectLoopHost.ConnectAsync() => ConnectAsync();
-
-        TimeSpan IAutoReconnectLoopHost.ReconnectDelayForAttempt(int attempt) =>
-            ConnectionHealthPolicy.ReconnectDelay(attempt);
-
-        void IAutoReconnectLoopHost.PublishReconnectingStatus() =>
-            PublishConnectionUpdate("reconnecting");
-
-        void IAutoReconnectLoopHost.LogAutoReconnect(string message) =>
-            Debug.WriteLine("[WhatsAppService] " + message);
-
-        void IAutoReconnectLoopHost.TracePairing(string detail) => PairingTrace(detail);
-
-        void IAutoReconnectLoopHost.RaiseReconnectLoopError(Exception error) =>
-            OnError?.Invoke(this, error);
-
-        /// <summary>
-        /// Reconnects after close code 515 to complete pairing stage 2.
-        /// Orchestration lives in <see cref="ConnectionPairingStage2"/>.
-        /// </summary>
-        private Task ReconnectForPairingAsync() => ConnectionPairingStage2.RunAsync(this);
-
         bool IConnectionPairingStage2Host.ShouldAbortPairingRestart =>
             ConnectionSoftReconnectGates.ShouldAbortPairingRestart(
-                _suppressReconnect,
-                _fatalSessionEnded);
+                _sessionFlags.SuppressReconnect,
+                _sessionFlags.FatalSessionEnded);
 
         bool IConnectionPairingStage2Host.IsRegistered =>
-            _authState != null && _authState.Registered;
+            _authSlot.Current != null && _authSlot.Current.Registered;
 
         bool IConnectionPairingStage2Host.CanScheduleSoftReconnect =>
             ConnectionSoftReconnectGates.CanScheduleSoftReconnect(
-                _suppressReconnect,
-                _fatalSessionEnded);
+                _sessionFlags.SuppressReconnect,
+                _sessionFlags.FatalSessionEnded);
 
         void IConnectionPairingStage2Host.ClearPairingRestartPending() =>
-                _pairingRestartPending = false;
+                _sessionFlags.PairingRestartPending = false;
 
         void IConnectionPairingStage2Host.ClearReconnectingFlag() =>
             _softReconnect.ClearReconnectingFlag();
@@ -1307,14 +972,14 @@ namespace Unison.Uwp.Services.WhatsApp
         Task IConnectionPairingStage2Host.ConnectAsync() => ConnectAsync();
 
         void IConnectionPairingStage2Host.RequestSoftReconnect(string reason) =>
-            ScheduleAutoReconnect(reason);
+            _softReconnect.Schedule(reason);
 
         void IConnectionPairingStage2Host.RaisePairingError(Exception error)
         {
             Debug.WriteLine(
                 "[WhatsAppService] Pairing stage 2 reconnect failed: " +
                 (error != null ? error.Message : string.Empty));
-            OnError?.Invoke(this, error);
+            _events.RaiseError(error);
         }
 
         void IConnectionPairingStage2Host.TracePairing(string detail)
@@ -1339,8 +1004,8 @@ namespace Unison.Uwp.Services.WhatsApp
         /// </summary>
         public void SuppressReconnectFromPolicy(string reason)
         {
-            LatchFatalSession("policy-" + (reason ?? "fatal"));
-            RuntimeDiagnosticsService.Instance.Write(
+            _connectionSession.LatchFatalSession("policy-" + (reason ?? "fatal"));
+            _diagnostics.Write(
                     "connection",
                 "reconnect-suppressed-by-policy",
                 "reason=" + (reason ?? ""));
@@ -1349,10 +1014,10 @@ namespace Unison.Uwp.Services.WhatsApp
 
         public void Disconnect()
         {
-            _suppressReconnect = true;
+            _sessionFlags.SuppressReconnect = true;
             StopConnectionHealthMonitor("disconnect");
-            var socket = _socket;
-            _socket = null;
+            var socket = _socketSlot.Current;
+            _socketSlot.Current = null;
             if (socket != null)
             {
                 socket.Disconnect();
@@ -1364,15 +1029,15 @@ namespace Unison.Uwp.Services.WhatsApp
         {
             get
             {
-                var current = _socket;
+                var current = _socketSlot.Current;
                 bool ready = ConnectionTransportReady.IsReady(
                     current != null,
                     current != null && current.IsConnected,
                     current != null && current.IsHandshakeComplete);
                 return ConnectionTransportReady.HasHealthyRegistered(
                     ready,
-                    _authState != null,
-                    _authState != null && _authState.Registered);
+                    _authSlot.Current != null,
+                    _authSlot.Current != null && _authSlot.Current.Registered);
             }
         }
 
@@ -1380,14 +1045,14 @@ namespace Unison.Uwp.Services.WhatsApp
         {
             get
             {
-                var current = _socket;
+                var current = _socketSlot.Current;
                 bool ready = ConnectionTransportReady.IsReady(
                     current != null,
                     current != null && current.IsConnected,
                     current != null && current.IsHandshakeComplete);
                 return ConnectionTransportReady.HasHealthyUnregistered(
                     ready,
-                    _authState == null || !_authState.Registered);
+                    _authSlot.Current == null || !_authSlot.Current.Registered);
             }
         }
 
@@ -1399,17 +1064,16 @@ namespace Unison.Uwp.Services.WhatsApp
             // Only reset per-connection gates when a new transport will actually
             // be created. Resetting them before waiting on the lock allowed a second
             // caller to invalidate the first caller's successful session gate.
-            if (!_fatalSessionEnded)
+            if (!_sessionFlags.FatalSessionEnded)
             {
-                _suppressReconnect = false;
+                _sessionFlags.SuppressReconnect = false;
             }
 
-            _sessionEstablishedThisConnection = false;
-            _sessionEstablishedTcs = CreateSessionEstablishedTcs();
-            _historyIdentityRefreshTriggeredThisSession = false;
-            _qrDeliveredThisConnection = false;
-            _postSyncMaintenance.ResetEnrichmentStarted();
-            _heavyHistoryEnrichment.SetAwaitingHeavyHistory(false);
+            _sessionFlags.SessionEstablishedThisConnection = false;
+            _sessionEstablished.Renew();
+            _sessionFlags.QrDeliveredThisConnection = false;
+            _startupHost.ResetEnrichmentStarted();
+            _historyCatchUp.ResetPerConnection();
         }
 
         void IConnectionConnectPrepareHost.MarkConnecting() => _isConnecting = true;
@@ -1417,13 +1081,13 @@ namespace Unison.Uwp.Services.WhatsApp
         void IConnectionConnectPrepareHost.StopHealthAndDropCurrentSocket()
         {
             StopConnectionHealthMonitor("connect-replace-socket");
-            if (_socket == null)
+            if (_socketSlot.Current == null)
                 {
                     return;
                 }
 
-            var previousSocket = _socket;
-            _socket = null;
+            var previousSocket = _socketSlot.Current;
+            _socketSlot.Current = null;
             previousSocket.Disconnect();
             previousSocket.Dispose();
         }
@@ -1433,43 +1097,42 @@ namespace Unison.Uwp.Services.WhatsApp
 
         async Task IConnectionConnectPrepareHost.EnsureAuthLoadedAsync()
         {
-            if (_authState == null)
+            if (_authSlot.Current == null)
             {
                 await InitializeConnectionStateAsync().ConfigureAwait(false);
             }
         }
 
-        bool IConnectionConnectPrepareHost.HasAuthState => _authState != null;
+        bool IConnectionConnectPrepareHost.HasAuthState => _authSlot.Current != null;
 
         bool IConnectionConnectPrepareHost.ShouldRefuseConnectBecauseSessionDied =>
             ShouldRefuseConnectBecauseSessionDied();
 
         void IConnectionConnectPrepareHost.ApplyRegisteredSessionConnectState()
         {
-            var auth = _authState;
+            var auth = _authSlot.Current;
             if (auth == null)
             {
                     return;
                 }
 
             _syncWork.SetReplayDrainPending(auth.Registered);
-            _offlineReplayLatch.ResetForNewOpen();
-            if (!_fatalSessionEnded)
+            _offlineReplayWire.ResetForNewOpen();
+            if (!_sessionFlags.FatalSessionEnded)
             {
-                _suppressReconnect = false;
+                _sessionFlags.SuppressReconnect = false;
             }
 
-            _countPreSessionCloseAsFatal = ConnectionConnectPrepare.CountPreSessionCloseAsFatal(
+            _sessionFlags.CountPreSessionCloseAsFatal = ConnectionConnectPrepare.CountPreSessionCloseAsFatal(
                 auth.Registered,
-                _pairingRestartPending);
-            if (!_countPreSessionCloseAsFatal)
+                _sessionFlags.PairingRestartPending);
+            if (!_sessionFlags.CountPreSessionCloseAsFatal)
             {
-                Interlocked.Exchange(ref _preSessionCloseStreak, 0);
+                _sessionFlags.ResetPreSessionCloseStreak();
             }
 
             _historyRequests.ReleaseFull();
-            _lastHistorySyncReceivedUtc = DateTime.MinValue;
-            _lastHistorySyncTypeReceived = null;
+            _historyCatchUp.ResetLastHistorySync();
             _historyRequests.ClearRequests();
             _historyRequests.ClearBackoff();
         }
@@ -1478,7 +1141,7 @@ namespace Unison.Uwp.Services.WhatsApp
             bool reuseLoadedKeyState) =>
             new ConnectionSocketSessionRequest
             {
-                AuthState = _authState,
+                AuthState = _authSlot.Current,
                 SharedKeyStore = _sharedKeyStore,
                 ReuseLoadedKeyState = reuseLoadedKeyState,
                 LidMappings = _lidMappings,
@@ -1486,18 +1149,18 @@ namespace Unison.Uwp.Services.WhatsApp
             };
 
         void IConnectionSocketAssignment.AssignSocketSession(object session) =>
-            _socket = session as IWhatsAppSocket;
+            _socketSlot.Current = session as IWhatsAppSocket;
 
         void IConnectionSocketAssignment.ApplyPersistentKeyStore(object keyStore, bool reuseLoadedKeyState)
         {
             _sharedKeyStore = keyStore as FileKeyStore;
-            var auth = _authState;
+            var auth = _authSlot.Current;
             if (auth == null)
             {
                         return;
             }
 
-            RuntimeDiagnosticsService.Instance.Write(
+            _diagnostics.Write(
                 "connection",
                 ConnectionKeyStoreOpenJournal.EventName(reuseLoadedKeyState),
                 ConnectionKeyStoreOpenJournal.Detail(auth.Sessions.Count, auth.PreKeys.Count));
@@ -1511,7 +1174,7 @@ namespace Unison.Uwp.Services.WhatsApp
 
         void IConnectionSocketAssignment.StartHealthMonitorIfAssignedCurrent()
         {
-            var socket = _socket;
+            var socket = _socketSlot.Current;
             if (socket != null)
             {
                 StartConnectionHealthMonitor(socket);
@@ -1522,15 +1185,15 @@ namespace Unison.Uwp.Services.WhatsApp
             ConnectionAssignedSocketClear.AfterFailedConnect(this);
 
         void IConnectionAssignedSocketClearHost.NoteConnectAborted(string journalReason) =>
-            RuntimeDiagnosticsService.Instance.Write(
+            _diagnostics.Write(
                 "connection",
                 "connect-aborted",
                 "reason=" + (journalReason ?? string.Empty));
 
         void IConnectionAssignedSocketClearHost.DisposeAndClearAssignedSocket()
         {
-            var socket = _socket;
-            _socket = null;
+            var socket = _socketSlot.Current;
+            _socketSlot.Current = null;
             _socketSessions.DisposeSession(socket);
         }
 
@@ -1551,7 +1214,7 @@ namespace Unison.Uwp.Services.WhatsApp
             _messageStore.FlushPendingIncomingJournalAsync();
 
         void IConnectionLifecycleHost.WriteLifecycleJournal(string eventName, string detail) =>
-            RuntimeDiagnosticsService.Instance.Write("lifecycle", eventName, detail);
+            _diagnostics.Write("lifecycle", eventName, detail);
 
         void IConnectionLifecycleHost.RecordLifecycleException(string eventName, Exception error)
         {
@@ -1563,13 +1226,13 @@ namespace Unison.Uwp.Services.WhatsApp
                 return;
             }
 
-            RuntimeDiagnosticsService.Instance.RecordException("lifecycle", eventName, error);
+            _diagnostics.RecordException("lifecycle", eventName, error);
         }
 
         void IConnectionLifecycleHost.BeginShutdownLatch()
         {
             Interlocked.Exchange(ref _forceFreshConnectOnResume, 1);
-            _suppressReconnect = true;
+            _sessionFlags.SuppressReconnect = true;
         }
 
         void IConnectionLifecycleHost.StopHealthMonitor(string reason) =>
@@ -1578,28 +1241,23 @@ namespace Unison.Uwp.Services.WhatsApp
         void IConnectionLifecycleHost.CancelBackgroundWorkForShutdown()
         {
             Contacts?.CancelBackgroundResolution();
-            _postSyncMaintenance.CancelAll();
-            _hydrationDayRetry.Cancel();
+            _startupHost.CancelPostSync();
+            _historyCatchUp.CancelHydrationDayRetry();
             DeferredAvatars?.Cancel();
             Contacts?.CancelAliasFollowUp();
             _offlineReplayFlush?.ClearTimer();
         }
 
-        void IConnectionLifecycleHost.ResetPersistScheduler()
-        {
-            FlushPendingCatalogRows();
-            _catalogDebounce.Dispose();
-            _rowPersistDebounce.Dispose();
-            _persistScheduler.Reset();
-        }
+        void IConnectionLifecycleHost.ResetPersistScheduler() =>
+            _catalogPersistence.ResetPersistScheduler();
 
         Task IConnectionLifecycleHost.WaitForIncomingQueueDrainAsync(int timeoutMs) =>
-            WaitForIncomingMessageQueueDrainAsync(timeoutMs);
+            _incomingPump.WaitForDrainAsync(timeoutMs);
 
         void IConnectionLifecycleHost.DisconnectAndDisposeSocket()
             {
-                var socket = _socket;
-                _socket = null;
+                var socket = _socketSlot.Current;
+                _socketSlot.Current = null;
                 if (socket != null)
                 {
                     socket.Disconnect();
@@ -1608,25 +1266,25 @@ namespace Unison.Uwp.Services.WhatsApp
                 }
 
         void IConnectionLifecycleHost.PublishSuspended() =>
-                PublishConnectionUpdate("suspended");
+                PublishConnectionUpdateDispatch.Run(this, "suspended");
 
         void IConnectionLifecycleHost.ResetIncomingPumpForSuspend() =>
-                ResetIncomingMessagePump("suspend", requeueCurrent: true);
+                _incomingPump.Reset("suspend", requeueCurrent: true);
 
         async Task IConnectionLifecycleHost.PersistSuspendTailWithBudgetAsync(int budgetMs)
         {
-            var persistTail = PersistSuspendTailAsync();
+            var persistTail = _catalogPersistence.PersistSuspendTailAsync();
             var completed = await Task.WhenAny(persistTail, Task.Delay(budgetMs)).ConfigureAwait(false);
             if (completed == persistTail)
             {
                 await persistTail.ConfigureAwait(false);
-                RuntimeDiagnosticsService.Instance.Write(
+                _diagnostics.Write(
                     "lifecycle",
                     "suspend-persist-tail-complete");
             }
             else
             {
-                RuntimeDiagnosticsService.Instance.Write(
+                _diagnostics.Write(
                     "lifecycle",
                     "suspend-persist-tail-deferred",
                     "milliseconds=" + budgetMs + "; journal=durable");

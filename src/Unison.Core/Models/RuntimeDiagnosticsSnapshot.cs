@@ -11,6 +11,13 @@ namespace Unison.Core.Models
     {
         public DateTime CapturedUtc { get; set; }
         public string ConnectionStatus { get; set; }
+
+        /// <summary>
+        /// WhatsApp Web client version triplet for Noise payload (cache / embedded),
+        /// displayed as <c>primary.secondary.tertiary</c> for Debug.
+        /// </summary>
+        public string WaWebClientVersion { get; set; }
+
         public bool IsServiceConnected { get; set; }
         public bool IsSocketConnected { get; set; }
         public bool IsHandshakeComplete { get; set; }
@@ -78,6 +85,38 @@ namespace Unison.Core.Models
 
         /// <summary>Whether the offline tip book (or its post-flush quiet) is busy right now.</summary>
         public bool OfflineTipBusy { get; set; }
+
+        /// <summary>Active call id, or null when none.</summary>
+        public string CallId { get; set; }
+
+        /// <summary>ActiveCallPhase name, or null.</summary>
+        public string CallPhase { get; set; }
+
+        public bool CallIsInbound { get; set; }
+
+        public bool CallHasCallKey { get; set; }
+
+        public bool CallHasRelayKey { get; set; }
+
+        public int CallRelayEndpointCount { get; set; }
+
+        public bool CallMediaLoop { get; set; }
+
+        public bool CallMediaReady { get; set; }
+
+        public int CallUnprotectFailCount { get; set; }
+
+        public int CallDecodedAudioFrames { get; set; }
+
+        public long CallPacketsSent { get; set; }
+
+        public string CallPeerMediaLid { get; set; }
+
+        public DateTime CallDialDeadlineUtc { get; set; }
+
+        public string CallLastTag { get; set; }
+
+        public string CallLastDecision { get; set; }
 
         /// <summary>
         /// Result of <c>WebPHelpers.HasWebPCodec</c> (ApiContract 7 + WebpDecoderId in enumerator).
@@ -184,6 +223,7 @@ namespace Unison.Core.Models
             sb.AppendLine();
             sb.AppendLine("Connection");
             sb.AppendLine("  Status: " + (ConnectionStatus ?? "<none>"));
+            sb.AppendLine("  WA Web version: " + (WaWebClientVersion ?? "<none>"));
             sb.AppendLine("  Service ready: " + YesNo(IsServiceConnected));
             sb.AppendLine("  WebSocket: " + YesNo(IsSocketConnected));
             sb.AppendLine("  Handshake: " + YesNo(IsHandshakeComplete));
@@ -191,6 +231,20 @@ namespace Unison.Core.Models
             sb.AppendLine("  Socket owned by broker: " + YesNo(IsSocketOwnedByBroker));
             sb.AppendLine("  Connecting / reconnecting: " + YesNo(IsConnecting) + " / " + YesNo(IsReconnecting));
             sb.AppendLine("  Reconnect suppressed: " + YesNo(SuppressReconnect));
+            sb.AppendLine();
+            sb.AppendLine("Active call");
+            sb.AppendLine("  Call id: " + (CallId ?? "<none>"));
+            sb.AppendLine("  Phase: " + (CallPhase ?? "<none>"));
+            sb.AppendLine("  Inbound: " + YesNo(CallIsInbound));
+            sb.AppendLine("  Has callKey / relayKey: " + YesNo(CallHasCallKey) + " / " + YesNo(CallHasRelayKey));
+            sb.AppendLine("  Relay endpoints: " + CallRelayEndpointCount);
+            sb.AppendLine("  Media loop: " + YesNo(CallMediaLoop));
+            sb.AppendLine("  Media ready (first decoded RTP): " + YesNo(CallMediaReady));
+            sb.AppendLine("  Decoded / unprotect-fail: " + CallDecodedAudioFrames + " / " + CallUnprotectFailCount);
+            sb.AppendLine("  RTP sent: " + CallPacketsSent);
+            sb.AppendLine("  Peer media LID: " + (CallPeerMediaLid ?? "<none>"));
+            sb.AppendLine("  Dial deadline: " + FormatUtc(CallDialDeadlineUtc));
+            sb.AppendLine("  Last tag / decision: " + (CallLastTag ?? "<none>") + " / " + (CallLastDecision ?? "<none>"));
             sb.AppendLine();
             sb.AppendLine("Queues");
             sb.AppendLine("  Live / offline messages: " + LiveIncomingQueueDepth + " / " + OfflineIncomingQueueDepth);

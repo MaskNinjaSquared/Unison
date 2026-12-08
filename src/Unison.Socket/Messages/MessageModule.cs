@@ -26,6 +26,7 @@ using Unison.Socket.Signal;
 using Unison.Socket.Sync;
 using Unison.Socket.UseCases.Groups;
 using Unison.Socket.UseCases.History;
+using Unison.Socket.UseCases.Calls;
 using Unison.Socket.UseCases.Messages;
 using Unison.Socket.UseCases.Peer;
 using Unison.Socket.UseCases.USync;
@@ -60,7 +61,8 @@ namespace Unison.Socket.Messages
             IPreKeyProvider preKeys = null,
             IEncryptedMediaDownloader media = null,
             LidMappingStore lidMappings = null,
-            IMessageLookup messageLookup = null)
+            IMessageLookup messageLookup = null,
+            Func<string, Task<byte[]>> callPrivacyToken = null)
         {
             if (session == null)
             {
@@ -194,7 +196,19 @@ namespace Unison.Socket.Messages
                 GroupSettingsChanged = groupJid => GroupMetadata.Invalidate(groupJid),
                 GroupParticipantsChanged = update => GroupMetadata.Invalidate(update.Id)
             };
-            Calls = new CallHandler(session.Events, Ack, log);
+            Calls = new CallHandler(session.Events, Ack, log, new CallKeyDecryptor(signal, log));
+            RejectCall = new RejectCallUseCase(session.Connection, log);
+            TerminateCall = new TerminateCallUseCase(session.Connection, log);
+            OfferCall = new OfferCallUseCase(
+                session.Connection,
+                signal,
+                devices,
+                auth,
+                meId,
+                meLid,
+                callPrivacyToken,
+                log,
+                assertSessions);
             SentAcks = new MessageAckHandler(session.Events, log);
             Presence = new PresenceHandler(session.Events, log);
 
@@ -273,6 +287,13 @@ namespace Unison.Socket.Messages
         public NotificationHandler Notifications { get; }
 
         public CallHandler Calls { get; }
+
+        public RejectCallUseCase RejectCall { get; }
+
+        public TerminateCallUseCase TerminateCall { get; }
+
+        /// <summary>Places an outbound 1:1 audio offer (meowcaller placeCall).</summary>
+        public OfferCallUseCase OfferCall { get; }
 
         /// <summary>The server's answer to what we sent; the only place a refused send shows up.</summary>
         public MessageAckHandler SentAcks { get; }

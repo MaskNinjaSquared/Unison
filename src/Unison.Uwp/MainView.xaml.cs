@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Unison.Core.Constants;
 using Unison.Core.Contracts;
 using Unison.Core.Contracts.WhatsApp;
+using Unison.Core.State;
 using Unison.Core.ViewModels;
 using Unison.Uwp.Services;
 using Unison.Uwp.Services.WhatsApp;
@@ -216,15 +217,36 @@ namespace Unison.Uwp
             _navigator?.AttachShellFrame(ShellContentFrame);
             _navigator?.AttachFullScreenFrame(FullScreenFrame);
             ApplyFullScreenVisibility();
-            EnsureShellContent();
 
             _shellViewModel.ReportWindowNarrow(IsNarrowWindow());
             ApplyShellBrand();
             EnsureOrientationHook();
             ApplySystemBackButton();
-            ViewModel.RefreshUserInfo();
-            EnsureOpenPendingProfileFromActivation();
-            EnsureOpenPendingChatFromActivation();
+            // Do not EnsureShellContent here — paint shell chrome first, then navigate to Chats.
+            CompleteMainViewLoadedAsync();
+        }
+
+        /// <summary>Chrome first, then Chats content / profile / deep-link (SurfacePaintPolicy).</summary>
+        private async void CompleteMainViewLoadedAsync()
+        {
+            try
+            {
+                SurfacePaintPolicy policy = SurfacePaintSchedule.ResolvePolicy();
+                if (policy.ShowLoadingAfterFirstPaint)
+                {
+                    await SurfacePaintSchedule.YieldForSurfacePaintAsync(Dispatcher, policy);
+                }
+
+                EnsureShellContent();
+
+                ViewModel?.RefreshUserInfo();
+                EnsureOpenPendingProfileFromActivation();
+                EnsureOpenPendingChatFromActivation();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MainView] CompleteMainViewLoadedAsync: " + ex.Message);
+            }
         }
 
         private void AttachCameraPickHost()

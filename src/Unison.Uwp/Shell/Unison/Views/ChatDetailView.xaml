@@ -113,8 +113,7 @@
                         <AdaptiveTrigger MinWindowWidth="0"/>
                     </VisualState.StateTriggers>
                     <VisualState.Setters>
-                        <Setter Target="ContactVideoCallButton.Visibility" Value="Collapsed"/>
-                        <Setter Target="ContactAudioCallButton.Visibility" Value="Collapsed"/>
+                        <!-- Contact voice/video: code-behind (hides on Notes to Self). -->
                         <Setter Target="GroupVideoCallButton.Visibility" Value="Collapsed"/>
                     </VisualState.Setters>
                 </VisualState>
@@ -123,8 +122,6 @@
                         <AdaptiveTrigger MinWindowWidth="400"/>
                     </VisualState.StateTriggers>
                     <VisualState.Setters>
-                        <Setter Target="ContactVideoCallButton.Visibility" Value="Visible"/>
-                        <Setter Target="ContactAudioCallButton.Visibility" Value="Visible"/>
                         <Setter Target="GroupVideoCallButton.Visibility" Value="Visible"/>
                     </VisualState.Setters>
                 </VisualState>
@@ -234,8 +231,11 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             
-            <!-- Tiled Background Layer -->
-            <controls:TiledBackground Grid.RowSpan="4"/>
+            <!-- Stretch wallpaper (Default / preset / custom) -->
+            <controls:ChatBackgroundSurface Grid.RowSpan="4"
+                                            BackgroundKind="{Binding ActiveChat.BackgroundKind, FallbackValue=0}"
+                                            CustomPath="{Binding ActiveChat.BackgroundPath}"
+                                            SolidColorHex="{Binding ActiveChat.BackgroundSolidColorHex}"/>
 
             <!-- Header: shadow opacity 0 on Unison (cast moves to LeftEdgeShadow). -->
             <toolkit:DropShadowPanel Grid.Row="0"
@@ -359,6 +359,13 @@
                                     <MenuFlyoutItem x:Uid="ChatDetail_ShowContact" Text="View contact"
                                                     Command="{Binding OpenChatDetailInfoCommand}"
                                                     Style="{StaticResource ModernMenuFlyoutItemStyle}"/>
+                                    <MenuFlyoutItem x:Uid="ChatDetail_Background" Text="Conversation theme"
+                                                    Command="{Binding OpenChatBackgroundPickerCommand}"
+                                                    Style="{StaticResource ModernMenuFlyoutItemStyle}">
+                                        <MenuFlyoutItem.Icon>
+                                            <FontIcon FontFamily="{StaticResource IconFont}" Glyph="&#xE790;"/>
+                                        </MenuFlyoutItem.Icon>
+                                    </MenuFlyoutItem>
                                     <MenuFlyoutItem Tag="headerVoiceCall"
                                                     x:Uid="ChatDetail_VoiceCall"
                                                     Text="Voice call"
@@ -488,6 +495,13 @@
                                     <MenuFlyoutItem x:Uid="ChatDetail_GroupInfo" Text="Group info"
                                                     Command="{Binding OpenChatDetailInfoCommand}"
                                                     Style="{StaticResource ModernMenuFlyoutItemStyle}"/>
+                                    <MenuFlyoutItem x:Uid="ChatDetail_Background" Text="Conversation theme"
+                                                    Command="{Binding OpenChatBackgroundPickerCommand}"
+                                                    Style="{StaticResource ModernMenuFlyoutItemStyle}">
+                                        <MenuFlyoutItem.Icon>
+                                            <FontIcon FontFamily="{StaticResource IconFont}" Glyph="&#xE790;"/>
+                                        </MenuFlyoutItem.Icon>
+                                    </MenuFlyoutItem>
                                     <MenuFlyoutItem Tag="headerVideoCall"
                                                     x:Uid="ChatDetail_VideoCall"
                                                     Text="Video call"
@@ -725,7 +739,7 @@
                     Background="#99000000"
                     Opacity="0"
                     Tapped="AttachMenuScrim_Tapped"
-                    Visibility="Collapsed"/>
+                               x:Load="{x:Bind ViewModel.IsAttachMenuOpen, Mode=OneWay}"/>
 
             <!--
                 Sits over the conversation while the reply bar is open. A tap here
@@ -1006,8 +1020,8 @@
                     and out on the transform below, which is why it is offset off-screen to start.
                 -->
                 <Grid x:Name="AttachMenuBar"
-                      Visibility="Collapsed"
-                      Background="{ThemeResource ChatDetailInputBarBackgroundBrush}">
+                      Background="{ThemeResource ChatDetailInputBarBackgroundBrush}"
+                  x:Load="{x:Bind ViewModel.IsAttachMenuOpen, Mode=OneWay}">
                     <!-- What the bar slides on. Parked off the bottom edge until it is raised. -->
                     <Grid.RenderTransform>
                         <TranslateTransform x:Name="AttachMenuTranslate" Y="1000"/>
@@ -1135,8 +1149,8 @@
                 -->
                 <Grid x:Name="ReactionEmojiDock"
                       Grid.Row="2"
-                      Visibility="Collapsed"
-                      Background="{ThemeResource ChatDetailInputBarBackgroundBrush}">
+                      Background="{ThemeResource ChatDetailInputBarBackgroundBrush}"
+                  x:Load="{x:Bind ViewModel.IsReactionDockOpen, Mode=OneWay}">
                     <Grid.RenderTransform>
                         <TranslateTransform x:Name="ReactionEmojiTranslate" Y="1000"/>
                     </Grid.RenderTransform>
@@ -1189,7 +1203,7 @@
 
                 <controls:ChatStickerBox x:Name="StickerBox"
                                          Grid.Row="3"
-                                         Visibility="{Binding IsStickerBoxOpen, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                         x:Load="{x:Bind ViewModel.IsStickerBoxOpen, Mode=OneWay}"/>
             </Grid><!-- composer area -->
 
 
@@ -1236,9 +1250,10 @@
             </Grid>
             </Grid><!-- ChatSurface -->
 
+            <!-- x:Load stays true until close slide finishes (same rule as AttachMenuBar). -->
             <Grid x:Name="ChatDetailInfoPaneHost"
                   Grid.Column="1"
-                  Visibility="Collapsed">
+                  x:Load="{x:Bind IsChatDetailInfoHostLoaded, Mode=OneWay}">
                 <Grid.RenderTransform>
                     <TranslateTransform x:Name="ChatDetailInfoSlideTransform" X="0"/>
                 </Grid.RenderTransform>
@@ -1248,6 +1263,22 @@
                 <controls:ChatDetailGroupMemberInfoPane x:Name="ChatDetailMemberInfoPanel"
                                                         Visibility="Collapsed"
                                                         CloseCommand="{Binding CloseChatDetailInfoCommand}"/>
+            </Grid>
+
+            <!-- Same docked / fullscreen column rules as ChatDetailInfo; left divider when docked. -->
+            <Grid x:Name="ChatBackgroundPickerPaneHost"
+                  Grid.Column="1"
+                  Canvas.ZIndex="30"
+                  Background="{ThemeResource ChatListBackgroundBrush}"
+                  BorderBrush="{ThemeResource ChatDetailPaneSeparatorBrush}"
+                  BorderThickness="0"
+                  x:Load="{x:Bind IsChatBackgroundPickerHostLoaded, Mode=OneWay}">
+                <Grid.RenderTransform>
+                    <TranslateTransform x:Name="ChatBackgroundPickerSlideTransform" X="0"/>
+                </Grid.RenderTransform>
+                <controls:ChatBackgroundPickerControl
+                    x:Name="ChatBackgroundPickerOverlay"
+                    DataContext="{Binding}"/>
             </Grid>
         </Grid>
 
@@ -1279,13 +1310,13 @@
 
         <!-- Full-screen image viewer (Imgur-style chrome) -->
         <views:ImageViewerView x:Name="ImageViewerOverlay"
-                               Visibility="Collapsed"
-                               Canvas.ZIndex="100"/>
+                               Canvas.ZIndex="100"
+                               x:Load="{x:Bind ViewModel.IsImageViewerOpen, Mode=OneWay}"/>
 
         <!-- Full-screen video viewer (Imgur FullScreenMediaView layout) -->
         <views:VideoViewerView x:Name="VideoViewerOverlay"
-                               Visibility="Collapsed"
-                               Canvas.ZIndex="101"/>
+                               Canvas.ZIndex="101"
+                               x:Load="{x:Bind ViewModel.IsVideoViewerOpen, Mode=OneWay}"/>
 
     </Grid>
 </UserControl>

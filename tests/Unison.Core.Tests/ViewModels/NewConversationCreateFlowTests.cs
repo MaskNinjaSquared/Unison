@@ -766,7 +766,8 @@ namespace Unison.Core.Tests.ViewModels
                 string body,
                 string chatJid = null,
                 bool updateLiveTile = false,
-                bool isFavorite = false)
+                bool isFavorite = false,
+                bool isVideo = false)
             {
             }
 
@@ -900,9 +901,6 @@ namespace Unison.Core.Tests.ViewModels
 
             public Task ApplyRemoteGroupDescriptionAsync(
                 string groupJid, string description, string descriptionId) =>
-                Task.CompletedTask;
-
-            public Task ApplyGroupMetadataFromResponseAsync(string groupJid, Unison.Baileys.Protocol.BinaryNode response) =>
                 Task.CompletedTask;
 
             public void NotifyGroupListingDue() { }

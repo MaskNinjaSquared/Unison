@@ -83,8 +83,7 @@ namespace Unison.WhatsAppClient.Helpers
                 return IncomingEnvelopeKind.PinInChat;
             }
 
-            Message unwrapped = ProtoMessageUnwrap.Run(message);
-            if (unwrapped?.ReactionMessage != null)
+            if (IncomingReactionEnvelope.IsPayload(message))
             {
                 return IncomingEnvelopeKind.Reaction;
             }

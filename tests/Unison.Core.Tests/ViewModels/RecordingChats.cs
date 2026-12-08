@@ -50,6 +50,8 @@ namespace Unison.Core.Tests.ViewModels
 
         public Task MarkReadAsync(ChatItem chat) => Task.CompletedTask;
 
+        public Task EnsurePendingMarkReadReceiptsAsync(ChatItem chat) => Task.CompletedTask;
+
         public Task CommitInboundHistoryReadAsync(ChatItem chat) => Task.CompletedTask;
 
         public Task DeleteChatAsync(ChatItem chat) => Task.CompletedTask;
@@ -184,6 +186,8 @@ namespace Unison.Core.Tests.ViewModels
         public bool RequiresNamesAppliedVisibleRebuild(string searchQuery) => false;
 
         public bool RequiresVisibleReorder(string propertyName) => false;
+
+        public bool RequiresCommunityProjection(string propertyName) => false;
 
         public bool ShouldHoldChatListRows(
             bool isAwaitingFirstHistorySync,

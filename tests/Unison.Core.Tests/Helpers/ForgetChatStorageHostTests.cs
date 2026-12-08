@@ -6,7 +6,8 @@ using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Models;
 using Unison.Core.State;
 using Unison.WhatsAppClient.Helpers;
-using Xunit;
+using Xunit;
+using Unison.WhatsAppClient.Abstractions;
 
 namespace Unison.Core.Tests.Helpers
 {
@@ -216,6 +217,10 @@ namespace Unison.Core.Tests.Helpers
 
             public Task MarkInboundReadAsync(IReadOnlyList<string> chatJids) =>
                 Task.CompletedTask;
+
+            public Task<int> PromoteOutgoingSendStatesAsync(
+                IReadOnlyList<KeyValuePair<string, MessageSendState>> states) =>
+                Task.FromResult(0);
         }
 
         private sealed class SpyMessageStore : IMessageStore

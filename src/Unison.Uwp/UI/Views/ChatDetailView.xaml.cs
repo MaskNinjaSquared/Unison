@@ -132,6 +132,77 @@ namespace Unison.Uwp.UI.Views
         /// </summary>
         private bool _attachMenuOpen;
 
+        private ImageViewerView _imageViewerCache;
+        private VideoViewerView _videoViewerCache;
+        private FrameworkElement _attachMenuBarCache;
+        private FrameworkElement _reactionDockCache;
+        private FrameworkElement _infoPaneCache;
+
+        private async Task YieldForDeferredLoadAsync()
+        {
+            await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () => { });
+        }
+
+        private ImageViewerView EnsureImageViewer()
+        {
+            if (ViewModel != null)
+            {
+                ViewModel.IsImageViewerOpen = true;
+            }
+
+            Bindings.Update();
+            if (_imageViewerCache != null)
+            {
+                return _imageViewerCache;
+            }
+
+            _imageViewerCache = ImageViewerOverlay ?? FindName("ImageViewerOverlay") as ImageViewerView;
+            return _imageViewerCache;
+        }
+
+        private void UnloadImageViewerIfNeeded()
+        {
+            if (ViewModel == null)
+            {
+                return;
+            }
+
+            ViewModel.IsImageViewerOpen = false;
+            _imageViewerCache = null;
+            Bindings.Update();
+        }
+
+        private VideoViewerView EnsureVideoViewer()
+        {
+            if (ViewModel != null)
+            {
+                ViewModel.IsVideoViewerOpen = true;
+            }
+
+            Bindings.Update();
+            if (_videoViewerCache != null)
+            {
+                return _videoViewerCache;
+            }
+
+            _videoViewerCache = VideoViewerOverlay ?? FindName("VideoViewerOverlay") as VideoViewerView;
+            return _videoViewerCache;
+        }
+
+        private void UnloadVideoViewerIfNeeded()
+        {
+            if (ViewModel == null)
+            {
+                return;
+            }
+
+            ViewModel.IsVideoViewerOpen = false;
+            _videoViewerCache = null;
+            Bindings.Update();
+        }
+
+
+
         /// <summary>The slide in flight, kept so a fast second tap can cut the first one short.</summary>
         private Storyboard _attachMenuStoryboard;
 
@@ -321,8 +392,38 @@ namespace Unison.Uwp.UI.Views
         /// </remarks>
         private void SetAttachMenuOpen(bool open)
         {
-            if (_attachMenuOpen == open || AttachMenuBar == null)
+            if (_attachMenuOpen == open)
             {
+                return;
+            }
+
+            // x:Load: raise the gate before touching AttachMenuBar. Keep IsAttachMenuOpen true
+            // through the close slide; unload only in AttachMenuHide_Completed.
+            if (open)
+            {
+                if (ViewModel != null)
+                {
+                    ViewModel.IsAttachMenuOpen = true;
+                }
+
+                Bindings.Update();
+                FrameworkElement attachBar = AttachMenuBar
+                    ?? FindName("AttachMenuBar") as FrameworkElement;
+                if (attachBar == null)
+                {
+                    return;
+                }
+            }
+            else if (AttachMenuBar == null)
+            {
+                _attachMenuOpen = false;
+                if (ViewModel != null)
+                {
+                    ViewModel.IsAttachMenuOpen = false;
+                }
+
+                Bindings.Update();
+                UpdateScrollToBottomButton();
                 return;
             }
 
@@ -397,7 +498,17 @@ namespace Unison.Uwp.UI.Views
                 return;
             }
 
-            AttachMenuBar.Visibility = Visibility.Collapsed;
+            if (AttachMenuBar != null)
+            {
+                AttachMenuBar.Visibility = Visibility.Collapsed;
+            }
+
+            if (ViewModel != null)
+            {
+                ViewModel.IsAttachMenuOpen = false;
+            }
+
+            Bindings.Update();
         }
 
         private void ChatDetailView_Unloaded(object sender, RoutedEventArgs e)
@@ -452,6 +563,7 @@ namespace Unison.Uwp.UI.Views
             ApplyAttachTileSize(e.NewSize.Width);
             ApplyAttachMenuHeightCap(e.NewSize.Height);
             UpdateScrollToBottomButton();
+            SyncContactCallButtonsVisibility();
         }
 
         /// <summary>Largest a tile gets: the size Whatsapp drew them at on Windows Phone 8.</summary>
@@ -1240,8 +1352,9 @@ namespace Unison.Uwp.UI.Views
                 }
                 else if (string.Equals(tag, "headerVideoCall", StringComparison.Ordinal) && menuItem != null)
                 {
-                    // Same compact rule as the header button (still disabled until VoIP exists).
-                    menuItem.Visibility = compactHeader ? Visibility.Visible : Visibility.Collapsed;
+                    menuItem.Visibility = compactHeader && canVoiceCall
+                        ? Visibility.Visible
+                        : Visibility.Collapsed;
                 }
                 else if (string.Equals(tag, "archiveChat", StringComparison.Ordinal) && menuItem != null)
                 {
@@ -1439,7 +1552,7 @@ namespace Unison.Uwp.UI.Views
 
         private void OpenImageViewer(ChatMessageViewModel messageVm)
         {
-            if (ImageViewerOverlay == null || App.Services == null)
+            if (App.Services == null)
             {
                 return;
             }
@@ -1453,11 +1566,17 @@ namespace Unison.Uwp.UI.Views
                 return;
             }
 
+            ImageViewerView overlay = EnsureImageViewer();
+            if (overlay == null)
+            {
+                return;
+            }
+
             var viewerVm = new ImageViewerViewModel(messageVm, share, files, _strings);
-            ImageViewerOverlay.CloseRequested -= ImageViewerOverlay_CloseRequested;
-            ImageViewerOverlay.ViewModel = viewerVm;
-            ImageViewerOverlay.CloseRequested += ImageViewerOverlay_CloseRequested;
-            ImageViewerOverlay.Visibility = Visibility.Visible;
+            overlay.CloseRequested -= ImageViewerOverlay_CloseRequested;
+            overlay.ViewModel = viewerVm;
+            overlay.CloseRequested += ImageViewerOverlay_CloseRequested;
+            overlay.Visibility = Visibility.Visible;
         }
 
         private void ImageViewerOverlay_CloseRequested(object sender, EventArgs e)
@@ -1467,14 +1586,16 @@ namespace Unison.Uwp.UI.Views
 
         private bool TryCloseImageViewer()
         {
-            if (ImageViewerOverlay == null || ImageViewerOverlay.Visibility != Visibility.Visible)
+            ImageViewerView overlay = _imageViewerCache ?? ImageViewerOverlay;
+            if (overlay == null || overlay.Visibility != Visibility.Visible)
             {
                 return false;
             }
 
-            ImageViewerOverlay.CloseRequested -= ImageViewerOverlay_CloseRequested;
-            ImageViewerOverlay.ViewModel = null;
-            ImageViewerOverlay.Visibility = Visibility.Collapsed;
+            overlay.CloseRequested -= ImageViewerOverlay_CloseRequested;
+            overlay.ViewModel = null;
+            overlay.Visibility = Visibility.Collapsed;
+            UnloadImageViewerIfNeeded();
             return true;
         }
 
@@ -1578,7 +1699,7 @@ namespace Unison.Uwp.UI.Views
 
         private void OpenVideoViewer(ChatMessageViewModel messageVm)
         {
-            if (VideoViewerOverlay == null || messageVm == null)
+            if (messageVm == null)
             {
                 return;
             }
@@ -1586,12 +1707,18 @@ namespace Unison.Uwp.UI.Views
             TryCloseImageViewer();
             ViewModel?.StopAudioPlayback();
 
+            VideoViewerView overlay = EnsureVideoViewer();
+            if (overlay == null)
+            {
+                return;
+            }
+
             var viewerVm = new VideoViewerViewModel(messageVm, _strings);
-            VideoViewerOverlay.CloseRequested -= VideoViewerOverlay_CloseRequested;
-            VideoViewerOverlay.ResolveSmtcMetadata = ResolveVideoSmtcMetadata;
-            VideoViewerOverlay.ViewModel = viewerVm;
-            VideoViewerOverlay.CloseRequested += VideoViewerOverlay_CloseRequested;
-            VideoViewerOverlay.Visibility = Visibility.Visible;
+            overlay.CloseRequested -= VideoViewerOverlay_CloseRequested;
+            overlay.ResolveSmtcMetadata = ResolveVideoSmtcMetadata;
+            overlay.ViewModel = viewerVm;
+            overlay.CloseRequested += VideoViewerOverlay_CloseRequested;
+            overlay.Visibility = Visibility.Visible;
         }
 
         private void ResolveVideoOrAudioSmtcMetadata(ChatMessage message, out string title, out string artist)
@@ -1638,15 +1765,17 @@ namespace Unison.Uwp.UI.Views
 
         private bool TryCloseVideoViewer()
         {
-            if (VideoViewerOverlay == null || VideoViewerOverlay.Visibility != Visibility.Visible)
+            VideoViewerView overlay = _videoViewerCache ?? VideoViewerOverlay;
+            if (overlay == null || overlay.Visibility != Visibility.Visible)
             {
                 return false;
             }
 
-            VideoViewerOverlay.CloseRequested -= VideoViewerOverlay_CloseRequested;
-            VideoViewerOverlay.ResolveSmtcMetadata = null;
-            VideoViewerOverlay.ViewModel = null;
-            VideoViewerOverlay.Visibility = Visibility.Collapsed;
+            overlay.CloseRequested -= VideoViewerOverlay_CloseRequested;
+            overlay.ResolveSmtcMetadata = null;
+            overlay.ViewModel = null;
+            overlay.Visibility = Visibility.Collapsed;
+            UnloadVideoViewerIfNeeded();
             return true;
         }
 
@@ -1716,7 +1845,8 @@ namespace Unison.Uwp.UI.Views
                             ApplyHeaderAvatar(chat);
                             ApplyHeaderActions(
                                 isGroup: chat.IsGroup || (chat.JID ?? string.Empty).EndsWith("@g.us", StringComparison.OrdinalIgnoreCase),
-                                visible: true);
+                                visible: true,
+                                showContactCalls: !chat.IsPersonal);
                         }
                     }
 
@@ -1952,6 +2082,9 @@ namespace Unison.Uwp.UI.Views
                 {
                     ViewModel.SyncListStripFromTimeline(chat, requestedJid, visibleMessages);
                 }
+
+                // Prepare may have deferred receipts when ChatState had no tail yet.
+                _ = ViewModel.EnsurePendingMarkReadReceiptsAsync(chat);
 
                 if (chat.IsPersonal)
                 {
@@ -2305,11 +2438,14 @@ namespace Unison.Uwp.UI.Views
                 HeaderAnnouncementsAvatar.Visibility = announce ? Visibility.Visible : Visibility.Collapsed;
             }
 
-            ApplyHeaderActions(isGroup, visible: true);
+            ApplyHeaderActions(isGroup, visible: true, showContactCalls: !chat.IsPersonal);
         }
 
-        private void ApplyHeaderActions(bool isGroup, bool visible)
+        private bool _showContactCallButtons = true;
+
+        private void ApplyHeaderActions(bool isGroup, bool visible, bool showContactCalls = true)
         {
+            _showContactCallButtons = showContactCalls;
             if (ContactHeaderActions != null)
             {
                 ContactHeaderActions.Visibility = visible && !isGroup
@@ -2322,6 +2458,27 @@ namespace Unison.Uwp.UI.Views
                 GroupHeaderActions.Visibility = visible && isGroup
                     ? Visibility.Visible
                     : Visibility.Collapsed;
+            }
+
+            SyncContactCallButtonsVisibility();
+        }
+
+        /// <summary>
+        /// Notes-to-self never shows voice/video. Re-applied after AdaptiveTrigger width flips.
+        /// </summary>
+        private void SyncContactCallButtonsVisibility()
+        {
+            Visibility callVisibility = _showContactCallButtons && !IsCompactHeaderCallLayout()
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            if (ContactVideoCallButton != null)
+            {
+                ContactVideoCallButton.Visibility = callVisibility;
+            }
+
+            if (ContactAudioCallButton != null)
+            {
+                ContactAudioCallButton.Visibility = callVisibility;
             }
         }
 
@@ -2374,7 +2531,7 @@ namespace Unison.Uwp.UI.Views
             }
 
             string display = service != null
-                ? service.ResolveDisplayName(chat.JID, "header")
+                ? DirectChatHeaderName.Pick(service.ResolveDisplayName(chat.JID, "header"), chat.Name, chat.JID)
                 : chat.GetNameResolved(_strings);
             SetTitlePlain(display);
         }

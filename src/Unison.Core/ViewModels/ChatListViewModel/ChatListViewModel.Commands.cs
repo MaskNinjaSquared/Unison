@@ -13,6 +13,7 @@ using Unison.Core.Contracts;
 using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Factories;
 using Unison.Core.Helpers;
+using Unison.Core.Helpers.Chats;
 using Unison.Core.Models;
 using Unison.Core.State;
 
@@ -293,6 +294,32 @@ namespace Unison.Core.ViewModels
             hub.ReplaceCommunityJoinableGroups(remaining);
         }
 
+        /// <summary>
+        /// Removes linked subgroups still painted on the root and attaches them under their hub.
+        /// Cheap alternative to <c>CommunityListProjector</c> when only membership changed.
+        /// </summary>
+        /// <returns>How many root rows were removed.</returns>
+        private int PruneLinkedCommunityChildrenFromRoot()
+        {
+            if (VisibleChats == null ||
+                VisibleChats.Count == 0 ||
+                !ChatListCatalogAccess.NeedsCommunityProjection(_scope))
+            {
+                return 0;
+            }
+
+            if (!VisibleMoveMissPolicy.HasLinkedChildrenOnRoot(VisibleChats))
+            {
+                return 0;
+            }
+
+            return CommunityRootPrune.RemoveLinkedChildrenFromRoot(
+                VisibleChats,
+                GetCanonical,
+                parentJid => ResolveCatalogByJid(parentJid) ?? GetOrCreateSyntheticCommunity(parentJid),
+                _strings);
+        }
+
         private ChatItem FindCommunityHub(string parentKey)
         {
             if (string.IsNullOrWhiteSpace(parentKey))
@@ -336,6 +363,10 @@ namespace Unison.Core.ViewModels
                 hub.IsCommunityParent = true;
                 hub.SetCommunityGroups(CommunityHubPresentation.OrderMembers(members));
                 CommunityHubPresentation.ApplyMemberAvatarFallback(hub);
+
+                // Opening a catalog/synthetic hub can attach members that are still painted on
+                // the main list — prune those root copies under the hub instead of rebuilding.
+                PruneLinkedCommunityChildrenFromRoot();
             }
 
             return hub;
@@ -534,6 +565,11 @@ namespace Unison.Core.ViewModels
                 return;
             }
 
+            // An empty list has not painted yet (tile/toast launch, or a fresh page before
+            // attach). Seeding one row here makes every paint path treat it as already painted
+            // and the list stays at that one chat. The first paint includes the chat and
+            // RestoreSelection reselects it.
+            bool unpainted = VisibleChats.Count == 0 && string.IsNullOrWhiteSpace(SearchQuery);
             if (!VisibleChats.Contains(chat))
             {
                 if (!MatchesScope(chat))
@@ -541,7 +577,10 @@ namespace Unison.Core.ViewModels
                     return;
                 }
 
-                VisibleChats.Insert(0, chat);
+                if (!unpainted)
+                {
+                    VisibleChats.Insert(0, chat);
+                }
             }
 
             _lastSelectedChatJid = chat.JID;
@@ -675,6 +714,26 @@ namespace Unison.Core.ViewModels
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine("[ChatListViewModel] SetLocalMute failed: " + ex.Message);
+            }
+        }
+
+        private async Task SetChatStatusAsync(ChatItem chat, ChatStatus status)
+        {
+            if (chat == null || string.IsNullOrWhiteSpace(chat.JID) || _chatStore == null)
+            {
+                return;
+            }
+
+            try
+            {
+                _chatStore.ApplyTo(chat);
+                chat.Status = status;
+                await _chatStore.SetStatusAsync(chat.JID, status);
+                RefreshVisibleChats();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("[ChatListViewModel] SetChatStatus failed: " + ex.Message);
             }
         }
 

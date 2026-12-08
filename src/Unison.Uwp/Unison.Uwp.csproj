@@ -42,6 +42,8 @@
     <AppxOSMinVersionReplaceManifestVersion>false</AppxOSMinVersionReplaceManifestVersion>
     <AppxOSMaxVersionTestedReplaceManifestVersion>false</AppxOSMaxVersionTestedReplaceManifestVersion>
     <LangVersion>preview</LangVersion>
+    <!-- AudioGraph float PCM copies use IMemoryBufferByteAccess (byte*). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- Debug turns on reflection XamlTypeInfo, which registers System.Windows.Input.ICommand
          again even though the Windows SDK already includes it. -->
     <EnableTypeInfoReflection>false</EnableTypeInfoReflection>
@@ -182,11 +184,17 @@
     <Compile Include="Services\UsyncGate.cs" />
     <Compile Include="Services\WhatsApp\Contacts\AvatarFetcher.cs" />
     <Compile Include="Services\LocalSettingsService.cs" />
+    <Compile Include="Services\WaWebClientVersionService.cs" />
     <Compile Include="Services\Socket\WaTransportAdapter.cs" />
     <Compile Include="Services\Socket\UwpWhatsAppTransportFactory.cs" />
     <Compile Include="Services\Socket\IWhatsAppSessionProvider.cs" />
     <Compile Include="Services\WhatsApp\SocketBridgeRemoteHooks.cs" />
+    <Compile Include="Services\WhatsApp\ConnectionHealthSocketHost.cs" />
+    <Compile Include="Services\WhatsApp\CurrentSocketHealthHost.cs" />
+    <Compile Include="Services\WhatsApp\SlotConnectionSocketControl.cs" />
+    <Compile Include="Services\WhatsApp\IConnectionHealthOwnerPort.cs" />
     <Compile Include="Services\WhatsApp\SocketEventHandlerWiring.cs" />
+    <Compile Include="Services\WhatsApp\ConnectionHostDependencies.cs" />
     <Compile Include="Services\WhatsApp\UwpConnectionSocketSessionFactory.cs" />
     <Compile Include="Services\WhatsApp\JidResolver.cs" />
     <Compile Include="Services\WhatsApp\LidMappingMemoryAdapter.cs" />
@@ -201,9 +209,7 @@
     <Compile Include="Services\WhatsApp\History\HistoryThumbnailMaterializer.cs" />
     <Compile Include="Services\WhatsApp\History\WinRtHistoryMessageThumbnailMaterializer.cs" />
     <Compile Include="Services\WhatsApp\History\BridgeHistoryOnDemandSocket.cs" />
-    <Compile Include="Services\WhatsApp\History\SocketOwnedHistoryOnDemand.cs" />
     <Compile Include="Services\WhatsApp\Identity\BridgeSocketAliasRegistrar.cs" />
-    <Compile Include="Services\WhatsApp\Chats\ChatCatalogDebounceTimer.cs" />
     <Compile Include="Services\WhatsApp\Status\WinRtStatusThumbnailMaterializer.cs" />
     <Compile Include="Services\Network\WinRtNetworkAccess.cs" />
     <Compile Include="Services\WinRtAppMemoryInfo.cs" />
@@ -292,7 +298,7 @@
       <DependentUpon>MainView.xaml</DependentUpon>
     </Compile>
     <Compile Include="Properties\AssemblyInfo.cs" />
-    <!-- Protocol/Crypto/Proto live in Unison.Baileys. -->
+    <!-- Protocol/Crypto live in Unison.Baileys; generated Proto in Unison.Proto. -->
     <!-- Client components -->
     <Compile Include="Client\IWhatsAppSocket.cs" />
     <Compile Include="Client\SocketBridge.cs" />
@@ -332,11 +338,25 @@
     <Compile Include="Services\WhatsApp\WhatsAppService.Persistence.cs" />
     <Compile Include="Services\WhatsApp\WhatsAppService.Receipts.cs" />
     <Compile Include="Services\WhatsApp\WhatsAppService.IncomingPump.cs" />
+    <Compile Include="Services\WhatsApp\WhatsAppService.HostAdapters.cs" />
+    <Compile Include="Services\WhatsApp\WhatsAppService.SessionFlagsHost.cs" />
+    <Compile Include="Services\WhatsApp\WhatsAppService.HistoryHosts.cs" />
     <Compile Include="Services\WhatsApp\WhatsAppService.OutgoingHost.cs" />
+    <Compile Include="Services\WhatsApp\WhatsAppService.DiagnosticsHost.cs" />
+    <Compile Include="Services\WhatsApp\WhatsAppService.CtorWiring.cs" />
     <Compile Include="Services\WhatsApp\Diagnostics\DebugSendService.cs" />
     <Compile Include="Services\LocalContactsService.cs" />
     <Compile Include="Services\WindowsContactListPublisher.cs" />
     <Compile Include="Services\NotificationService.cs" />
+    <Compile Include="Services\Calls\UwpCallIoFactory.cs" />
+    <Compile Include="Services\Calls\AudioFrameBufferAccess.cs" />
+    <Compile Include="Services\Calls\UwpCallAudioGraphFactory.cs" />
+    <Compile Include="Services\Calls\UwpCallAudioSource.cs" />
+    <Compile Include="Services\Calls\UwpCallAudioSink.cs" />
+    <Compile Include="Services\Calls\UwpDatagramCallUdpTransport.cs" />
+    <Compile Include="Services\Calls\SocketCallSignalingChannel.cs" />
+    <Compile Include="Services\Calls\CallScreenPresenter.cs" />
+    <Compile Include="Services\Calls\UwpVoipSystemCallHost.cs" />
     <Compile Include="Services\LiveTilesService.cs" />
     <Compile Include="Services\ShortcutService.cs" />
     <Compile Include="Services\RuntimeDiagnosticsService.cs" />
@@ -385,6 +405,16 @@
     </Compile>
     <Compile Include="UI\Controls\TiledBackground.xaml.cs">
       <DependentUpon>TiledBackground.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="UI\Controls\ChatBackgroundSurface.xaml.cs">
+      <DependentUpon>ChatBackgroundSurface.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="UI\Controls\ChatThemePreviewState.cs" />
+    <Compile Include="UI\Controls\ChatThemePreview.xaml.cs">
+      <DependentUpon>ChatThemePreview.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="UI\Controls\ChatBackgroundPickerControl.xaml.cs">
+      <DependentUpon>ChatBackgroundPickerControl.xaml</DependentUpon>
     </Compile>
     <Compile Include="UI\Controls\MessageBubbleChrome.xaml.cs">
       <DependentUpon>MessageBubbleChrome.xaml</DependentUpon>
@@ -561,6 +591,9 @@
     <Compile Include="Shell\WhatsAppLegacy\Controls\NewConversationView.xaml.cs">
       <DependentUpon>NewConversationView.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Shell\WhatsAppLegacy\Controls\LegacyCallView.xaml.cs">
+      <DependentUpon>LegacyCallView.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Shell\WhatsAppLegacy\Controls\NewStatusPickerOverlay.xaml.cs">
       <DependentUpon>NewStatusPickerOverlay.xaml</DependentUpon>
     </Compile>
@@ -582,6 +615,7 @@
     <Compile Include="UI\TemplateSelectors\StatusListAvatarKindTemplateSelector.cs" />
     <Compile Include="UI\Controls\SettingBoxFace.cs" />
     <Compile Include="UI\TemplateSelectors\SettingBoxLayoutTemplateSelector.cs" />
+    <Compile Include="UI\TemplateSelectors\ChatThemePreviewFormFactorTemplateSelector.cs" />
     <Compile Include="UI\Templates\ChatItemTemplates.xaml.cs">
       <DependentUpon>ChatItemTemplates.xaml</DependentUpon>
     </Compile>
@@ -595,6 +629,9 @@
     <Compile Include="UI\Helpers\ChatPaneLayoutApply.cs" />
     <Compile Include="UI\Helpers\ChatPaneWideBothChrome.cs" />
     <Compile Include="UI\Helpers\ChatOpenPaintSchedule.cs" />
+    <Compile Include="UI\Helpers\SurfacePaintSchedule.cs" />
+    <Compile Include="UI\Helpers\DeferredXaml.cs" />
+    <Compile Include="UI\Helpers\ChatListDeepLinkWait.cs" />
     <Compile Include="UI\Helpers\ChatOpenHostSequence.cs" />
     <Compile Include="UI\Helpers\RosterUiRefreshCoalescer.cs" />
     <Compile Include="Services\StartupLaunchService.cs" />
@@ -617,6 +654,9 @@
     <Compile Include="UI\Converters\BooleanToVisibilityConverter.cs" />
     <Compile Include="UI\Converters\InvertedBooleanToVisibilityConverter.cs" />
     <Compile Include="UI\Converters\HexColorToBrushConverter.cs" />
+    <Compile Include="UI\Converters\HexOrThemeWallpaperBrushConverter.cs" />
+    <Compile Include="UI\Converters\BoolToThicknessConverter.cs" />
+    <Compile Include="UI\Converters\BoolClearsCornerRadiusConverter.cs" />
     <Compile Include="UI\Converters\FontFamilyNameConverter.cs" />
     <Compile Include="UI\Converters\EmojiJumpFontConverter.cs" />
     <Compile Include="UI\Converters\InvertedStringToVisibilityConverter.cs" />
@@ -904,6 +944,10 @@
     <Content Include="Assets\StoreLogo.scale-400.png" />
     <Content Include="Assets\Backgrounds\WhatsAppBackground.png" />
     <Content Include="Assets\Backgrounds\WhatsAppBackground_Colored.png" />
+    <Content Include="Assets\Backgrounds\ChatBg_Cubes.jpg" />
+    <Content Include="Assets\Backgrounds\ChatBg_Owls.png" />
+    <Content Include="Assets\Backgrounds\ChatBg_Damask.jpg" />
+    <Content Include="Assets\ChatTheme\OutgoingBubble.png" />
     <Content Include="Assets\Bubbles\**\*.png" />
     <Content Include="Assets\Wide310x150Logo.scale-100.png" />
     <Content Include="Assets\Wide310x150Logo.scale-125.png" />
@@ -957,6 +1001,18 @@
       <SubType>Designer</SubType>
     </Page>
     <Page Include="UI\Controls\TiledBackground.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="UI\Controls\ChatBackgroundSurface.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="UI\Controls\ChatThemePreview.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="UI\Controls\ChatBackgroundPickerControl.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
@@ -1380,6 +1436,10 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
+    <Page Include="Shell\WhatsAppLegacy\Controls\LegacyCallView.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
     <Page Include="Shell\WhatsAppLegacy\Controls\NewStatusPickerOverlay.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -1542,6 +1602,10 @@
       <Project>{A65F1D27-E2C9-410F-A892-015A7A9699EE}</Project>
       <Name>Unison.Baileys</Name>
     </ProjectReference>
+    <ProjectReference Include="..\Unison.Proto\Unison.Proto.csproj">
+      <Project>{EBCD2395-FC7F-4750-A81E-0F931283E9E4}</Project>
+      <Name>Unison.Proto</Name>
+    </ProjectReference>
     <ProjectReference Include="..\Unison.Socket\Unison.Socket.csproj">
       <Project>{3F5C1A82-9D4E-4B67-8C31-2E7A6B0D9F14}</Project>
       <Name>Unison.Socket</Name>
@@ -1549,6 +1613,10 @@
     <ProjectReference Include="..\Unison.WhatsAppClient\Unison.WhatsAppClient.csproj">
       <Project>{B7E4C291-5A8F-4D3E-9C16-0F2A8E7D4B51}</Project>
       <Name>Unison.WhatsAppClient</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\Unison.Voip\Unison.Voip.csproj">
+      <Project>{C8A1F2E3-4B5D-6E7F-8091-A2B3C4D5E6F7}</Project>
+      <Name>Unison.Voip</Name>
     </ProjectReference>
   </ItemGroup>
   <ItemGroup>

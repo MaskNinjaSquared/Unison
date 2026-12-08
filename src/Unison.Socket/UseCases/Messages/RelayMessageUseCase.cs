@@ -15,8 +15,8 @@
 // Ports: rc14 relayMessage in src/Socket/messages-send.ts
 //
 // Left out on purpose, because the host still owns them: the reporting token,
-// tctoken issuance after send, and the newsletter-specific encoding. The tctoken
-// itself is attached through a delegate so the existing store keeps serving it.
+// and the newsletter-specific encoding. The tctoken itself is attached through
+// GetTrustedContactToken; post-send issuance goes through AfterDirectMessageSent.
 // =============================================================================
 using System;
 using System.Collections.Generic;
@@ -120,6 +120,12 @@ namespace Unison.Socket.UseCases.Messages
 
         /// <summary>Supplies the trusted contact token for a 1:1 chat, when one is stored.</summary>
         public Func<string, Task<byte[]>> GetTrustedContactToken { get; set; }
+
+        /// <summary>
+        /// Host seam for Baileys fire-and-forget <c>issuePrivacyTokens</c> after a
+        /// successful 1:1 relay (not groups/status/retry/peer).
+        /// </summary>
+        public Func<string, global::Proto.Message, Task> AfterDirectMessageSent { get; set; }
 
         /// <summary>Records outgoing messages so a retry receipt can be answered later.</summary>
         public MessageRetryManager RetryManager { get; set; }
@@ -371,6 +377,18 @@ namespace Unison.Socket.UseCases.Messages
             if (RetryManager != null && options.Participant == null)
             {
                 RetryManager.AddRecentMessage(destinationJid, messageId, message);
+            }
+
+            if (!isGroup && !isStatus && !isRetryResend && !isPeerMessage && AfterDirectMessageSent != null)
+            {
+                try
+                {
+                    await AfterDirectMessageSent(destinationJid, message).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _log.Warn("[Send] AfterDirectMessageSent failed for " + destinationJid + ": " + ex.Message);
+                }
             }
 
             return messageId;

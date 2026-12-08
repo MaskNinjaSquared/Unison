@@ -189,6 +189,8 @@ namespace Unison.Core.Tests.Helpers
         [InlineData("100200300@lid")]
         [InlineData("100200300@LID")]
         [InlineData("100200300@Lid")]
+        [InlineData("100200300@hosted.lid")]
+        [InlineData("100200300:99@hosted.lid")]
         public void A_LID_is_recognised_whatever_case_the_server_used(string jid)
         {
             Assert.True(JidHelper.IsLidJid(jid));
@@ -199,6 +201,8 @@ namespace Unison.Core.Tests.Helpers
         [InlineData("5511999999999@s.whatsapp.net")]
         [InlineData("5511999999999@S.WHATSAPP.NET")]
         [InlineData("5511999999999@s.WhatsApp.net")]
+        [InlineData("5511999999999@hosted")]
+        [InlineData("5511999999999:99@hosted")]
         public void A_number_is_recognised_whatever_case_the_server_used(string jid)
         {
             Assert.True(JidHelper.IsPhoneJid(jid));
@@ -215,6 +219,17 @@ namespace Unison.Core.Tests.Helpers
         {
             Assert.False(JidHelper.IsLidJid(jid!));
             Assert.False(JidHelper.IsPhoneJid(jid!));
+        }
+
+        [Fact]
+        public void Hosted_addresses_fold_to_the_plain_chat_server()
+        {
+            Assert.Equal(
+                "5511888888888@s.whatsapp.net",
+                JidHelper.ToPlainChatServer("5511888888888:99@hosted"));
+            Assert.Equal(
+                "400500600@lid",
+                JidHelper.ToPlainChatServer("400500600:99@hosted.lid"));
         }
 
         [Theory]

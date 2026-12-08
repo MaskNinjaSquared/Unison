@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -6,6 +6,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Proto;
 using Unison.Core.Contracts;
+using Unison.WhatsAppClient.Mappers;
+using Unison.Core.Contracts.Tuning;
 using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Helpers;
 using Unison.Core.Helpers.Chats;
@@ -15,7 +17,9 @@ using Unison.Core.Helpers.Notifications;
 using Unison.Core.Models;
 using Unison.Core.State;
 using Unison.WhatsAppClient.Abstractions;
+using Unison.WhatsAppClient.Groups;
 using Unison.WhatsAppClient.Helpers;
+using Unison.WhatsAppClient.Io.Messages;
 using Unison.WhatsAppClient.Status;
 
 namespace Unison.WhatsAppClient.Messages
@@ -24,15 +28,25 @@ namespace Unison.WhatsAppClient.Messages
     /// Message facade: Person upsert, domain <see cref="ChatMessage"/> construction, then WA transport.
     /// Prefer growing APIs here (e.g. <see cref="GetChatMessage"/>) instead of in WhatsAppService.
     /// Owns the missing-message ledger and placeholder-resend dispatch; the host only exposes
-    /// <see cref="IPlaceholderResendSocket"/>.
+    /// <see cref="IPlaceholderResendSocket"/>. Text send crosses the Phase E I/O boundary
+    /// (<see cref="IMessageTextIo"/>) and adapts back to Core for <see cref="IMessageService"/>.
     /// </summary>
-    public sealed class MessageFacade : IMessageService, IMissingMessageChatHost
+    public sealed class MessageFacade :
+        IMessageWireIngress,
+        IMissingMessageChatHost,
+        IMessageTextIo,
+        IMessageMediaIo,
+        IMessageReactIo,
+        IMessagePinIo,
+        IMessageDeleteIo
     {
         private readonly IPersonStore _personStore;
-        private readonly IChatMessageMapper _chatMessageMapper;
-        private readonly IReactionMapper _reactionMapper;
-        private readonly IHistoryService _history;
+        private readonly IChatMessagePayloadMapper _chatMessageMapper;
+        private readonly IReactionPayloadMapper _reactionMapper;
+        private readonly IHistoryWireIngress _history;
+        private readonly ISyncLoadMode _loadMode;
         private readonly IHistoryMessageStore _historyMessageStore;
+        private readonly HeldStatusPersist _heldStatusPersist;
         private readonly IJidResolver _jids;
         /// <summary>
         /// Concrete store: AcceptIncomingTimeline needs transitional
@@ -66,7 +80,7 @@ namespace Unison.WhatsAppClient.Messages
         private readonly HistoryOnDemandRegistry _historyOnDemand;
         private readonly Func<IChatService> _resolveChats;
         private readonly Func<IContactService> _resolveContacts;
-        private readonly Func<IStatusService> _resolveStatus;
+        private readonly Func<IStatusWireIngress> _resolveStatus;
         private readonly Func<IGroupService> _resolveGroups;
         private readonly Func<IConnectionService> _resolveConnection;
         private readonly IGroupNaming _groupNaming;
@@ -78,6 +92,7 @@ namespace Unison.WhatsAppClient.Messages
         private readonly IAppVisibility _visibility;
         private readonly Func<bool> _isAwaitingInitialSync;
         private readonly ReceiptReader _receipts;
+        private readonly GroupMetadataReader _groupMetadata;
         private readonly GroupReceiptTally _groupReceipts = new GroupReceiptTally();
         private readonly KeyedLatestCoalescer<string, string> _receiptStatuses;
         private const int ReceiptBatchTraceMin = 10;
@@ -92,9 +107,9 @@ namespace Unison.WhatsAppClient.Messages
 
         public MessageFacade(
             IPersonStore personStore,
-            IChatMessageMapper chatMessageMapper,
-            IReactionMapper reactionMapper,
-            IHistoryService history,
+            IChatMessagePayloadMapper chatMessageMapper,
+            IReactionPayloadMapper reactionMapper,
+            IHistoryWireIngress history,
             IHistoryMessageStore historyMessageStore,
             IJidResolver jids,
             INotificationService notifications,
@@ -118,7 +133,7 @@ namespace Unison.WhatsAppClient.Messages
             HistoryOnDemandRegistry historyOnDemand,
             Func<IChatService> resolveChats,
             Func<IContactService> resolveContacts,
-            Func<IStatusService> resolveStatus,
+            Func<IStatusWireIngress> resolveStatus,
             Func<IGroupService> resolveGroups,
             Func<IConnectionService> resolveConnection,
             IOfflineReplayHost offlineReplay,
@@ -133,9 +148,13 @@ namespace Unison.WhatsAppClient.Messages
             ISystemInfoProvider systemInfo = null,
             IRuntimeDiagnostics diagnostics = null,
             IGroupNaming groupNaming = null,
-            ICallLogService callLog = null)
+            ICallLogService callLog = null,
+            HeldStatusPersist heldStatusPersist = null,
+            ISyncLoadMode loadMode = null)
         {
+            _loadMode = loadMode;
             _diagnostics = diagnostics;
+            _heldStatusPersist = heldStatusPersist;
             _callLog = callLog;
             _ui = ui ?? throw new ArgumentNullException(nameof(ui));
             _syncWork = syncWork ?? throw new ArgumentNullException(nameof(syncWork));
@@ -191,9 +210,10 @@ namespace Unison.WhatsAppClient.Messages
             // Optional: older hosts omit it; group toast titles then fall back to chat.Name.
             _groupNaming = groupNaming;
             _receipts = new ReceiptReader(jids);
+            _groupMetadata = new GroupMetadataReader(jids);
             _receiptStatuses = new KeyedLatestCoalescer<string, string>(
                 ApplyOutgoingStatusBatchAsync,
-                () => StormWindowPolicy.For(_history.PreferFrugalSyncBudget),
+                () => StormWindowPolicy.For(_loadMode != null && _loadMode.PreferFrugal),
                 StrongerStatus,
                 StringComparer.Ordinal);
 
@@ -209,7 +229,8 @@ namespace Unison.WhatsAppClient.Messages
                 mediaCache ?? throw new ArgumentNullException(nameof(mediaCache)),
                 NotifyChatMessagesChanged,
                 AcceptOutgoingTimeline,
-                ShowOutgoingLocalPreviewAsync);
+                ShowOutgoingLocalPreviewAsync,
+                prepareAudioPlayback: message => _availability.PrepareLocalPlaybackInBackground(message));
             // systemInfo kept in the ctor for DI compatibility; page sizes match desktop on all devices.
             _ = systemInfo;
 
@@ -379,11 +400,11 @@ namespace Unison.WhatsAppClient.Messages
         }
 
         /// <inheritdoc />
-        public async Task NotifyReceiptAsync(Unison.Baileys.Protocol.BinaryNode node)
+        public async Task NotifyReceiptAsync(ReceiptFacts receipt)
         {
             try
             {
-                await HandleReceiptAsync(node).ConfigureAwait(false);
+                await HandleReceiptAsync(receipt).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -393,9 +414,8 @@ namespace Unison.WhatsAppClient.Messages
         }
 
         /// <inheritdoc />
-        public async Task HandleReceiptAsync(Unison.Baileys.Protocol.BinaryNode node)
+        public async Task HandleReceiptAsync(ReceiptFacts receipt)
         {
-            ReceiptFacts receipt = _receipts.Read(node);
             if (receipt == null)
             {
                 return;
@@ -495,7 +515,9 @@ namespace Unison.WhatsAppClient.Messages
             {
                 try
                 {
-                    await groups.ApplyGroupMetadataFromResponseAsync(canonical, response)
+                    await groups.ApplyGroupMetadataAsync(
+                            canonical,
+                            _groupMetadata.ReadMetadata(response, canonical))
                         .ConfigureAwait(false);
                 }
                 catch (Exception ex)
@@ -593,6 +615,7 @@ namespace Unison.WhatsAppClient.Messages
                 if (changedMessages.Count == 0)
                 {
                     _pendingMessageState.HoldStatus(statuses[s].Key, statuses[s].Value);
+                    _heldStatusPersist?.Hold(statuses[s].Key, statuses[s].Value);
                 }
                 else
                 {
@@ -1461,15 +1484,21 @@ namespace Unison.WhatsAppClient.Messages
         /// Shows the bubble at once, then sends with one bounded reconnect. A transport failure
         /// is the returned message's <see cref="ChatMessage.StatusFailed"/>, not an exception.
         /// </summary>
-        public Task<ChatMessage> SendTextMessageAsync(string jid, string text)
+        public async Task<ChatMessage> SendTextMessageAsync(string jid, string text)
         {
-            return _textSend.SendAsync(jid, text);
+            ChatMessageDto dto = await SendTextAsync(SendTextRequestMapper.FromCore(jid, text));
+            return ChatMessageDtoMapper.ToBubble(dto);
         }
 
-        public Task<ChatMessage> SendTextMessageAsync(string jid, OutgoingTextMentions message)
+        public async Task<ChatMessage> SendTextMessageAsync(string jid, OutgoingTextMentions message)
         {
-            return _textSend.SendAsync(jid, message);
+            ChatMessageDto dto = await SendTextAsync(SendTextRequestMapper.FromCore(jid, message));
+            return ChatMessageDtoMapper.ToBubble(dto);
         }
+
+        /// <inheritdoc />
+        public Task<ChatMessageDto> SendTextAsync(SendTextRequest request) =>
+            _textSend.SendAsync(request);
 
         /// <inheritdoc />
         public async Task<ChatMessage> ForwardMessageAsync(
@@ -1514,14 +1543,16 @@ namespace Unison.WhatsAppClient.Messages
                 "; to=" + targetJid +
                 "; score=" + score);
 
-            return await _textSend.SendAsync(
-                targetJid,
-                new OutgoingTextMentions
-                {
-                    Text = body,
-                    MarkAsForwarded = true,
-                    ForwardingScore = score
-                }).ConfigureAwait(false);
+            ChatMessageDto forwarded = await SendTextAsync(
+                SendTextRequestMapper.FromCore(
+                    targetJid,
+                    new OutgoingTextMentions
+                    {
+                        Text = body,
+                        MarkAsForwarded = true,
+                        ForwardingScore = score
+                    })).ConfigureAwait(false);
+            return ChatMessageDtoMapper.ToBubble(forwarded);
         }
 
         private ChatMessage FindLiveMessage(string chatJid, string messageId)
@@ -1578,17 +1609,32 @@ namespace Unison.WhatsAppClient.Messages
             return null;
         }
 
-        public Task SendImageAsync(string jid, byte[] imageBytes, string caption)
-        {
-            return _mediaSend.SendImageAsync(jid, imageBytes, caption);
-        }
+        public Task SendImageAsync(string jid, byte[] imageBytes, string caption) =>
+            SendImageAsync(new SendImageRequest
+            {
+                ChatJid = jid,
+                ImageBytes = imageBytes,
+                Caption = caption
+            });
 
-        public Task<IReadOnlyList<ChatMessage>> SendImagesAsync(
+        public async Task<IReadOnlyList<ChatMessage>> SendImagesAsync(
             string jid,
             IReadOnlyList<byte[]> imageBytes,
             string caption)
         {
-            return _mediaSend.SendImagesAsync(jid, imageBytes, caption);
+            IReadOnlyList<ChatMessageDto> dtos = await SendImagesAsync(new SendImagesRequest
+            {
+                ChatJid = jid,
+                ImageBytes = imageBytes,
+                Caption = caption
+            });
+            var bubbles = new List<ChatMessage>(dtos.Count);
+            for (int i = 0; i < dtos.Count; i++)
+            {
+                bubbles.Add(ChatMessageDtoMapper.ToBubble(dtos[i]));
+            }
+
+            return bubbles;
         }
 
         public async Task<ChatMessage> SendAudioMessageAsync(
@@ -1599,33 +1645,51 @@ namespace Unison.WhatsAppClient.Messages
             bool isVoiceMessage = false,
             bool viewOnce = false)
         {
-            ChatMessage message = await _mediaSend.SendAudioAsync(jid, new OutgoingAudio
+            ChatMessageDto dto = await SendAudioAsync(new SendAudioRequest
             {
-                Bytes = audioBytes,
+                ChatJid = jid,
+                AudioBytes = audioBytes,
                 MimeType = mimeType,
                 DurationSeconds = durationSeconds,
                 IsVoiceMessage = isVoiceMessage,
                 ViewOnce = viewOnce
             });
-            _availability.PrepareLocalPlaybackInBackground(message);
-            return message;
+            return ChatMessageDtoMapper.ToBubble(dto);
         }
 
-        public Task<ChatMessage> SendDocumentAsync(
+        public async Task<ChatMessage> SendDocumentAsync(
             string jid,
             byte[] documentBytes,
             string mimeType,
             string fileName,
             string caption = null)
         {
-            return _mediaSend.SendDocumentAsync(jid, new OutgoingDocument
+            ChatMessageDto dto = await SendDocumentAsync(new SendDocumentRequest
             {
-                Bytes = documentBytes,
+                ChatJid = jid,
+                DocumentBytes = documentBytes,
                 MimeType = mimeType,
                 FileName = fileName,
                 Caption = caption
             });
+            return ChatMessageDtoMapper.ToBubble(dto);
         }
+
+        /// <inheritdoc />
+        public Task<ChatMessageDto> SendImageAsync(SendImageRequest request) =>
+            _mediaSend.SendImageAsync(request);
+
+        /// <inheritdoc />
+        public Task<IReadOnlyList<ChatMessageDto>> SendImagesAsync(SendImagesRequest request) =>
+            _mediaSend.SendImagesAsync(request);
+
+        /// <inheritdoc />
+        public Task<ChatMessageDto> SendAudioAsync(SendAudioRequest request) =>
+            _mediaSend.SendAudioAsync(request);
+
+        /// <inheritdoc />
+        public Task<ChatMessageDto> SendDocumentAsync(SendDocumentRequest request) =>
+            _mediaSend.SendDocumentAsync(request);
 
         public Task<string> EnsureAudioAvailableAsync(ChatMessage message)
         {
@@ -1718,38 +1782,65 @@ namespace Unison.WhatsAppClient.Messages
             }
         }
 
-        public async Task SetMessagePinnedAsync(string chatJid, ChatMessage message, bool pin, uint durationSeconds = 604800)
+        public Task SetMessagePinnedAsync(
+            string chatJid,
+            ChatMessage message,
+            bool pin,
+            uint durationSeconds = 604800)
         {
-            await _resolveConnection().EnsureConnectedAsync().ConfigureAwait(false);
-
             if (message == null || string.IsNullOrWhiteSpace(message.Id))
             {
                 throw new ArgumentException("A valid message is required", nameof(message));
             }
+
+            return SetMessagePinnedAsync(
+                MessageTargetRequestMapper.ToPin(chatJid, message, pin, durationSeconds));
+        }
+
+        /// <inheritdoc />
+        public async Task SetMessagePinnedAsync(PinMessageRequest request)
+        {
+            if (request == null || string.IsNullOrWhiteSpace(request.MessageId))
+            {
+                throw new ArgumentException("A valid message is required", nameof(request));
+            }
+
+            await _resolveConnection().EnsureConnectedAsync().ConfigureAwait(false);
 
             if (!_wire.CanSendPin)
             {
                 throw new InvalidOperationException("Not connected: the message pin was not sent.");
             }
 
-            string canonical = _jids.GetCanonicalJid(chatJid);
+            string canonical = _jids.GetCanonicalJid(request.ChatJid);
             var key = new MessageKey
             {
-                RemoteJid = string.IsNullOrWhiteSpace(message.RemoteJid)
+                RemoteJid = string.IsNullOrWhiteSpace(request.RemoteJid)
                     ? canonical
-                    : JidHelper.Normalize(message.RemoteJid),
-                FromMe = message.IsFromMe,
-                Id = message.Id
+                    : JidHelper.Normalize(request.RemoteJid),
+                FromMe = request.IsFromMe,
+                Id = request.MessageId
             };
-            if (!string.IsNullOrWhiteSpace(message.ParticipantJid))
+            if (!string.IsNullOrWhiteSpace(request.ParticipantJid))
             {
-                key.Participant = message.ParticipantJid;
+                key.Participant = request.ParticipantJid;
             }
 
-            await _wire.SendPinInChatMessageAsync(canonical, key, pin, durationSeconds);
-            MessagePinWindow window = MessagePinWindow.FromLocal(pin, durationSeconds, DateTime.UtcNow);
+            await _wire.SendPinInChatMessageAsync(
+                canonical,
+                key,
+                request.Pin,
+                request.DurationSeconds);
+            MessagePinWindow window = MessagePinWindow.FromLocal(
+                request.Pin,
+                request.DurationSeconds,
+                DateTime.UtcNow);
             await ApplyPinnedMessageStateAsync(
-                canonical, message.Id, pin, window.PinnedAtUtc, window.ExpiresAtUtc);
+                canonical,
+                request.MessageId,
+                request.Pin,
+                window.PinnedAtUtc,
+                window.ExpiresAtUtc);
         }
 
         public bool TryHandleReaction(
@@ -2336,27 +2427,34 @@ namespace Unison.WhatsAppClient.Messages
         }
 
         /// <inheritdoc />
-        public async Task DeleteMessageForMeAsync(string chatJid, ChatMessage message)
+        public Task DeleteMessageForMeAsync(string chatJid, ChatMessage message)
         {
             if (!MessageDeleteEligibility.CanDeleteForMe(message))
+            {
+                return Task.CompletedTask;
+            }
+
+            return DeleteMessageForMeAsync(MessageTargetRequestMapper.ToDeleteForMe(chatJid, message));
+        }
+
+        /// <inheritdoc />
+        public async Task DeleteMessageForMeAsync(DeleteMessageForMeRequest request)
+        {
+            if (request == null ||
+                string.IsNullOrWhiteSpace(request.MessageId) ||
+                request.IsRevoked)
             {
                 return;
             }
 
             string canonical = _jids.GetCanonicalJid(
-                string.IsNullOrWhiteSpace(chatJid) ? message.RemoteJid : chatJid);
+                string.IsNullOrWhiteSpace(request.ChatJid) ? request.RemoteJid : request.ChatJid);
             if (string.IsNullOrWhiteSpace(canonical))
             {
                 return;
             }
 
-            long timestampSeconds = ToUnixSeconds(message.Timestamp);
-            bool deleteMedia = message.IsImage ||
-                               message.IsVideo ||
-                               message.IsGif ||
-                               message.IsAudio ||
-                               message.IsDocument ||
-                               message.IsSticker;
+            long timestampSeconds = ToUnixSeconds(request.TimestampUtc);
 
             if (_wire != null && _wire.CanSendDeleteForMe)
             {
@@ -2364,29 +2462,29 @@ namespace Unison.WhatsAppClient.Messages
                 {
                     await _wire.DeleteMessageForMeAsync(
                             canonical,
-                            message.Id,
-                            fromMe: message.IsFromMe,
+                            request.MessageId,
+                            fromMe: request.IsFromMe,
                             timestampSeconds,
-                            deleteMedia)
+                            request.DeleteMedia)
                         .ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
                     Debug.WriteLine(
-                        "[MessageFacade] deleteForMe patch failed for " + message.Id + ": " + ex.Message);
+                        "[MessageFacade] deleteForMe patch failed for " + request.MessageId + ": " + ex.Message);
                     _diagnostics?.RecordException(
                         "messages",
                         "delete-for-me-patch-failed",
                         ex,
-                        "messageId=" + message.Id + "; chatJid=" + canonical);
+                        "messageId=" + request.MessageId + "; chatJid=" + canonical);
                 }
             }
 
-            await ApplyAppStateDeleteMessageAsync(canonical, message.Id).ConfigureAwait(false);
+            await ApplyAppStateDeleteMessageAsync(canonical, request.MessageId).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
-        public async Task DeleteMessageForEveryoneAsync(
+        public Task DeleteMessageForEveryoneAsync(
             string chatJid,
             ChatMessage message,
             bool isGroupChat,
@@ -2397,6 +2495,36 @@ namespace Unison.WhatsAppClient.Messages
                     isGroupChat,
                     viewerIsGroupAdmin,
                     DateTime.UtcNow))
+            {
+                return Task.CompletedTask;
+            }
+
+            return DeleteMessageForEveryoneAsync(
+                MessageTargetRequestMapper.ToDeleteForEveryone(
+                    chatJid,
+                    message,
+                    isGroupChat,
+                    viewerIsGroupAdmin));
+        }
+
+        /// <inheritdoc />
+        public async Task DeleteMessageForEveryoneAsync(DeleteMessageForEveryoneRequest request)
+        {
+            if (request == null ||
+                string.IsNullOrWhiteSpace(request.MessageId) ||
+                request.IsRevoked)
+            {
+                return;
+            }
+
+            if (!MessageDeleteEligibility.IsWithinDeleteForEveryoneWindow(
+                    request.TimestampUtc,
+                    DateTime.UtcNow))
+            {
+                return;
+            }
+
+            if (!request.IsFromMe && !(request.IsGroupChat && request.ViewerIsGroupAdmin))
             {
                 return;
             }
@@ -2409,7 +2537,7 @@ namespace Unison.WhatsAppClient.Messages
             }
 
             string canonical = _jids.GetCanonicalJid(
-                string.IsNullOrWhiteSpace(chatJid) ? message.RemoteJid : chatJid);
+                string.IsNullOrWhiteSpace(request.ChatJid) ? request.RemoteJid : request.ChatJid);
             if (string.IsNullOrWhiteSpace(canonical))
             {
                 return;
@@ -2417,15 +2545,15 @@ namespace Unison.WhatsAppClient.Messages
 
             var key = new MessageKey
             {
-                RemoteJid = string.IsNullOrWhiteSpace(message.RemoteJid)
+                RemoteJid = string.IsNullOrWhiteSpace(request.RemoteJid)
                     ? canonical
-                    : JidHelper.Normalize(message.RemoteJid),
-                FromMe = message.IsFromMe,
-                Id = message.Id
+                    : JidHelper.Normalize(request.RemoteJid),
+                FromMe = request.IsFromMe,
+                Id = request.MessageId
             };
-            if (!string.IsNullOrWhiteSpace(message.ParticipantJid))
+            if (!string.IsNullOrWhiteSpace(request.ParticipantJid))
             {
-                key.Participant = message.ParticipantJid;
+                key.Participant = request.ParticipantJid;
             }
 
             try
@@ -2435,16 +2563,16 @@ namespace Unison.WhatsAppClient.Messages
             catch (Exception ex)
             {
                 Debug.WriteLine(
-                    "[MessageFacade] deleteForEveryone failed for " + message.Id + ": " + ex.Message);
+                    "[MessageFacade] deleteForEveryone failed for " + request.MessageId + ": " + ex.Message);
                 _diagnostics?.RecordException(
                     "messages",
                     "delete-for-everyone-failed",
                     ex,
-                    "messageId=" + message.Id + "; chatJid=" + canonical);
+                    "messageId=" + request.MessageId + "; chatJid=" + canonical);
                 throw;
             }
 
-            await ApplyIncomingRevocationAsync(canonical, message.Id).ConfigureAwait(false);
+            await ApplyIncomingRevocationAsync(canonical, request.MessageId).ConfigureAwait(false);
         }
 
         private static long ToUnixSeconds(DateTime timestamp)
@@ -3251,7 +3379,7 @@ namespace Unison.WhatsAppClient.Messages
                 IncomingEnvelopeDisposition.ClassifyAddress(request.FromJid) == IncomingEnvelopeKind.StatusBroadcast)
             {
                 trace?.Mark("status");
-                IStatusService status = _resolveStatus();
+                IStatusWireIngress status = _resolveStatus();
                 if (status != null)
                 {
                     await status.IngestLiveFromDecryptedAsync(new IncomingLiveStatusRequest
@@ -3477,7 +3605,9 @@ namespace Unison.WhatsAppClient.Messages
                 return false;
             }
 
-            return await ApplyIncomingReactionFromEnvelopeAsync(
+            // Consume even when EncReaction cannot map yet — never fall through to
+            // ProcessIncomingChatContent (would toast / invent a row).
+            await ApplyIncomingReactionFromEnvelopeAsync(
                     message,
                     chatJid,
                     messageId,
@@ -3487,6 +3617,7 @@ namespace Unison.WhatsAppClient.Messages
                     selfDisplayName,
                     timestampUtc)
                 .ConfigureAwait(false);
+            return true;
         }
 
         /// <inheritdoc />
@@ -3503,6 +3634,21 @@ namespace Unison.WhatsAppClient.Messages
             string selfFallback = _strings != null
                 ? _strings.Get("Chat_SelfFallbackName", "You")
                 : "You";
+
+            // Verified / push names must land even when the body is a business shell we
+            // cannot yet render — otherwise official accounts stay nameless after history.
+            string nameFromMsg = request.VerifiedName ?? request.PushName;
+            if (!string.IsNullOrEmpty(nameFromMsg))
+            {
+                trace?.Mark("push-name");
+                IContactService contacts = _resolveContacts();
+                contacts?.AcceptIncomingPushName(
+                    nameFromMsg,
+                    request.EnvelopeIsFromMe,
+                    request.ParticipantJid,
+                    request.FromJid,
+                    request.IsOffline);
+            }
 
             trace?.Mark("render");
             MessageRenderInfo renderInfo = MessageRenderReader.Read(
@@ -3526,18 +3672,6 @@ namespace Unison.WhatsAppClient.Messages
             }
 
             string content = renderInfo.Content;
-            string nameFromMsg = request.VerifiedName ?? request.PushName;
-            if (!string.IsNullOrEmpty(nameFromMsg))
-            {
-                trace?.Mark("push-name");
-                IContactService contacts = _resolveContacts();
-                contacts?.AcceptIncomingPushName(
-                    nameFromMsg,
-                    request.EnvelopeIsFromMe,
-                    request.ParticipantJid,
-                    request.FromJid,
-                    request.IsOffline);
-            }
 
             trace?.Mark("sender-names");
             string participantJid = JidHelper.Normalize(request.ParticipantJid);
@@ -4245,10 +4379,20 @@ namespace Unison.WhatsAppClient.Messages
         }
 
         /// <inheritdoc />
-        /// <inheritdoc />
-        public async Task<bool> TryReactAsync(string chatJid, ChatMessage message, string emoji)
+        public Task<bool> TryReactAsync(string chatJid, ChatMessage message, string emoji)
         {
             if (message == null || string.IsNullOrWhiteSpace(message.Id))
+            {
+                return Task.FromResult(false);
+            }
+
+            return TryReactAsync(MessageTargetRequestMapper.ToReact(chatJid, message, emoji));
+        }
+
+        /// <inheritdoc />
+        public async Task<bool> TryReactAsync(ReactToMessageRequest request)
+        {
+            if (request == null || string.IsNullOrWhiteSpace(request.MessageId))
             {
                 return false;
             }
@@ -4269,7 +4413,7 @@ namespace Unison.WhatsAppClient.Messages
             }
 
             string canonical = _jids.GetCanonicalJid(
-                string.IsNullOrWhiteSpace(chatJid) ? message.RemoteJid : chatJid);
+                string.IsNullOrWhiteSpace(request.ChatJid) ? request.RemoteJid : request.ChatJid);
             if (string.IsNullOrWhiteSpace(canonical))
             {
                 return false;
@@ -4277,32 +4421,32 @@ namespace Unison.WhatsAppClient.Messages
 
             var key = new MessageKey
             {
-                RemoteJid = string.IsNullOrWhiteSpace(message.RemoteJid)
+                RemoteJid = string.IsNullOrWhiteSpace(request.RemoteJid)
                     ? canonical
-                    : JidHelper.Normalize(message.RemoteJid),
-                FromMe = message.IsFromMe,
-                Id = message.Id
+                    : JidHelper.Normalize(request.RemoteJid),
+                FromMe = request.IsFromMe,
+                Id = request.MessageId
             };
-            if (!string.IsNullOrWhiteSpace(message.ParticipantJid))
+            if (!string.IsNullOrWhiteSpace(request.ParticipantJid))
             {
-                key.Participant = message.ParticipantJid;
+                key.Participant = request.ParticipantJid;
             }
 
             try
             {
-                await _wire.SendReactionMessageAsync(canonical, key, emoji ?? string.Empty)
+                await _wire.SendReactionMessageAsync(canonical, key, request.Emoji ?? string.Empty)
                     .ConfigureAwait(false);
                 return true;
             }
             catch (Exception ex)
             {
                 Debug.WriteLine(
-                    "[MessageFacade] TryReactAsync failed for " + message.Id + ": " + ex.Message);
+                    "[MessageFacade] TryReactAsync failed for " + request.MessageId + ": " + ex.Message);
                 _diagnostics?.RecordException(
                     "messages",
                     "react-send-failed",
                     ex,
-                    "messageId=" + message.Id + "; chatJid=" + canonical);
+                    "messageId=" + request.MessageId + "; chatJid=" + canonical);
                 return false;
             }
         }
@@ -4316,7 +4460,8 @@ namespace Unison.WhatsAppClient.Messages
 
             foreach (CallEventNotifyRequest callEvent in events)
             {
-                if (callEvent == null || string.IsNullOrWhiteSpace(callEvent.ChatJid))
+                if (callEvent == null || callEvent.IsSignalingControl ||
+                    string.IsNullOrWhiteSpace(callEvent.ChatJid))
                 {
                     continue;
                 }
@@ -4364,7 +4509,9 @@ namespace Unison.WhatsAppClient.Messages
                         CallId = callEvent.CallId,
                         CanonicalJid = chatJid,
                         Direction = direction,
-                        DirectionGlyph = Unison.Core.Helpers.Calls.CallDirectionGlyphs.For(direction),
+                        DirectionGlyph = Unison.Core.Helpers.Calls.CallDirectionGlyphs.For(
+                            direction,
+                            callEvent.IsVideo),
                         ChromeKind = kind,
                         IsVideo = callEvent.IsVideo,
                         DurationSeconds = callEvent.DurationSeconds,
@@ -4410,11 +4557,14 @@ namespace Unison.WhatsAppClient.Messages
                     Content = content,
                     Timestamp = stamp,
                     IsFromMe = callerIsSelf,
+                    IsCallVideo = callEvent.IsVideo,
                     CallChromeKind = kind,
                     CallDurationSeconds = callEvent.DurationSeconds,
                     CallTitle = title,
                     CallSubtitle = subtitle,
-                    CallGlyph = Unison.Core.Helpers.Calls.CallDirectionGlyphs.For(direction)
+                    CallGlyph = Unison.Core.Helpers.Calls.CallDirectionGlyphs.For(
+                        direction,
+                        callEvent.IsVideo)
                 };
 
                 IncomingTimelineAcceptResult timeline =
@@ -4487,7 +4637,8 @@ namespace Unison.WhatsAppClient.Messages
                 body,
                 chatJid,
                 updateLiveTile: tile,
-                isFavorite: isFavorite);
+                isFavorite: isFavorite,
+                isVideo: callEvent.IsVideo);
         }
 
         private string ResolveCallAlertTitle(string chatJid, ChatItem existingChat)
@@ -4532,10 +4683,18 @@ namespace Unison.WhatsAppClient.Messages
         {
             if (kind == CallEventChromeKind.Incoming)
             {
+                if (isVideo)
+                {
+                    return _strings?.Get(
+                               "Notification_IncomingVideoCallBody",
+                               "Video call — answer on your phone")
+                           ?? "Video call — answer on your phone";
+                }
+
                 return _strings?.Get(
-                           "Notification_IncomingCallBody",
-                           "Incoming Call (Answer on Primary Phone)")
-                       ?? "Incoming Call (Answer on Primary Phone)";
+                           "Notification_IncomingVoiceCallBody",
+                           "Voice call")
+                       ?? "Voice call";
             }
 
             if (kind == CallEventChromeKind.Missed)
