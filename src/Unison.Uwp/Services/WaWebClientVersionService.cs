@@ -39,16 +39,20 @@ namespace Unison.Uwp.Services
 
         public int[] ResolveForConnect()
         {
+            // Pinned to the embedded version. 2.3000.1057620564 (fetched from Baileys) makes the
+            // server answer the prekey fetch (encrypt get) with 400, so 1:1 sends fail. A value
+            // an earlier build cached is reset so installs that already bumped recover.
             string raw = _settings.Get<string>(LocalSettingsConstants.WaWebClientVersion);
-            int[] version = WaWebClientVersion.Resolve(raw);
-            if (!WaWebClientVersion.TryParse(raw, out _))
+            int[] version = (int[])WaWebClientVersion.Default.Clone();
+            string formatted = WaWebClientVersion.Format(version);
+            if (!WaWebClientVersion.TryParse(raw, out int[] cached) ||
+                !WaWebClientVersion.Equals(cached, version))
             {
-                string formatted = WaWebClientVersion.Format(version);
                 _settings.Set(LocalSettingsConstants.WaWebClientVersion, formatted);
                 _diagnostics.Write(
                     "connection",
                     "wa-web-version-seeded",
-                    "version=" + formatted + "; source=embedded-default");
+                    "version=" + formatted + "; source=embedded-default; previous=" + (raw ?? ""));
             }
 
             return version;
