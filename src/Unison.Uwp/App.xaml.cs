@@ -1403,12 +1403,11 @@ namespace Unison.Uwp
 #endif
             RuntimeDiagnosticsService.Instance.AttachSnapshotSource(whatsAppImpl);
 
-            // Seed LocalSettings WaWebClientVersion from embedded default if empty, then
-            // refresh from Baileys baileys-version.json (bump applies on next connect).
+            // Seed LocalSettings WaWebClientVersion with the pinned embedded version. The
+            // Baileys refresh stays off: its 2.3000.1057620564 breaks the prekey fetch (400).
             IWaWebClientVersionService waWebVersion =
                 Services.GetRequiredService<IWaWebClientVersionService>();
             waWebVersion.ResolveForConnect();
-            _ = waWebVersion.RefreshFromRemoteAsync();
         }
 
         /// <summary>
