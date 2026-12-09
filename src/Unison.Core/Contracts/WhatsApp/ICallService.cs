@@ -50,8 +50,8 @@ namespace Unison.Core.Contracts.WhatsApp
         Task EndActiveCallAsync(CancellationToken cancellationToken = default(CancellationToken));
 
         /// <summary>
-        /// Accepts an inbound ring (meowcaller): phase → Connecting and arms deferred accept;
-        /// the accept stanza goes out on the caller's first <c>mute_v2</c>.
+        /// Accepts an inbound ring (meowcaller): phase → Connecting and the accept stanza goes
+        /// out at once, without waiting for the caller's <c>mute_v2</c>.
         /// Media/engine still gated by <see cref="IsMediaAvailable"/>. No-op when nothing is ringing.
         /// </summary>
         Task AnswerActiveCallAsync(CancellationToken cancellationToken = default(CancellationToken));

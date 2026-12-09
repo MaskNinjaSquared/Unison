@@ -178,12 +178,27 @@ namespace Unison.Socket.Notifications
             {
                 RelayId = AttrUInt(te2, "relay_id"),
                 RelayName = te2.GetAttribute("relay_name") ?? string.Empty,
-                TokenId = AttrUInt(te2, "token_id"),
+                TokenId = RelayTokenId(te2),
                 AuthTokenId = AttrUInt(te2, "auth_token_id"),
                 IsFna = te2.GetAttribute("is_fna") == "1",
                 Ipv4 = address[0] + "." + address[1] + "." + address[2] + "." + address[3],
                 Port = (address[4] << 8) | address[5]
             };
+        }
+
+        /// <summary>
+        /// A cross-region relay names its token with xtoken_id. Defaulting it to 0 signs the
+        /// allocate with another relay's token, which the relay refuses with 452.
+        /// </summary>
+        private static uint RelayTokenId(BinaryNode te2)
+        {
+            uint value;
+            if (uint.TryParse(te2.GetAttribute("token_id"), NumberStyles.Integer, CultureInfo.InvariantCulture, out value))
+            {
+                return value;
+            }
+
+            return AttrUInt(te2, "xtoken_id");
         }
 
         private static uint DecodeLatency(string encoded)

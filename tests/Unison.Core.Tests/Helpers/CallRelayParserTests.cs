@@ -89,6 +89,24 @@ namespace Unison.Core.Tests.Helpers
         }
 
         [Fact]
+        public void Cross_region_te2_uses_xtoken_id_when_token_id_is_absent()
+        {
+            var relay = Node(
+                "relay",
+                null,
+                new List<BinaryNode>
+                {
+                    Node("te2", A("relay_name", "xregion", "xtoken_id", "3", "auth_token_id", "1"), new byte[] { 10, 0, 0, 2, 0x0D, 0x96 }),
+                    Node("te2", A("relay_name", "both", "token_id", "2", "xtoken_id", "5"), new byte[] { 10, 0, 0, 3, 0x0D, 0x96 })
+                });
+
+            CallRelayInfo info = CallRelayParser.FindRelay(relay);
+
+            Assert.Equal(3u, info.Endpoints[0].TokenId);
+            Assert.Equal(2u, info.Endpoints[1].TokenId);
+        }
+
+        [Fact]
         public void No_relay_child_returns_null()
         {
             Assert.Null(CallRelayParser.FindRelay(Node("offer", null, new List<BinaryNode> { Node("audio") })));

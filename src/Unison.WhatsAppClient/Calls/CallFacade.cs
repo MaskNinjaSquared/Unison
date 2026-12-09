@@ -32,13 +32,6 @@ namespace Unison.WhatsAppClient.Calls
         private readonly Func<string> _selfLid;
         private readonly object _gate = new object();
         private ActiveCallSnapshot _active;
-        /// <summary>meowcaller acceptPending — accept stanza waits for caller mute_v2.</summary>
-        private string _acceptPendingCallId;
-        /// <summary>
-        /// Caller mute_v2 arrived while still Ringing (before Answer). Answer must send
-        /// accept immediately — waiting for another mute_v2 leaves the peer in transport loop.
-        /// </summary>
-        private string _inboundMuteV2SeenCallId;
         /// <summary>callKey + relay for <see cref="_active"/>; stale once _active changes call.</summary>
         private CallMediaHints _activeHints;
         private CallEngine _engine;
@@ -198,7 +191,6 @@ namespace Unison.WhatsAppClient.Calls
                     isInbound: false,
                     isVideo: false,
                     ActiveCallPhase.Dialing);
-                _acceptPendingCallId = null;
                 _activeHints = offer.CallKey != null
                     ? new CallMediaHints { CallKey = offer.CallKey }
                     : null;
@@ -252,7 +244,7 @@ namespace Unison.WhatsAppClient.Calls
                 }
                 else
                 {
-                    // meowcaller hangup: terminate whether or not deferred accept already went out.
+                    // meowcaller hangup: terminate once answered, even if the accept send failed.
                     await HangupAsync(ending.CallId, toJid, creator, null, cancellationToken)
                         .ConfigureAwait(false);
                 }
@@ -267,16 +259,6 @@ namespace Unison.WhatsAppClient.Calls
             {
                 lock (_gate)
                 {
-                    if (string.Equals(_acceptPendingCallId, ending.CallId, StringComparison.Ordinal))
-                    {
-                        _acceptPendingCallId = null;
-                    }
-
-                    if (string.Equals(_inboundMuteV2SeenCallId, ending.CallId, StringComparison.Ordinal))
-                    {
-                        _inboundMuteV2SeenCallId = null;
-                    }
-
                     if (_active != null &&
                         string.Equals(_active.CallId, ending.CallId, StringComparison.Ordinal))
                     {
@@ -293,10 +275,9 @@ namespace Unison.WhatsAppClient.Calls
 
         public Task AnswerActiveCallAsync(CancellationToken cancellationToken = default(CancellationToken))
         {
-            // meowcaller answer: phase → Connecting + acceptPending; accept stanza waits for mute_v2
-            // — unless mute_v2 already arrived while ringing (caller media starts before we tap).
+            // meowcaller answer: phase → Connecting and the accept goes out now. Holding it for
+            // the caller's mute_v2 never accepts a caller that sends none.
             ActiveCallSnapshot pending;
-            bool muteAlreadySeen;
             bool mediaAlreadyReady;
             lock (_gate)
             {
@@ -308,12 +289,6 @@ namespace Unison.WhatsAppClient.Calls
                     return Task.CompletedTask;
                 }
 
-                muteAlreadySeen = string.Equals(
-                    _inboundMuteV2SeenCallId,
-                    ringing.CallId,
-                    StringComparison.Ordinal);
-                _inboundMuteV2SeenCallId = null;
-                _acceptPendingCallId = muteAlreadySeen ? null : ringing.CallId;
                 // first_rtp_in often lands while still Ringing (preaccept media); mirror
                 // outbound OnPeerAccepted so we do not stick on Connecting with no clock.
                 mediaAlreadyReady = _engine != null && _engine.IsMediaReady;
@@ -326,18 +301,10 @@ namespace Unison.WhatsAppClient.Calls
                 Note("answer + media already ready → Active callId=" + pending.CallId);
             }
 
-            if (muteAlreadySeen)
-            {
-                Note("answer + prior mute_v2 → accept now callId=" + pending.CallId);
-                RaiseChanged();
-                KickRelayMedia();
-                _ = SendDeferredAcceptAsync(pending);
-                return Task.CompletedTask;
-            }
-
-            Note("answer pending callId=" + pending.CallId + " (await mute_v2 for accept)");
+            Note("answer → accept now callId=" + pending.CallId);
             RaiseChanged();
             KickRelayMedia();
+            _ = SendAcceptAsync(pending);
             return Task.CompletedTask;
         }
 
@@ -470,8 +437,6 @@ namespace Unison.WhatsAppClient.Calls
                             isVideo: callEvent.IsVideo,
                             ActiveCallPhase.Ringing,
                             signalingToJid: wireTo);
-                        _acceptPendingCallId = null;
-                        _inboundMuteV2SeenCallId = null;
                         _activeHints = null;
                         ResetOutboundMuteGate();
                         stop = _engine;
@@ -514,8 +479,6 @@ namespace Unison.WhatsAppClient.Calls
                             " reason=" + (callEvent.Reason ?? "-") +
                             " phase=" + (_active != null ? _active.Phase.ToString() : "-"));
                         _active = null;
-                        _acceptPendingCallId = null;
-                        _inboundMuteV2SeenCallId = null;
                         _activeHints = null;
                         ResetOutboundMuteGate();
                         stop = _engine;
@@ -565,7 +528,7 @@ namespace Unison.WhatsAppClient.Calls
         }
 
         /// <summary>
-        /// mute_v2 → deferred accept; relaylatency → echo probes; relay/transport → merge +
+        /// mute_v2 → peer mute state; relaylatency → echo probes; relay/transport → merge +
         /// maybeStartMedia (meowcaller: media once callKey + relay endpoints are known).
         /// Peer signals while we are still Dialing extend the outbound dial watchdog.
         /// </summary>
@@ -615,21 +578,8 @@ namespace Unison.WhatsAppClient.Calls
 
             if (string.Equals(callEvent.ActionTag, "mute_v2", StringComparison.OrdinalIgnoreCase))
             {
-                // meowcaller: onMuteStateFn on every mute_v2; the first one with
-                // acceptPending also sends the deferred accept. If we are still
-                // Ringing, latch so Answer can accept without waiting for a second mute.
-                bool sendAccept = TryBeginDeferredAccept(callEvent.CallId, out ActiveCallSnapshot pendingAccept);
-                if (!sendAccept)
-                {
-                    LatchInboundMuteV2IfRinging(callEvent.CallId);
-                }
-
+                // meowcaller: onMuteStateFn on every mute_v2.
                 ApplyRemoteMuteState(callEvent.MuteState, callEvent.CallId);
-                if (sendAccept)
-                {
-                    _ = SendDeferredAcceptAsync(pendingAccept);
-                }
-
                 return;
             }
 
@@ -861,46 +811,6 @@ namespace Unison.WhatsAppClient.Calls
             !string.IsNullOrWhiteSpace(callId) &&
             string.Equals(_active.CallId, callId.Trim(), StringComparison.Ordinal);
 
-        /// <summary>True when this mute_v2 should send the deferred accept stanza.</summary>
-        private bool TryBeginDeferredAccept(string callId, out ActiveCallSnapshot pending)
-        {
-            lock (_gate)
-            {
-                if (string.IsNullOrWhiteSpace(_acceptPendingCallId) ||
-                    _active == null ||
-                    !string.Equals(_acceptPendingCallId, _active.CallId, StringComparison.Ordinal) ||
-                    (!string.IsNullOrWhiteSpace(callId) &&
-                     !string.Equals(_acceptPendingCallId, callId, StringComparison.Ordinal)))
-                {
-                    pending = null;
-                    return false;
-                }
-
-                pending = _active;
-                _acceptPendingCallId = null;
-                _inboundMuteV2SeenCallId = null;
-                return true;
-            }
-        }
-
-        private void LatchInboundMuteV2IfRinging(string callId)
-        {
-            lock (_gate)
-            {
-                if (_active == null ||
-                    !_active.IsInbound ||
-                    _active.Phase != ActiveCallPhase.Ringing ||
-                    string.IsNullOrWhiteSpace(callId) ||
-                    !string.Equals(_active.CallId, callId.Trim(), StringComparison.Ordinal))
-                {
-                    return;
-                }
-
-                _inboundMuteV2SeenCallId = _active.CallId;
-                Note("mute_v2 latched while ringing callId=" + _active.CallId);
-            }
-        }
-
         /// <summary>True when the stanza from=/caller is our LID account (any device).</summary>
         private bool IsEventFromSelfAccount(CallEventNotifyRequest callEvent)
         {
@@ -924,14 +834,14 @@ namespace Unison.WhatsAppClient.Calls
                    CallMediaIdentity.IsSameLidAccount(callEvent.ChatJid, selfLid);
         }
 
-        private async Task SendDeferredAcceptAsync(ActiveCallSnapshot pending)
+        private async Task SendAcceptAsync(ActiveCallSnapshot pending)
         {
             if (pending == null)
             {
                 return;
             }
 
-            Note("mute_v2 → deferred accept callId=" + pending.CallId + " to=" + WireTo(pending));
+            Note("accept callId=" + pending.CallId + " to=" + WireTo(pending));
             try
             {
                 await _signaling.AcceptAsync(
@@ -940,11 +850,11 @@ namespace Unison.WhatsAppClient.Calls
                     WireCreator(pending),
                     pending.IsVideo,
                     CancellationToken.None).ConfigureAwait(false);
-                Note("deferred accept sent callId=" + pending.CallId);
+                Note("accept sent callId=" + pending.CallId);
             }
             catch (Exception ex)
             {
-                Note("deferred accept failed callId=" + pending.CallId + " — " + ex.Message);
+                Note("accept failed callId=" + pending.CallId + " — " + ex.Message);
             }
         }
 
