@@ -132,7 +132,7 @@ namespace Unison.Core.Tests.Voip
         }
 
         [Fact]
-        public async Task Answer_while_ringing_defers_accept_until_mute_v2()
+        public async Task Answer_while_ringing_sends_accept_without_waiting_for_mute_v2()
         {
             var channel = new NullCallSignalingChannel();
             var facade = Create(channel);
@@ -142,7 +142,7 @@ namespace Unison.Core.Tests.Voip
 
             Assert.NotNull(facade.ActiveCall);
             Assert.Equal(ActiveCallPhase.Connecting, facade.ActiveCall.Phase);
-            Assert.Equal(0, channel.AcceptCount);
+            Assert.Equal(1, channel.AcceptCount);
             Assert.Equal(WireFrom, channel.LastToJid);
 
             facade.NotifyCallEvents(new[]
@@ -151,7 +151,6 @@ namespace Unison.Core.Tests.Voip
             });
 
             Assert.Equal(1, channel.AcceptCount);
-            Assert.Equal(WireFrom, channel.LastToJid);
         }
 
         [Fact]
@@ -178,7 +177,7 @@ namespace Unison.Core.Tests.Voip
         }
 
         [Fact]
-        public async Task Deferred_accept_mute_v2_also_applies_peer_mute_state()
+        public async Task Mute_v2_after_answer_applies_peer_mute_state()
         {
             var channel = new NullCallSignalingChannel();
             var facade = Create(channel);
@@ -241,7 +240,7 @@ namespace Unison.Core.Tests.Voip
         }
 
         [Fact]
-        public async Task End_after_answer_terminates_without_waiting_for_accept()
+        public async Task End_after_answer_terminates_instead_of_rejecting()
         {
             var channel = new NullCallSignalingChannel();
             var facade = Create(channel);
@@ -250,7 +249,7 @@ namespace Unison.Core.Tests.Voip
 
             await facade.EndActiveCallAsync();
 
-            Assert.Equal(0, channel.AcceptCount);
+            Assert.Equal(1, channel.AcceptCount);
             Assert.Equal(0, channel.RejectCount);
             Assert.Equal(1, channel.TerminateCount);
             Assert.Equal(WireFrom, channel.LastToJid);

@@ -12,6 +12,7 @@ namespace Unison.Voip.Engine.Relay.Sctp
         public const byte Shutdown = 7;
         public const byte CookieEcho = 10;
         public const byte CookieAck = 11;
+        public const byte ForwardTsn = 192;
     }
 
     public static class SctpPayloadProtocol

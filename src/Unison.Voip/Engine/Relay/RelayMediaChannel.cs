@@ -79,7 +79,7 @@ namespace Unison.Voip.Engine.Relay
                         cancellationToken).ConfigureAwait(false);
 
                     var bytes = new DtlsByteTransport(dtls);
-                    var sctp = new SctpAssociation(bytes, isClient: true);
+                    var sctp = new SctpAssociation(new QueuedByteTransport(bytes), isClient: true);
                     await sctp.ConnectAsync(cancellationToken).ConfigureAwait(false);
                     DataChannel channel = sctp.OpenDataChannel(0, RelayPacketClassifier.DataChannelLabel);
                     return new RelayMediaChannel(udp, dtls, bytes, sctp, channel, ownsUdp);
@@ -113,7 +113,7 @@ namespace Unison.Voip.Engine.Relay
                 cancellationToken).ConfigureAwait(false);
 
             var bytes = new DtlsByteTransport(dtls);
-            var sctp = new SctpAssociation(bytes, isClient: false);
+            var sctp = new SctpAssociation(new QueuedByteTransport(bytes), isClient: false);
             Task accept = sctp.AcceptAsync(cancellationToken);
             await accept.ConfigureAwait(false);
             DataChannel channel = sctp.OpenDataChannel(0, RelayPacketClassifier.DataChannelLabel);

@@ -31,5 +31,15 @@ namespace Unison.WhatsAppClient.Abstractions
             Message.Types.StickerMessage sticker,
             string messageId,
             string chatJid);
+
+        /// <summary>
+        /// Materialize the embedded video/GIF jpegThumbnail into <see cref="ChatMessage.VideoPosterUri"/>.
+        /// Does not download the MP4 — that stays on <see cref="EnsureVideoAsync"/>.
+        /// </summary>
+        Task HydrateVideoAsync(
+            ChatMessage message,
+            Message.Types.VideoMessage video,
+            string messageId,
+            string chatJid);
     }
 }

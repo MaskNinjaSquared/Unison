@@ -55,5 +55,8 @@ namespace Unison.Voip.Engine.Relay
 
         /// <summary>Successfully decoded inbound audio frames. Interlocked.</summary>
         public int DecodedAudioFrames;
+
+        /// <summary>Authenticated RTP the decoder threw on (packet skipped). Interlocked.</summary>
+        public int DecodeFailCount;
     }
 }

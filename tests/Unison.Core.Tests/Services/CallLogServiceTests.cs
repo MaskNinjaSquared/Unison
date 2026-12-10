@@ -184,6 +184,29 @@ namespace Unison.Core.Tests.Services
             Assert.Equal(expected, CallDirectionMap.FromChrome(kind, callerIsSelf));
         }
 
+        [Fact]
+        public void CallDirectionMap_local_outbound_wins_over_peer_accept_from()
+        {
+            // Accept stanza from=peer would look Incoming without local dial origin.
+            Assert.Equal(
+                CallDirection.Outgoing,
+                CallDirectionMap.FromChrome(
+                    CallEventChromeKind.Completed,
+                    callerIsSelf: false,
+                    localIsInbound: false));
+        }
+
+        [Fact]
+        public void CallDirectionMap_local_inbound_completed_is_incoming()
+        {
+            Assert.Equal(
+                CallDirection.Incoming,
+                CallDirectionMap.FromChrome(
+                    CallEventChromeKind.Completed,
+                    callerIsSelf: false,
+                    localIsInbound: true));
+        }
+
         private sealed class StubJids : IJidResolver
         {
             public Dictionary<string, string> AliasMap { get; } =

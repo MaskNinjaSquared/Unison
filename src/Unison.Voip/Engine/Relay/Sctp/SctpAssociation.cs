@@ -3,6 +3,9 @@
 //
 // Minimal WebRTC SCTP association: INIT/COOKIE handshake, one DATA stream,
 // SACK, HEARTBEAT. Enough for WA's pre-negotiated DataChannel id=0.
+// The channel is unordered with no retransmissions (WA Web BASE_DATA_CHANNEL_OPTIONS
+// ordered:false, maxRetransmits:0): a TSN a SACK reports missing is abandoned and
+// skipped with FORWARD-TSN, never resent.
 // =============================================================================
 using System;
 using System.Collections.Generic;
@@ -27,6 +30,7 @@ namespace Unison.Voip.Engine.Relay.Sctp
         private uint _peerTag;
         private uint _nextTsn;
         private uint _cumulativePeerTsn;
+        private uint _forwardedTsn;
         private bool _established;
         private bool _peerTsnInit;
         private TaskCompletionSource<bool> _establishedTcs =
@@ -67,6 +71,7 @@ namespace Unison.Voip.Engine.Relay.Sctp
             _myInitialTsn = RandomUInt32();
             _localTag = _myInitiateTag;
             _nextTsn = _myInitialTsn;
+            _forwardedTsn = unchecked(_myInitialTsn - 1);
 
             byte[] init = SctpPacket.EncodeInit(
                 _localPort,
@@ -163,7 +168,8 @@ namespace Unison.Voip.Engine.Relay.Sctp
                 ppid,
                 payload,
                 beginning: true,
-                ending: true);
+                ending: true,
+                unordered: true);
             _transport.Send(packet, 0, packet.Length);
             return Task.CompletedTask;
         }
@@ -265,6 +271,10 @@ namespace Unison.Voip.Engine.Relay.Sctp
                         HandleData(chunk);
                         break;
                     case SctpChunkType.Sack:
+                        HandleSack(chunk);
+                        break;
+                    case SctpChunkType.ForwardTsn:
+                        HandleForwardTsn(chunk);
                         break;
                     case SctpChunkType.Heartbeat:
                         HandleHeartbeat(chunk);
@@ -290,6 +300,7 @@ namespace Unison.Voip.Engine.Relay.Sctp
             _myInitialTsn = RandomUInt32();
             _localTag = _myInitiateTag;
             _nextTsn = _myInitialTsn;
+            _forwardedTsn = unchecked(_myInitialTsn - 1);
             _cumulativePeerTsn = peerTsn;
             _peerTsnInit = true;
 
@@ -390,6 +401,62 @@ namespace Unison.Voip.Engine.Relay.Sctp
                 channel.Enqueue(payload);
             }
         }
+
+        private void HandleSack(SctpChunk chunk)
+        {
+            uint cumulativeAck;
+            uint highestReported;
+            if (!SctpPacket.TryReadSack(chunk.Value, out cumulativeAck, out highestReported))
+            {
+                return;
+            }
+
+            uint peerTag;
+            lock (_gate)
+            {
+                uint lastSent = unchecked(_nextTsn - 1);
+                if (!IsAfter(highestReported, cumulativeAck) ||
+                    IsAfter(highestReported, lastSent) ||
+                    !IsAfter(highestReported, _forwardedTsn))
+                {
+                    return;
+                }
+
+                _forwardedTsn = highestReported;
+                peerTag = _peerTag;
+            }
+
+            byte[] forward = SctpPacket.EncodeForwardTsn(_localPort, _remotePort, peerTag, highestReported);
+            _transport.Send(forward, 0, forward.Length);
+        }
+
+        private void HandleForwardTsn(SctpChunk chunk)
+        {
+            if (chunk.Value == null || chunk.Value.Length < 4)
+            {
+                return;
+            }
+
+            uint newCumulative = SctpPacket.ReadUInt32(chunk.Value, 0);
+            uint cumulative;
+            lock (_gate)
+            {
+                if (!_peerTsnInit || IsAfter(newCumulative, _cumulativePeerTsn))
+                {
+                    _cumulativePeerTsn = newCumulative;
+                    _peerTsnInit = true;
+                }
+
+                cumulative = _cumulativePeerTsn;
+            }
+
+            byte[] sack = SctpPacket.EncodeSack(_localPort, _remotePort, _peerTag, cumulative, aRwnd: 262144);
+            _transport.Send(sack, 0, sack.Length);
+        }
+
+        /// <summary>RFC 1982 serial-number "greater than" for 32-bit TSNs.</summary>
+        private static bool IsAfter(uint tsn, uint reference) =>
+            tsn != reference && unchecked(tsn - reference) < 0x80000000u;
 
         private void HandleHeartbeat(SctpChunk chunk)
         {

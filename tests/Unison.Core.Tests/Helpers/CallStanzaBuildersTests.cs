@@ -35,7 +35,7 @@ namespace Unison.Core.Tests.Helpers
             Assert.Equal("encopt", body[1].Tag);
             Assert.Equal("capability", body[2].Tag);
             Assert.Equal(
-                new byte[] { 0x01, 0x05, 0xf7, 0x09, 0xe4, 0xbb, 0x07 },
+                new byte[] { 0x01, 0x05, 0xf7, 0x09, 0xe0, 0xbb, 0x07 },
                 body[2].Content as byte[]);
         }
 

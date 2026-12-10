@@ -28,6 +28,10 @@ namespace Unison.Voip.Engine.Relay
         /// <summary>meowcaller periodic SRTCP SR+SDES interval (1.5 s).</summary>
         public static readonly TimeSpan DefaultSrtcpPeriod = TimeSpan.FromMilliseconds(1500);
 
+        private static readonly TimeSpan StatsDensePeriod = TimeSpan.FromSeconds(2);
+        private static readonly TimeSpan StatsSparsePeriod = TimeSpan.FromSeconds(10);
+        private static readonly TimeSpan StatsDenseWindow = TimeSpan.FromSeconds(20);
+
         public static readonly TimeSpan DefaultFrameInterval =
             TimeSpan.FromMilliseconds(AudioFrameFormat.FrameSamples * 1000.0 / AudioFrameFormat.SampleRate);
 
@@ -233,6 +237,7 @@ namespace Unison.Voip.Engine.Relay
                 CancellationToken ct = stop.Token;
                 // Watch completes after ~900ms — must not join WhenAny or it tears the call down.
                 Task silentWatch = SilentRelayWatchAsync(options, ct);
+                Task statsWatch = StatsWatchAsync(media, options, ct);
                 // meowcaller: reception reports feed the compound SR+SDES SRTCP.
                 var reception = new RtcpReceptionStatsSet();
                 MediaSrtcpReceiver srtcpRecv = null;
@@ -248,9 +253,11 @@ namespace Unison.Voip.Engine.Relay
                     RecvLoopAsync(channel, config, media, options, reception, srtcpRecv, ct),
                     KeepaliveLoopAsync(channel, allocate, options.KeepalivePeriod, ct)
                 };
+                var loopNames = new List<string> { "recv", "keepalive" };
                 if (sendLoop)
                 {
                     loops.Add(SendLoopAsync(channel, media, options, ct));
+                    loopNames.Add("send");
                 }
 
                 // SRTCP must NOT join WhenAny — a report fault must not tear down RTP
@@ -266,7 +273,20 @@ namespace Unison.Voip.Engine.Relay
                 }
 
                 Task first = await Task.WhenAny(loops).ConfigureAwait(false);
+                if (!cancellationToken.IsCancellationRequested)
+                {
+                    // Any loop ending stops them all; without this line media dies silently mid-call.
+                    Exception fault = first.Exception != null ? first.Exception.GetBaseException() : null;
+                    Note(
+                        options,
+                        "loop ended first=" + loopNames[loops.IndexOf(first)] +
+                        (fault != null
+                            ? " fault=" + fault.GetType().Name + ": " + fault.Message
+                            : " status=" + first.Status));
+                }
+
                 _ = silentWatch;
+                _ = statsWatch;
                 stop.Cancel();
                 try
                 {
@@ -480,6 +500,43 @@ namespace Unison.Voip.Engine.Relay
             }
         }
 
+        /// <summary>
+        /// Counters on their own timer, off the relay channel: when a call degrades, the
+        /// counter that stops climbing shows which direction froze.
+        /// </summary>
+        private static async Task StatsWatchAsync(
+            MediaPipeline media,
+            RelayMediaOptions options,
+            CancellationToken cancellationToken)
+        {
+            if (options == null)
+            {
+                return;
+            }
+
+            TimeSpan elapsed = TimeSpan.Zero;
+            try
+            {
+                while (!cancellationToken.IsCancellationRequested)
+                {
+                    TimeSpan step = elapsed < StatsDenseWindow ? StatsDensePeriod : StatsSparsePeriod;
+                    await Task.Delay(step, cancellationToken).ConfigureAwait(false);
+                    elapsed += step;
+                    Note(
+                        options,
+                        "stats t=" + (int)elapsed.TotalSeconds + "s" +
+                        " rx=" + Volatile.Read(ref options.RelayRxPackets) +
+                        " rtpSent=" + (media != null ? media.PacketsSent : 0) +
+                        " decoded=" + Volatile.Read(ref options.DecodedAudioFrames) +
+                        " unprotectFail=" + Volatile.Read(ref options.UnprotectFailCount) +
+                        " decodeFail=" + Volatile.Read(ref options.DecodeFailCount));
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+
         private static async Task RecvLoopAsync(
             IRelayMediaPipe channel,
             RelayMediaConfig config,
@@ -496,6 +553,7 @@ namespace Unison.Voip.Engine.Relay
             int readySignaled = 0;
             int firstPeerSrtcpNoted = 0;
             int peerSrtcpAuthFail = 0;
+            var playout = new PcmFrameRebuffer(AudioFrameFormat.FrameSamples);
             while (!cancellationToken.IsCancellationRequested)
             {
                 byte[] packet = await channel.RecvAsync(cancellationToken).ConfigureAwait(false);
@@ -538,6 +596,7 @@ namespace Unison.Voip.Engine.Relay
                             packet,
                             srtcpRecv,
                             reception,
+                            media != null ? media.Ssrc : 0,
                             options,
                             ref firstPeerSrtcpNoted,
                             ref peerSrtcpAuthFail);
@@ -548,6 +607,7 @@ namespace Unison.Voip.Engine.Relay
                             media,
                             options,
                             reception,
+                            playout,
                             cancellationToken,
                             firstUnprotectGate: () => Interlocked.Exchange(ref firstUnprotectNoted, 1) == 0,
                             readyGate: () => Interlocked.Exchange(ref readySignaled, 1) == 0)
@@ -562,6 +622,7 @@ namespace Unison.Voip.Engine.Relay
             byte[] packet,
             MediaSrtcpReceiver srtcpRecv,
             RtcpReceptionStatsSet reception,
+            uint localSsrc,
             RelayMediaOptions options,
             ref int firstPeerSrtcpNoted,
             ref int peerSrtcpAuthFail)
@@ -614,8 +675,10 @@ namespace Unison.Voip.Engine.Relay
 
             int noted = Interlocked.Increment(ref firstPeerSrtcpNoted);
             // firstPeerSrtcpNoted doubles as a 1-based counter after the first Exchange pattern;
-            // keep the first line plus sparse follow-ups (phone often sends RR before any SR).
-            if (noted == 1 || noted == 2 || noted == 5 || noted == 10 || (noted % 20) == 0)
+            // keep the first lines plus sparse follow-ups (phone often sends RR before any SR).
+            // fb= is what the phone reports about our stream: c208/rr naming "us" means our RTP
+            // reaches it; hseq should climb with our packetsSent.
+            if (noted <= 10 || (noted % 10) == 0)
             {
                 Note(
                     options,
@@ -627,7 +690,9 @@ namespace Unison.Voip.Engine.Relay
                     " index=" + index +
                     " pt=" + clearPt +
                     " " + DescribeRtcpPt(clearPt) +
-                    " " + srFate);
+                    " " + srFate +
+                    " local=" + localSsrc.ToString("X8") +
+                    " fb=" + RtcpPacket.DescribeFeedbackAbout(plain, localSsrc));
             }
         }
 
@@ -681,6 +746,7 @@ namespace Unison.Voip.Engine.Relay
             MediaPipeline media,
             RelayMediaOptions options,
             RtcpReceptionStatsSet reception,
+            PcmFrameRebuffer playout,
             CancellationToken cancellationToken,
             Func<bool> firstUnprotectGate,
             Func<bool> readyGate)
@@ -731,7 +797,27 @@ namespace Unison.Voip.Engine.Relay
                 return;
             }
 
-            float[] pcm = options.Decoder.Decode(payload);
+            // One undecodable packet is a gap; letting it fault the receive loop ends the call's media.
+            float[] pcm;
+            try
+            {
+                pcm = options.Decoder.Decode(payload);
+            }
+            catch (Exception ex)
+            {
+                int fails = Interlocked.Increment(ref options.DecodeFailCount);
+                if (fails == 1 || fails == 10 || fails == 50)
+                {
+                    Note(
+                        options,
+                        "rtp decode failed count=" + fails +
+                        " bytes=" + payload.Length +
+                        " — " + ex.GetType().Name + ": " + ex.Message);
+                }
+
+                return;
+            }
+
             if (pcm == null)
             {
                 return;
@@ -739,7 +825,10 @@ namespace Unison.Voip.Engine.Relay
 
             Interlocked.Increment(ref options.DecodedAudioFrames);
             SignalMediaReady(options, readyGate, "first RTP decoded (media ready)");
-            await options.Sink.WriteAsync(pcm, cancellationToken).ConfigureAwait(false);
+            foreach (float[] frame in playout.Push(pcm))
+            {
+                await options.Sink.WriteAsync(frame, cancellationToken).ConfigureAwait(false);
+            }
         }
 
         private static void SignalMediaReady(RelayMediaOptions options, Func<bool> readyGate, string detail)

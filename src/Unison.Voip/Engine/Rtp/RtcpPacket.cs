@@ -45,6 +45,7 @@ namespace Unison.Voip.Engine.Rtp
     public static class RtcpPacket
     {
         public const byte RtcpPtSr = 200;
+        public const byte RtcpPtRr = 201;
         public const byte RtcpPtSdes = 202;
         public const byte RtcpPtPsfb = 206;
         public const byte RtcpPtWaCompact = 208;
@@ -361,6 +362,66 @@ namespace Unison.Voip.Engine.Rtp
             }
             return false;
         }
+
+        /// <summary>
+        /// Diagnostic summary of what a peer compound RTCP says about localSsrc: the PT 208
+        /// compact target and any SR/RR reception block. "us" marks localSsrc.
+        /// </summary>
+        public static string DescribeFeedbackAbout(byte[] data, uint localSsrc)
+        {
+            var parts = new List<string>();
+            int offset = 0;
+            while (data != null && offset + 4 <= data.Length)
+            {
+                if (((data[offset] >> 6) & 0x03) != 2)
+                {
+                    break;
+                }
+
+                int packetLen = (RtpPacket.ReadUInt16(data, offset + 2) + 1) * 4;
+                if (packetLen < 8 || offset + packetLen > data.Length)
+                {
+                    break;
+                }
+
+                byte pt = data[offset + 1];
+                if (pt == RtcpPtWaCompact && packetLen >= 12)
+                {
+                    parts.Add("c208=" + DescribeSsrc(RtpPacket.ReadUInt32(data, offset + 8), localSsrc));
+                }
+                else if (pt == RtcpPtSr || pt == RtcpPtRr)
+                {
+                    int blocks = data[offset] & 0x1f;
+                    int block = offset + (pt == RtcpPtSr ? SenderReportLen : RtcpHeaderLen);
+                    for (int i = 0; i < blocks && block + ReceptionReportLen <= offset + packetLen; i++)
+                    {
+                        parts.Add(DescribeReceptionBlock(data, block, localSsrc));
+                        block += ReceptionReportLen;
+                    }
+                }
+
+                offset += packetLen;
+            }
+
+            return parts.Count == 0 ? "none" : string.Join(" ", parts);
+        }
+
+        private static string DescribeReceptionBlock(byte[] data, int block, uint localSsrc)
+        {
+            uint ssrc = RtpPacket.ReadUInt32(data, block);
+            if (ssrc != localSsrc)
+            {
+                return "rr=" + DescribeSsrc(ssrc, localSsrc);
+            }
+
+            int cumulative = (data[block + 5] << 16) | (data[block + 6] << 8) | data[block + 7];
+            return "rr=us lost=" + data[block + 4] + "/" + cumulative +
+                   " hseq=" + RtpPacket.ReadUInt32(data, block + 8) +
+                   " jit=" + RtpPacket.ReadUInt32(data, block + 12);
+        }
+
+        private static string DescribeSsrc(uint ssrc, uint localSsrc) =>
+            ssrc == localSsrc ? "us" : ssrc.ToString("X8");
 
         private static void AppendReceptionReport(List<byte> output, RtcpReceptionReport report)
         {

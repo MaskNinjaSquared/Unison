@@ -32,13 +32,6 @@ namespace Unison.WhatsAppClient.Calls
         private readonly Func<string> _selfLid;
         private readonly object _gate = new object();
         private ActiveCallSnapshot _active;
-        /// <summary>meowcaller acceptPending — accept stanza waits for caller mute_v2.</summary>
-        private string _acceptPendingCallId;
-        /// <summary>
-        /// Caller mute_v2 arrived while still Ringing (before Answer). Answer must send
-        /// accept immediately — waiting for another mute_v2 leaves the peer in transport loop.
-        /// </summary>
-        private string _inboundMuteV2SeenCallId;
         /// <summary>callKey + relay for <see cref="_active"/>; stale once _active changes call.</summary>
         private CallMediaHints _activeHints;
         private CallEngine _engine;
@@ -56,6 +49,13 @@ namespace Unison.WhatsAppClient.Calls
         private bool _outboundPeerPrepared;
         private string _lastCallTag;
         private string _lastCallDecision;
+        /// <summary>Last callId that reached Connecting/Active on this device (survives hangup).</summary>
+        private string _joinedCallId;
+        private DateTime? _joinedConnectedAtUtc;
+        private int _joinedDurationSeconds;
+        /// <summary>Last callId shown on the call screen + whether it was inbound (survives hangup).</summary>
+        private string _localCallId;
+        private bool _localCallIsInbound;
 
         public CallFacade(
             ICallSignalingChannel signaling,
@@ -86,6 +86,90 @@ namespace Unison.WhatsAppClient.Calls
                 {
                     return _active;
                 }
+            }
+        }
+
+        public bool WasJoinedOnThisDevice(string callId)
+        {
+            if (string.IsNullOrWhiteSpace(callId))
+            {
+                return false;
+            }
+
+            string id = callId.Trim();
+            lock (_gate)
+            {
+                if (_active != null &&
+                    string.Equals(_active.CallId, id, StringComparison.Ordinal) &&
+                    (_active.Phase == ActiveCallPhase.Connecting ||
+                     _active.Phase == ActiveCallPhase.Active))
+                {
+                    return true;
+                }
+
+                return string.Equals(_joinedCallId, id, StringComparison.Ordinal);
+            }
+        }
+
+        public int GetJoinedDurationSeconds(string callId)
+        {
+            if (string.IsNullOrWhiteSpace(callId))
+            {
+                return 0;
+            }
+
+            string id = callId.Trim();
+            lock (_gate)
+            {
+                if (!string.Equals(_joinedCallId, id, StringComparison.Ordinal))
+                {
+                    return 0;
+                }
+
+                if (_joinedDurationSeconds > 0)
+                {
+                    return _joinedDurationSeconds;
+                }
+
+                DateTime? connected = _active != null &&
+                    string.Equals(_active.CallId, id, StringComparison.Ordinal)
+                    ? _active.ConnectedAtUtc
+                    : _joinedConnectedAtUtc;
+                if (connected == null)
+                {
+                    return 0;
+                }
+
+                int seconds = (int)Math.Max(0, (_utcNow() - connected.Value).TotalSeconds);
+                return seconds;
+            }
+        }
+
+        public bool TryGetLocalCallIsInbound(string callId, out bool isInbound)
+        {
+            isInbound = false;
+            if (string.IsNullOrWhiteSpace(callId))
+            {
+                return false;
+            }
+
+            string id = callId.Trim();
+            lock (_gate)
+            {
+                if (_active != null &&
+                    string.Equals(_active.CallId, id, StringComparison.Ordinal))
+                {
+                    isInbound = _active.IsInbound;
+                    return true;
+                }
+
+                if (!string.Equals(_localCallId, id, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                isInbound = _localCallIsInbound;
+                return true;
             }
         }
 
@@ -198,12 +282,12 @@ namespace Unison.WhatsAppClient.Calls
                     isInbound: false,
                     isVideo: false,
                     ActiveCallPhase.Dialing);
-                _acceptPendingCallId = null;
+                NoteLocalOriginLocked(_active);
                 _activeHints = offer.CallKey != null
                     ? new CallMediaHints { CallKey = offer.CallKey }
                     : null;
                 stop = _engine;
-                _engine = new CallEngine(offer.CallId.Trim(), inbound: false);
+                _engine = CreateEngine(offer.CallId.Trim(), inbound: false);
                 dialing = _active;
                 _outboundDialDeadlineUtc = _utcNow() + ActiveCallEventPolicy.RingFreshWindow;
                 ResetOutboundMuteGate();
@@ -218,6 +302,17 @@ namespace Unison.WhatsAppClient.Calls
             // hang up on the wire when nobody answers — otherwise the screen dies with
             // no terminate and a second dial thinks nothing was up.
             _ = WatchOutboundDialAsync(dialing);
+        }
+
+        private CallEngine CreateEngine(string callId, bool inbound)
+        {
+            var engine = new CallEngine(callId, inbound);
+            engine.MediaLost = () =>
+            {
+                Note("media lost → end callId=" + callId);
+                _ = EndActiveCallAsync();
+            };
+            return engine;
         }
 
         public async Task EndActiveCallAsync(CancellationToken cancellationToken = default(CancellationToken))
@@ -252,7 +347,7 @@ namespace Unison.WhatsAppClient.Calls
                 }
                 else
                 {
-                    // meowcaller hangup: terminate whether or not deferred accept already went out.
+                    // meowcaller hangup: terminate once answered, even if the accept send failed.
                     await HangupAsync(ending.CallId, toJid, creator, null, cancellationToken)
                         .ConfigureAwait(false);
                 }
@@ -267,20 +362,10 @@ namespace Unison.WhatsAppClient.Calls
             {
                 lock (_gate)
                 {
-                    if (string.Equals(_acceptPendingCallId, ending.CallId, StringComparison.Ordinal))
-                    {
-                        _acceptPendingCallId = null;
-                    }
-
-                    if (string.Equals(_inboundMuteV2SeenCallId, ending.CallId, StringComparison.Ordinal))
-                    {
-                        _inboundMuteV2SeenCallId = null;
-                    }
-
                     if (_active != null &&
                         string.Equals(_active.CallId, ending.CallId, StringComparison.Ordinal))
                     {
-                        _active = null;
+                        ClearActiveRememberingJoinLocked();
                         _activeHints = null;
                         ResetOutboundMuteGate();
                     }
@@ -293,10 +378,9 @@ namespace Unison.WhatsAppClient.Calls
 
         public Task AnswerActiveCallAsync(CancellationToken cancellationToken = default(CancellationToken))
         {
-            // meowcaller answer: phase → Connecting + acceptPending; accept stanza waits for mute_v2
-            // — unless mute_v2 already arrived while ringing (caller media starts before we tap).
+            // meowcaller answer: phase → Connecting and the accept goes out now. Holding it for
+            // the caller's mute_v2 never accepts a caller that sends none.
             ActiveCallSnapshot pending;
-            bool muteAlreadySeen;
             bool mediaAlreadyReady;
             lock (_gate)
             {
@@ -308,16 +392,11 @@ namespace Unison.WhatsAppClient.Calls
                     return Task.CompletedTask;
                 }
 
-                muteAlreadySeen = string.Equals(
-                    _inboundMuteV2SeenCallId,
-                    ringing.CallId,
-                    StringComparison.Ordinal);
-                _inboundMuteV2SeenCallId = null;
-                _acceptPendingCallId = muteAlreadySeen ? null : ringing.CallId;
                 // first_rtp_in often lands while still Ringing (preaccept media); mirror
                 // outbound OnPeerAccepted so we do not stick on Connecting with no clock.
                 mediaAlreadyReady = _engine != null && _engine.IsMediaReady;
                 _active = ActiveCallMediaPhase.OnLocalAnswered(ringing, mediaAlreadyReady, _utcNow());
+                NoteJoinedLocked();
                 pending = _active;
             }
 
@@ -326,18 +405,10 @@ namespace Unison.WhatsAppClient.Calls
                 Note("answer + media already ready → Active callId=" + pending.CallId);
             }
 
-            if (muteAlreadySeen)
-            {
-                Note("answer + prior mute_v2 → accept now callId=" + pending.CallId);
-                RaiseChanged();
-                KickRelayMedia();
-                _ = SendDeferredAcceptAsync(pending);
-                return Task.CompletedTask;
-            }
-
-            Note("answer pending callId=" + pending.CallId + " (await mute_v2 for accept)");
+            Note("answer → accept now callId=" + pending.CallId);
             RaiseChanged();
             KickRelayMedia();
+            _ = SendAcceptAsync(pending);
             return Task.CompletedTask;
         }
 
@@ -470,12 +541,11 @@ namespace Unison.WhatsAppClient.Calls
                             isVideo: callEvent.IsVideo,
                             ActiveCallPhase.Ringing,
                             signalingToJid: wireTo);
-                        _acceptPendingCallId = null;
-                        _inboundMuteV2SeenCallId = null;
+                        NoteLocalOriginLocked(_active);
                         _activeHints = null;
                         ResetOutboundMuteGate();
                         stop = _engine;
-                        _engine = new CallEngine(callEvent.CallId.Trim(), inbound: true);
+                        _engine = CreateEngine(callEvent.CallId.Trim(), inbound: true);
                         MergeHints(callEvent.MediaHints);
                         rang = _active;
                         changed = true;
@@ -488,6 +558,7 @@ namespace Unison.WhatsAppClient.Calls
                             " tag=" + (callEvent.ActionTag ?? "-") +
                             " mediaReady=" + mediaReady);
                         _active = ActiveCallMediaPhase.OnPeerAccepted(_active, mediaReady, _utcNow());
+                        NoteJoinedLocked();
                         MergeHints(callEvent.MediaHints);
                         actionWasConnect = true;
                         changed = true;
@@ -513,9 +584,7 @@ namespace Unison.WhatsAppClient.Calls
                             " tag=" + (callEvent.ActionTag ?? "-") +
                             " reason=" + (callEvent.Reason ?? "-") +
                             " phase=" + (_active != null ? _active.Phase.ToString() : "-"));
-                        _active = null;
-                        _acceptPendingCallId = null;
-                        _inboundMuteV2SeenCallId = null;
+                        ClearActiveRememberingJoinLocked();
                         _activeHints = null;
                         ResetOutboundMuteGate();
                         stop = _engine;
@@ -565,7 +634,7 @@ namespace Unison.WhatsAppClient.Calls
         }
 
         /// <summary>
-        /// mute_v2 → deferred accept; relaylatency → echo probes; relay/transport → merge +
+        /// mute_v2 → peer mute state; relaylatency → echo probes; relay/transport → merge +
         /// maybeStartMedia (meowcaller: media once callKey + relay endpoints are known).
         /// Peer signals while we are still Dialing extend the outbound dial watchdog.
         /// </summary>
@@ -615,21 +684,8 @@ namespace Unison.WhatsAppClient.Calls
 
             if (string.Equals(callEvent.ActionTag, "mute_v2", StringComparison.OrdinalIgnoreCase))
             {
-                // meowcaller: onMuteStateFn on every mute_v2; the first one with
-                // acceptPending also sends the deferred accept. If we are still
-                // Ringing, latch so Answer can accept without waiting for a second mute.
-                bool sendAccept = TryBeginDeferredAccept(callEvent.CallId, out ActiveCallSnapshot pendingAccept);
-                if (!sendAccept)
-                {
-                    LatchInboundMuteV2IfRinging(callEvent.CallId);
-                }
-
+                // meowcaller: onMuteStateFn on every mute_v2.
                 ApplyRemoteMuteState(callEvent.MuteState, callEvent.CallId);
-                if (sendAccept)
-                {
-                    _ = SendDeferredAcceptAsync(pendingAccept);
-                }
-
                 return;
             }
 
@@ -861,44 +917,66 @@ namespace Unison.WhatsAppClient.Calls
             !string.IsNullOrWhiteSpace(callId) &&
             string.Equals(_active.CallId, callId.Trim(), StringComparison.Ordinal);
 
-        /// <summary>True when this mute_v2 should send the deferred accept stanza.</summary>
-        private bool TryBeginDeferredAccept(string callId, out ActiveCallSnapshot pending)
+        /// <summary>Caller holds _gate. Sticky call-screen origin for Recents direction.</summary>
+        private void NoteLocalOriginLocked(ActiveCallSnapshot call)
         {
-            lock (_gate)
+            if (call == null || string.IsNullOrWhiteSpace(call.CallId))
             {
-                if (string.IsNullOrWhiteSpace(_acceptPendingCallId) ||
-                    _active == null ||
-                    !string.Equals(_acceptPendingCallId, _active.CallId, StringComparison.Ordinal) ||
-                    (!string.IsNullOrWhiteSpace(callId) &&
-                     !string.Equals(_acceptPendingCallId, callId, StringComparison.Ordinal)))
-                {
-                    pending = null;
-                    return false;
-                }
-
-                pending = _active;
-                _acceptPendingCallId = null;
-                _inboundMuteV2SeenCallId = null;
-                return true;
+                return;
             }
+
+            _localCallId = call.CallId;
+            _localCallIsInbound = call.IsInbound;
         }
 
-        private void LatchInboundMuteV2IfRinging(string callId)
+        /// <summary>Caller holds _gate. Sticky join id for call-log chrome after hangup.</summary>
+        private void NoteJoinedLocked()
         {
-            lock (_gate)
+            if (_active == null || string.IsNullOrWhiteSpace(_active.CallId))
             {
-                if (_active == null ||
-                    !_active.IsInbound ||
-                    _active.Phase != ActiveCallPhase.Ringing ||
-                    string.IsNullOrWhiteSpace(callId) ||
-                    !string.Equals(_active.CallId, callId.Trim(), StringComparison.Ordinal))
+                return;
+            }
+
+            if (_active.Phase != ActiveCallPhase.Connecting &&
+                _active.Phase != ActiveCallPhase.Active)
+            {
+                return;
+            }
+
+            NoteLocalOriginLocked(_active);
+            _joinedCallId = _active.CallId;
+            if (_active.ConnectedAtUtc.HasValue)
+            {
+                _joinedConnectedAtUtc = _active.ConnectedAtUtc;
+            }
+
+            _joinedDurationSeconds = 0;
+        }
+
+        /// <summary>Caller holds _gate. Clears <see cref="_active"/> and freezes join duration.</summary>
+        private void ClearActiveRememberingJoinLocked()
+        {
+            if (_active != null &&
+                !string.IsNullOrWhiteSpace(_joinedCallId) &&
+                string.Equals(_active.CallId, _joinedCallId, StringComparison.Ordinal))
+            {
+                DateTime? connected = _active.ConnectedAtUtc ?? _joinedConnectedAtUtc;
+                if (_active.ConnectedAtUtc.HasValue)
                 {
-                    return;
+                    _joinedConnectedAtUtc = _active.ConnectedAtUtc;
                 }
 
-                _inboundMuteV2SeenCallId = _active.CallId;
-                Note("mute_v2 latched while ringing callId=" + _active.CallId);
+                if (connected.HasValue)
+                {
+                    int seconds = (int)Math.Max(0, (_utcNow() - connected.Value).TotalSeconds);
+                    if (seconds > 0)
+                    {
+                        _joinedDurationSeconds = seconds;
+                    }
+                }
             }
+
+            _active = null;
         }
 
         /// <summary>True when the stanza from=/caller is our LID account (any device).</summary>
@@ -924,14 +1002,14 @@ namespace Unison.WhatsAppClient.Calls
                    CallMediaIdentity.IsSameLidAccount(callEvent.ChatJid, selfLid);
         }
 
-        private async Task SendDeferredAcceptAsync(ActiveCallSnapshot pending)
+        private async Task SendAcceptAsync(ActiveCallSnapshot pending)
         {
             if (pending == null)
             {
                 return;
             }
 
-            Note("mute_v2 → deferred accept callId=" + pending.CallId + " to=" + WireTo(pending));
+            Note("accept callId=" + pending.CallId + " to=" + WireTo(pending));
             try
             {
                 await _signaling.AcceptAsync(
@@ -940,11 +1018,11 @@ namespace Unison.WhatsAppClient.Calls
                     WireCreator(pending),
                     pending.IsVideo,
                     CancellationToken.None).ConfigureAwait(false);
-                Note("deferred accept sent callId=" + pending.CallId);
+                Note("accept sent callId=" + pending.CallId);
             }
             catch (Exception ex)
             {
-                Note("deferred accept failed callId=" + pending.CallId + " — " + ex.Message);
+                Note("accept failed callId=" + pending.CallId + " — " + ex.Message);
             }
         }
 
@@ -1039,7 +1117,7 @@ namespace Unison.WhatsAppClient.Calls
                 }
 
                 Note("ring timeout callId=" + ringing.CallId);
-                _active = null;
+                ClearActiveRememberingJoinLocked();
                 _activeHints = null;
                 stop = _engine;
                 _engine = null;
@@ -1521,6 +1599,10 @@ namespace Unison.WhatsAppClient.Calls
                 ActiveCallSnapshot next = ActiveCallMediaPhase.OnMediaReady(_active, callId, _utcNow());
                 promoted = !ReferenceEquals(next, _active);
                 _active = next;
+                if (promoted)
+                {
+                    NoteJoinedLocked();
+                }
             }
 
             Note("media ready (first inbound RTP) callId=" + callId + " phase=" + from + " promoted=" + promoted);

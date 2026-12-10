@@ -232,11 +232,10 @@ namespace Unison.WhatsAppClient.Helpers
 
             if (unwrapped.CallLogMesssage != null)
             {
-                string outcome = unwrapped.CallLogMesssage.CallOutcome.ToString();
-                string duration = unwrapped.CallLogMesssage.DurationSecs > 0
-                    ? " (" + unwrapped.CallLogMesssage.DurationSecs + "s)"
-                    : string.Empty;
-                return new MessageRenderInfo { Content = "[Call] " + outcome + duration };
+                return new MessageRenderInfo
+                {
+                    Content = CallLogMessagePreview.Format(unwrapped.CallLogMesssage)
+                };
             }
 
             if (unwrapped.ScheduledCallCreationMessage != null)

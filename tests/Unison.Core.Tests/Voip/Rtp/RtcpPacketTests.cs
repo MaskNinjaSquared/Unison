@@ -13,6 +13,36 @@ namespace Unison.Core.Tests.Voip.Rtp
         private static byte[] Slice(byte[] data, int start, int end) => data.Skip(start).Take(end - start).ToArray();
 
         [Fact]
+        public void Describe_feedback_reads_compact_target_and_reception_block_about_local_ssrc()
+        {
+            const uint local = 0x11111111;
+            const uint peer = 0x22222222;
+            byte[] compact = RtcpPacket.BuildCompactRtcp208(peer, local);
+            var report = new RtcpReceptionReport
+            {
+                Ssrc = local,
+                FractionLost = 64,
+                CumulativeLost = 7,
+                ExtendedHighestSequence = 300,
+                Jitter = 12
+            };
+            byte[] sr = RtcpPacket.BuildGroupSenderReport(peer, new RtcpSenderStats(), 0, report, new byte[RtcpPacket.RtcpGroupReportExtensionLen]);
+
+            string described = RtcpPacket.DescribeFeedbackAbout(compact.Concat(sr).ToArray(), local);
+
+            Assert.Equal("c208=us rr=us lost=64/7 hseq=300 jit=12", described);
+        }
+
+        [Fact]
+        public void Describe_feedback_names_a_foreign_target()
+        {
+            byte[] compact = RtcpPacket.BuildCompactRtcp208(0x22222222, 0x33333333);
+
+            Assert.Equal("c208=33333333", RtcpPacket.DescribeFeedbackAbout(compact, 0x11111111));
+            Assert.Equal("none", RtcpPacket.DescribeFeedbackAbout(RtcpPacket.BuildCompactRtcp209(0x22222222), 0x11111111));
+        }
+
+        [Fact]
         public void Compact_reports_match_kat()
         {
             uint ssrc = RtpKats.U32("inputs", "ssrc");

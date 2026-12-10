@@ -210,6 +210,96 @@ namespace Unison.Core.Tests.Voip.Relay
         }
 
         [Fact]
+        public async Task Run_regroups_short_decoded_frames_into_full_sink_frames()
+        {
+            RelayMediaConfig config = SampleConfig();
+            var pipe = new RecordingPipe();
+            var peerTx = new MediaPipeline(config.CallKey, PeerLid, SelfLid, 0x0BADF00D, AudioFrameFormat.FrameSamples);
+            for (byte i = 1; i <= 3; i++)
+            {
+                pipe.Enqueue(peerTx.ProtectAudio(new byte[] { 0x48, i }));
+            }
+
+            int third = AudioFrameFormat.FrameSamples / 3;
+            var decoder = new FuncDecoder(payload => Enumerable.Repeat(payload[1] / 10f, third).ToArray());
+            var sink = new RecordingSink();
+            using (var cts = new CancellationTokenSource())
+            {
+                Task loop = RelayMediaLoop.RunAsync(
+                    pipe,
+                    config,
+                    new RelayMediaOptions { Decoder = decoder, Sink = sink },
+                    cts.Token);
+                await WaitUntil(() => sink.Count >= 1, TimeSpan.FromSeconds(2));
+                cts.Cancel();
+                await Drain(loop);
+            }
+
+            float[] frame = sink.Frames.Single();
+            Assert.Equal(AudioFrameFormat.FrameSamples, frame.Length);
+            Assert.Equal(0.1f, frame[0]);
+            Assert.Equal(0.2f, frame[third]);
+            Assert.Equal(0.3f, frame[AudioFrameFormat.FrameSamples - 1]);
+        }
+
+        [Fact]
+        public async Task Run_splits_multi_frame_decoder_output_into_sink_frames()
+        {
+            RelayMediaConfig config = SampleConfig();
+            var pipe = new RecordingPipe();
+            var peerTx = new MediaPipeline(config.CallKey, PeerLid, SelfLid, 0x0BADF00D, AudioFrameFormat.FrameSamples);
+            pipe.Enqueue(peerTx.ProtectAudio(new byte[] { 0x48, 0x01 }));
+            var decoder = new FuncDecoder(payload => new float[AudioFrameFormat.FrameSamples * 2]);
+            var sink = new RecordingSink();
+            using (var cts = new CancellationTokenSource())
+            {
+                Task loop = RelayMediaLoop.RunAsync(
+                    pipe,
+                    config,
+                    new RelayMediaOptions { Decoder = decoder, Sink = sink },
+                    cts.Token);
+                await WaitUntil(() => sink.Count >= 2, TimeSpan.FromSeconds(2));
+                cts.Cancel();
+                await Drain(loop);
+            }
+
+            Assert.All(sink.Frames, f => Assert.Equal(AudioFrameFormat.FrameSamples, f.Length));
+        }
+
+        [Fact]
+        public async Task Run_keeps_playing_after_the_decoder_throws_on_one_packet()
+        {
+            RelayMediaConfig config = SampleConfig();
+            var pipe = new RecordingPipe();
+            var peerTx = new MediaPipeline(config.CallKey, PeerLid, SelfLid, 0x0BADF00D, AudioFrameFormat.FrameSamples);
+            pipe.Enqueue(peerTx.ProtectAudio(new byte[] { 0x48, 0x01 }));
+            pipe.Enqueue(peerTx.ProtectAudio(new byte[] { 0x48, 0x02 }));
+            var decoder = new FuncDecoder(payload =>
+            {
+                if (payload[1] == 0x01)
+                {
+                    throw new IndexOutOfRangeException("corrupt frame");
+                }
+
+                return new float[AudioFrameFormat.FrameSamples];
+            });
+            var sink = new RecordingSink();
+            using (var cts = new CancellationTokenSource())
+            {
+                Task loop = RelayMediaLoop.RunAsync(
+                    pipe,
+                    config,
+                    new RelayMediaOptions { Decoder = decoder, Sink = sink },
+                    cts.Token);
+                await WaitUntil(() => sink.Count >= 1, TimeSpan.FromSeconds(2));
+                cts.Cancel();
+                await Drain(loop);
+            }
+
+            Assert.Equal(1, sink.Count);
+        }
+
+        [Fact]
         public async Task Run_signals_media_ready_once_on_first_decoded_rtp()
         {
             RelayMediaConfig config = SampleConfig();
@@ -553,6 +643,18 @@ namespace Unison.Core.Tests.Voip.Relay
             }
         }
 
+        private sealed class FuncDecoder : IAudioFrameDecoder
+        {
+            private readonly Func<byte[], float[]> _decode;
+
+            public FuncDecoder(Func<byte[], float[]> decode)
+            {
+                _decode = decode;
+            }
+
+            public float[] Decode(byte[] payload) => _decode(payload);
+        }
+
         private sealed class RecordingSink : ICallAudioSink
         {
             public ConcurrentQueue<float[]> Frames { get; } = new ConcurrentQueue<float[]>();
@@ -563,6 +665,11 @@ namespace Unison.Core.Tests.Voip.Relay
 
             public Task WriteAsync(float[] pcm, CancellationToken cancellationToken)
             {
+                if (pcm.Length != AudioFrameFormat.FrameSamples)
+                {
+                    throw new ArgumentException("ICallAudioSink takes 960-sample frames.", nameof(pcm));
+                }
+
                 Frames.Enqueue(pcm);
                 return Task.CompletedTask;
             }

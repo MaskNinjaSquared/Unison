@@ -22,6 +22,12 @@ namespace Unison.Voip.Engine.Relay.Sctp
     {
         public const ushort DefaultPort = 5000;
 
+        private const ushort ForwardTsnSupportedParam = 0xC000;
+        private const int ForwardTsnSupportedLength = 4;
+        private const ushort SupportedExtensionsParam = 0x8008;
+        private const int SupportedExtensionsLength = 5;
+        private const int ForwardTsnParamsLength = ForwardTsnSupportedLength + SupportedExtensionsLength;
+
         public static byte[] EncodeInit(
             ushort sourcePort,
             ushort destPort,
@@ -31,12 +37,13 @@ namespace Unison.Voip.Engine.Relay.Sctp
             ushort inboundStreams,
             uint initialTsn)
         {
-            var value = new byte[16];
+            var value = new byte[16 + ForwardTsnParamsLength];
             WriteUInt32(value, 0, initiateTag);
             WriteUInt32(value, 4, aRwnd);
             WriteUInt16(value, 8, outboundStreams);
             WriteUInt16(value, 10, inboundStreams);
             WriteUInt32(value, 12, initialTsn);
+            WriteForwardTsnParams(value, 16);
             return Encode(sourcePort, destPort, verificationTag: 0, new SctpChunk
             {
                 Type = SctpChunkType.Init,
@@ -61,7 +68,9 @@ namespace Unison.Voip.Engine.Relay.Sctp
                 throw new ArgumentNullException(nameof(stateCookie));
             }
 
-            var value = new byte[16 + 4 + stateCookie.Length];
+            int cookieParamLength = 4 + stateCookie.Length;
+            int extensionsOffset = 16 + ((cookieParamLength + 3) & ~3);
+            var value = new byte[extensionsOffset + ForwardTsnParamsLength];
             WriteUInt32(value, 0, initiateTag);
             WriteUInt32(value, 4, aRwnd);
             WriteUInt16(value, 8, outboundStreams);
@@ -69,8 +78,9 @@ namespace Unison.Voip.Engine.Relay.Sctp
             WriteUInt32(value, 12, initialTsn);
             // State cookie parameter type=7
             WriteUInt16(value, 16, 7);
-            WriteUInt16(value, 18, (ushort)(4 + stateCookie.Length));
+            WriteUInt16(value, 18, (ushort)cookieParamLength);
             Buffer.BlockCopy(stateCookie, 0, value, 20, stateCookie.Length);
+            WriteForwardTsnParams(value, extensionsOffset);
             return Encode(sourcePort, destPort, verificationTag, new SctpChunk
             {
                 Type = SctpChunkType.InitAck,
@@ -113,7 +123,8 @@ namespace Unison.Voip.Engine.Relay.Sctp
             uint ppid,
             byte[] payload,
             bool beginning,
-            bool ending)
+            bool ending,
+            bool unordered = false)
         {
             payload = payload ?? new byte[0];
             var value = new byte[12 + payload.Length];
@@ -123,6 +134,11 @@ namespace Unison.Voip.Engine.Relay.Sctp
             WriteUInt32(value, 8, ppid);
             Buffer.BlockCopy(payload, 0, value, 12, payload.Length);
             byte flags = 0;
+            if (unordered)
+            {
+                flags |= 0x04;
+            }
+
             if (beginning)
             {
                 flags |= 0x02;
@@ -159,6 +175,48 @@ namespace Unison.Voip.Engine.Relay.Sctp
                 Flags = 0,
                 Value = value
             });
+        }
+
+        /// <summary>RFC 3758 FORWARD-TSN for unordered data only (no stream/SSN entries).</summary>
+        public static byte[] EncodeForwardTsn(
+            ushort sourcePort,
+            ushort destPort,
+            uint verificationTag,
+            uint newCumulativeTsn)
+        {
+            var value = new byte[4];
+            WriteUInt32(value, 0, newCumulativeTsn);
+            return Encode(sourcePort, destPort, verificationTag, new SctpChunk
+            {
+                Type = SctpChunkType.ForwardTsn,
+                Flags = 0,
+                Value = value
+            });
+        }
+
+        /// <summary>
+        /// Highest TSN a SACK reports as received: the end of its last gap ack block, or the
+        /// cumulative ack when it has none.
+        /// </summary>
+        public static bool TryReadSack(byte[] sackValue, out uint cumulativeTsnAck, out uint highestReportedTsn)
+        {
+            cumulativeTsnAck = 0;
+            highestReportedTsn = 0;
+            if (sackValue == null || sackValue.Length < 12)
+            {
+                return false;
+            }
+
+            cumulativeTsnAck = ReadUInt32(sackValue, 0);
+            highestReportedTsn = cumulativeTsnAck;
+            int gapBlocks = ReadUInt16(sackValue, 8);
+            int lastBlock = 12 + ((gapBlocks - 1) * 4);
+            if (gapBlocks > 0 && lastBlock + 4 <= sackValue.Length)
+            {
+                highestReportedTsn = unchecked(cumulativeTsnAck + ReadUInt16(sackValue, lastBlock + 2));
+            }
+
+            return true;
         }
 
         public static byte[] EncodeHeartbeatAck(
@@ -306,6 +364,18 @@ namespace Unison.Voip.Engine.Relay.Sctp
             }
 
             return false;
+        }
+
+        // RFC 3758 PR-SCTP both ways a peer may look for it: Forward-TSN-Supported and Supported
+        // Extensions. The latter is last, so its padding is the chunk's own (RFC 4960 §3.2).
+        private static void WriteForwardTsnParams(byte[] value, int offset)
+        {
+            WriteUInt16(value, offset, ForwardTsnSupportedParam);
+            WriteUInt16(value, offset + 2, ForwardTsnSupportedLength);
+            int extensions = offset + ForwardTsnSupportedLength;
+            WriteUInt16(value, extensions, SupportedExtensionsParam);
+            WriteUInt16(value, extensions + 2, SupportedExtensionsLength);
+            value[extensions + 4] = SctpChunkType.ForwardTsn;
         }
 
         public static void WriteUInt16(byte[] buf, int offset, ushort value)

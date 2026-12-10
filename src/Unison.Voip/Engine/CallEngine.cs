@@ -28,9 +28,9 @@ namespace Unison.Voip.Engine
     public sealed class CallEngine
     {
         private readonly object _gate = new object();
-        private bool _acceptPending;
-        private bool _muteV2Seen;
+        private int _userStop;
         private bool _mediaReady;
+        private Action _mediaLost;
         private string _relayHint;
         private CancellationTokenSource _mediaCts;
         private Task _mediaTask;
@@ -56,25 +56,25 @@ namespace Unison.Voip.Engine
 
         public CallEnginePhase Phase { get; private set; }
 
-        /// <summary>True after Answer while waiting for caller mute_v2 (meowcaller).</summary>
-        public bool AcceptPending
+        /// <summary>
+        /// Fired when the relay media loop stops on its own (not via <see cref="Hangup"/>).
+        /// The host should terminate the call so the peer does not sit on reconnecting.
+        /// </summary>
+        public Action MediaLost
         {
             get
             {
                 lock (_gate)
                 {
-                    return _acceptPending;
+                    return _mediaLost;
                 }
             }
-        }
 
-        public bool MuteV2Seen
-        {
-            get
+            set
             {
                 lock (_gate)
                 {
-                    return _muteV2Seen;
+                    _mediaLost = value;
                 }
             }
         }
@@ -162,50 +162,13 @@ namespace Unison.Voip.Engine
             }
         }
 
-        /// <summary>Local Answer: Connecting + acceptPending (accept stanza waits for mute_v2).</summary>
-        public void MarkAnswerPending()
-        {
-            lock (_gate)
-            {
-                EnsureNotEnded();
-                if (!IsInbound || Phase != CallEnginePhase.Ringing)
-                {
-                    throw new InvalidOperationException(
-                        "Answer pending is only valid for an inbound call in Ringing.");
-                }
-
-                _acceptPending = true;
-                Phase = CallEnginePhase.Connecting;
-            }
-        }
-
-        /// <summary>
-        /// Immediate-accept path (CallSession.AnswerAsync still sends accept now).
-        /// Deferred hosts use <see cref="MarkAnswerPending"/> instead.
-        /// </summary>
+        /// <summary>Local or peer accept: phase moves to Connecting. The accept stanza is the façade's.</summary>
         public void MarkConnecting()
         {
             lock (_gate)
             {
                 EnsureNotEnded();
-                _acceptPending = false;
                 Phase = CallEnginePhase.Connecting;
-            }
-        }
-
-        /// <summary>Returns true once when the first mute_v2 should trigger deferred accept.</summary>
-        public bool TryConsumeMuteV2ForAccept()
-        {
-            lock (_gate)
-            {
-                _muteV2Seen = true;
-                if (!_acceptPending || Phase == CallEnginePhase.Ended)
-                {
-                    return false;
-                }
-
-                _acceptPending = false;
-                return true;
             }
         }
 
@@ -232,10 +195,11 @@ namespace Unison.Voip.Engine
 
         public void Hangup()
         {
+            // Before the media task can complete, so its continuation does not look like media loss.
+            Interlocked.Exchange(ref _userStop, 1);
             StopRelayMedia();
             lock (_gate)
             {
-                _acceptPending = false;
                 Phase = CallEnginePhase.Ended;
             }
         }
@@ -286,8 +250,14 @@ namespace Unison.Voip.Engine
                 _mediaCts = new CancellationTokenSource();
                 CancellationToken ct = _mediaCts.Token;
                 MediaPipeline media = _mediaPipeline;
-                _mediaTask = Task.Run(
+                Task task = Task.Run(
                     () => RelayMediaLoop.RunAsync(pipe, config, effective, ct, media));
+                _mediaTask = task;
+                task.ContinueWith(
+                    _ => NotifyMediaLost(),
+                    CancellationToken.None,
+                    TaskContinuationOptions.None,
+                    TaskScheduler.Default);
                 return true;
             }
         }
@@ -414,6 +384,38 @@ namespace Unison.Voip.Engine
                 {
                     options.Sink.Dispose();
                 }
+            }
+            catch
+            {
+            }
+        }
+
+        private void NotifyMediaLost()
+        {
+            if (Volatile.Read(ref _userStop) != 0)
+            {
+                return;
+            }
+
+            Action lost;
+            lock (_gate)
+            {
+                if (Phase == CallEnginePhase.Ended)
+                {
+                    return;
+                }
+
+                lost = _mediaLost;
+            }
+
+            if (lost == null)
+            {
+                return;
+            }
+
+            try
+            {
+                lost();
             }
             catch
             {

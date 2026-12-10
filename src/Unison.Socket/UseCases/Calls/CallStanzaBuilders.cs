@@ -13,13 +13,16 @@ namespace Unison.Socket.UseCases.Calls
 {
     public static class CallStanzaBuilders
     {
-        /// <summary>meowcaller <c>CapabilityOffer</c> (offer / video preaccept) — byte 4 is 0xe4.</summary>
+        /// <summary>
+        /// meowcaller <c>CapabilityOffer</c> (offer / video preaccept). Byte 4 is 0xe0;
+        /// each set bit claims a capability, so never set one we do not implement.
+        /// </summary>
         public static readonly byte[] CapabilityOfferBlob =
-            { 0x01, 0x05, 0xf7, 0x09, 0xe4, 0xbb, 0x13 };
+            { 0x01, 0x05, 0xf7, 0x09, 0xe0, 0xbb, 0x13 };
 
         /// <summary>meowcaller <c>CapabilityPreaccept</c> (audio preaccept).</summary>
         public static readonly byte[] CapabilityPreacceptBlob =
-            { 0x01, 0x05, 0xf7, 0x09, 0xe4, 0xbb, 0x07 };
+            { 0x01, 0x05, 0xf7, 0x09, 0xe0, 0xbb, 0x07 };
 
         /// <summary>
         /// Eager prep on inbound offer (meowcaller <c>sendPreaccept</c>):
@@ -333,7 +336,7 @@ namespace Unison.Socket.UseCases.Calls
 
                 if (same)
                 {
-                    cap = new byte[] { 0x01, 0x05, 0xf7, 0x09, 0xe4, 0xfa, 0x13 };
+                    cap = new byte[] { 0x01, 0x05, 0xf7, 0x09, 0xe0, 0xfa, 0x13 };
                 }
             }
 
