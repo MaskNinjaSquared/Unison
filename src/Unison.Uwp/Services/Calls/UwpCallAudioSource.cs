@@ -28,6 +28,13 @@ namespace Unison.Uwp.Services.Calls
         private AudioFrameOutputNode _frameOut;
         private bool _started;
         private bool _disposed;
+        private int _muted;
+        private readonly Action<string> _log;
+
+        public UwpCallAudioSource(Action<string> log = null)
+        {
+            _log = log;
+        }
 
         public async Task StartAsync(CancellationToken cancellationToken)
         {
@@ -48,7 +55,7 @@ namespace Unison.Uwp.Services.Calls
 
             AudioEncodingProperties encoding = UwpCallAudioGraphFactory.CreateFloatMono16k();
             AudioGraph graph = await UwpCallAudioGraphFactory
-                .CreateAsync(cancellationToken)
+                .CreateAsync(cancellationToken, log: line => _log?.Invoke("source " + line))
                 .ConfigureAwait(false);
             CreateAudioDeviceInputNodeResult inputResult = await graph
                 .CreateDeviceInputNodeAsync(MediaCategory.Communications, encoding)
@@ -96,6 +103,7 @@ namespace Unison.Uwp.Services.Calls
                 _input = inputResult.DeviceInputNode;
                 _frameOut = frameOut;
                 _started = true;
+                ApplyOutgoingGainLocked();
             }
 
             graph.Start();
@@ -149,6 +157,12 @@ namespace Unison.Uwp.Services.Calls
 
         public float[] TryReadFrame()
         {
+            if (Volatile.Read(ref _muted) != 0)
+            {
+                Interlocked.Exchange(ref _latest, null);
+                return null;
+            }
+
             return Interlocked.Exchange(ref _latest, null);
         }
 
@@ -167,6 +181,31 @@ namespace Unison.Uwp.Services.Calls
 
             cancellationToken.ThrowIfCancellationRequested();
             return null;
+        }
+
+        public void SetMuted(bool muted)
+        {
+            Interlocked.Exchange(ref _muted, muted ? 1 : 0);
+            lock (_gate)
+            {
+                ApplyOutgoingGainLocked();
+            }
+        }
+
+        private void ApplyOutgoingGainLocked()
+        {
+            if (_input == null)
+            {
+                return;
+            }
+
+            try
+            {
+                _input.OutgoingGain = Volatile.Read(ref _muted) != 0 ? 0.0 : 1.0;
+            }
+            catch
+            {
+            }
         }
 
         public void Dispose()

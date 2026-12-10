@@ -85,6 +85,31 @@ namespace Unison.Core.Tests.Helpers
                 VoipSystemCallWakePolicy.Decide(active, null, windowVisible: false));
         }
 
+        [Theory]
+        [InlineData(ActiveCallPhase.Dialing)]
+        [InlineData(ActiveCallPhase.Connecting)]
+        [InlineData(ActiveCallPhase.Active)]
+        public void Visible_live_media_keeps_existing_system_call(ActiveCallPhase phase)
+        {
+            Assert.Equal(
+                VoipSystemCallSyncAction.None,
+                VoipSystemCallWakePolicy.Decide(
+                    Live("c1", phase, inbound: true),
+                    currentSystemCallId: "c1",
+                    windowVisible: true));
+        }
+
+        [Fact]
+        public void Visible_connecting_mismatched_id_ends_system_ui()
+        {
+            Assert.Equal(
+                VoipSystemCallSyncAction.End,
+                VoipSystemCallWakePolicy.Decide(
+                    Live("c2", ActiveCallPhase.Connecting, inbound: true),
+                    currentSystemCallId: "c1",
+                    windowVisible: true));
+        }
+
         private static ActiveCallSnapshot Ringing(string callId) =>
             new ActiveCallSnapshot(
                 callId,
@@ -93,5 +118,14 @@ namespace Unison.Core.Tests.Helpers
                 isInbound: true,
                 isVideo: false,
                 ActiveCallPhase.Ringing);
+
+        private static ActiveCallSnapshot Live(string callId, ActiveCallPhase phase, bool inbound) =>
+            new ActiveCallSnapshot(
+                callId,
+                "5511999999999@s.whatsapp.net",
+                "5511999999999@s.whatsapp.net",
+                isInbound: inbound,
+                isVideo: false,
+                phase);
     }
 }

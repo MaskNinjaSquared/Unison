@@ -2,7 +2,8 @@
 // UwpVoipSystemCallHost
 //
 // VoipCallCoordinator adapter. Raises the system incoming-call UI so Mobile can
-// bring Unison forward on Answer. No-op when the Calls API is absent.
+// bring Unison forward on Answer. Keeps VoipPhoneCall Active for the call lifetime
+// so AudioRoutingManager.SetAudioEndpoint (earpiece / viva-voz) sticks on W10M.
 // =============================================================================
 using System;
 using System.Threading.Tasks;
@@ -30,6 +31,8 @@ namespace Unison.Uwp.Services.Calls
         private readonly object _gate = new object();
         private VoipPhoneCall _current;
         private string _currentCallId;
+        private bool _accepted;
+        private bool _mediaActive;
         private bool _resourcesReserved;
         private bool _reserveAttempted;
 
@@ -113,14 +116,121 @@ namespace Unison.Uwp.Services.Calls
 
                 lock (_gate)
                 {
-                    DetachCurrent_NoLock();
+                    DetachCurrent_NoLock(notifyEnded: true);
                     _current = call;
                     _currentCallId = request.CallId;
+                    _accepted = false;
+                    _mediaActive = false;
+                }
+
+                RuntimeDiagnosticsService.Instance.Write(
+                    "call",
+                    "voip-system-ring",
+                    "callId=" + request.CallId);
+            }
+            catch (Exception ex)
+            {
+                RuntimeDiagnosticsService.Instance.Write(
+                    "call",
+                    "voip-system-ring-failed",
+                    ex.Message);
+            }
+        }
+
+        public void NotifyMediaActive(string callId, string contactName, string contactNumber)
+        {
+            if (!IsAvailable || string.IsNullOrWhiteSpace(callId))
+            {
+                return;
+            }
+
+            VoipPhoneCall call;
+            bool needAccept;
+            bool alreadyActive;
+            lock (_gate)
+            {
+                if (_current != null &&
+                    string.Equals(_currentCallId, callId, StringComparison.Ordinal))
+                {
+                    call = _current;
+                    needAccept = !_accepted;
+                    alreadyActive = _mediaActive;
+                }
+                else
+                {
+                    call = null;
+                    needAccept = false;
+                    alreadyActive = false;
                 }
             }
-            catch
+
+            if (call == null)
             {
-                // Coordinator can throw when resources were not reserved.
+                call = TryCreateOutgoingMediaCall(callId, contactName, contactNumber);
+                if (call == null)
+                {
+                    return;
+                }
+
+                needAccept = false;
+                alreadyActive = false;
+            }
+
+            if (needAccept)
+            {
+                try
+                {
+                    call.NotifyCallAccepted(VoipPhoneCallMedia.Audio);
+                    lock (_gate)
+                    {
+                        if (ReferenceEquals(_current, call))
+                        {
+                            _accepted = true;
+                        }
+                    }
+
+                    RuntimeDiagnosticsService.Instance.Write(
+                        "call",
+                        "voip-system-accepted",
+                        "callId=" + callId);
+                }
+                catch (Exception ex)
+                {
+                    RuntimeDiagnosticsService.Instance.Write(
+                        "call",
+                        "voip-system-accepted-failed",
+                        ex.Message);
+                }
+            }
+
+            if (alreadyActive)
+            {
+                return;
+            }
+
+            try
+            {
+                call.NotifyCallActive();
+                lock (_gate)
+                {
+                    if (ReferenceEquals(_current, call))
+                    {
+                        _mediaActive = true;
+                        _accepted = true;
+                    }
+                }
+
+                RuntimeDiagnosticsService.Instance.Write(
+                    "call",
+                    "voip-system-active",
+                    "callId=" + callId);
+            }
+            catch (Exception ex)
+            {
+                RuntimeDiagnosticsService.Instance.Write(
+                    "call",
+                    "voip-system-active-failed",
+                    ex.Message);
             }
         }
 
@@ -141,7 +251,7 @@ namespace Unison.Uwp.Services.Calls
                 }
 
                 ending = _current;
-                DetachCurrent_NoLock();
+                DetachCurrent_NoLock(notifyEnded: false);
             }
 
             try
@@ -151,6 +261,11 @@ namespace Unison.Uwp.Services.Calls
             catch
             {
             }
+
+            RuntimeDiagnosticsService.Instance.Write(
+                "call",
+                "voip-system-ended",
+                "callId=" + (callId ?? string.Empty));
         }
 
         /// <summary>
@@ -191,23 +306,88 @@ namespace Unison.Uwp.Services.Calls
             }
         }
 
+        private VoipPhoneCall TryCreateOutgoingMediaCall(
+            string callId,
+            string contactName,
+            string contactNumber)
+        {
+            try
+            {
+                string name = string.IsNullOrWhiteSpace(contactName)
+                    ? (contactNumber ?? callId)
+                    : contactName;
+                string number = string.IsNullOrWhiteSpace(contactNumber)
+                    ? callId
+                    : contactNumber;
+                string context = ProtocolScheme + ":media?callId=" +
+                    Uri.EscapeDataString(callId);
+
+                VoipPhoneCall call = VoipCallCoordinator.GetDefault().RequestNewOutgoingCall(
+                    context,
+                    name ?? string.Empty,
+                    "Unison",
+                    VoipPhoneCallMedia.Audio);
+
+                call.EndRequested += OnEndRequested;
+                call.RejectRequested += OnRejectRequested;
+
+                lock (_gate)
+                {
+                    DetachCurrent_NoLock(notifyEnded: true);
+                    _current = call;
+                    _currentCallId = callId;
+                    _accepted = true;
+                    _mediaActive = false;
+                }
+
+                RuntimeDiagnosticsService.Instance.Write(
+                    "call",
+                    "voip-system-outgoing",
+                    "callId=" + callId);
+                return call;
+            }
+            catch (Exception ex)
+            {
+                RuntimeDiagnosticsService.Instance.Write(
+                    "call",
+                    "voip-system-outgoing-failed",
+                    ex.Message);
+                return null;
+            }
+        }
+
         private void OnAnswerRequested(VoipPhoneCall sender, CallAnswerEventArgs args)
         {
             string callId;
             lock (_gate)
             {
                 callId = _currentCallId;
-                // Drop the slot without NotifyCallEnded — Accepted already owns the call.
-                DetachCurrent_NoLock();
+                // Keep the VoipPhoneCall — NotifyCallActive (via NotifyMediaActive) needs it
+                // for AudioRoutingManager on Mobile.
             }
 
             try
             {
-                VoipPhoneCallMedia media = VoipPhoneCallMedia.Audio;
-                sender.NotifyCallAccepted(media);
+                sender.NotifyCallAccepted(VoipPhoneCallMedia.Audio);
+                lock (_gate)
+                {
+                    if (ReferenceEquals(_current, sender))
+                    {
+                        _accepted = true;
+                    }
+                }
+
+                RuntimeDiagnosticsService.Instance.Write(
+                    "call",
+                    "voip-system-accepted",
+                    "callId=" + (callId ?? string.Empty) + "; source=system-answer");
             }
-            catch
+            catch (Exception ex)
             {
+                RuntimeDiagnosticsService.Instance.Write(
+                    "call",
+                    "voip-system-accepted-failed",
+                    ex.Message);
             }
 
             AnswerRequested?.Invoke(this, new VoipSystemCallIdEventArgs(callId));
@@ -219,7 +399,7 @@ namespace Unison.Uwp.Services.Calls
             lock (_gate)
             {
                 callId = _currentCallId;
-                DetachCurrent_NoLock();
+                DetachCurrent_NoLock(notifyEnded: false);
             }
 
             try
@@ -239,7 +419,7 @@ namespace Unison.Uwp.Services.Calls
             lock (_gate)
             {
                 callId = _currentCallId;
-                DetachCurrent_NoLock();
+                DetachCurrent_NoLock(notifyEnded: false);
             }
 
             try
@@ -253,18 +433,19 @@ namespace Unison.Uwp.Services.Calls
             RejectRequested?.Invoke(this, new VoipSystemCallIdEventArgs(callId));
         }
 
-        private void DetachCurrent_NoLock()
+        private void DetachCurrent_NoLock(bool notifyEnded)
         {
             if (_current == null)
             {
                 return;
             }
 
+            VoipPhoneCall ending = _current;
             try
             {
-                _current.AnswerRequested -= OnAnswerRequested;
-                _current.RejectRequested -= OnRejectRequested;
-                _current.EndRequested -= OnEndRequested;
+                ending.AnswerRequested -= OnAnswerRequested;
+                ending.RejectRequested -= OnRejectRequested;
+                ending.EndRequested -= OnEndRequested;
             }
             catch
             {
@@ -272,6 +453,21 @@ namespace Unison.Uwp.Services.Calls
 
             _current = null;
             _currentCallId = null;
+            _accepted = false;
+            _mediaActive = false;
+
+            if (!notifyEnded)
+            {
+                return;
+            }
+
+            try
+            {
+                ending.NotifyCallEnded();
+            }
+            catch
+            {
+            }
         }
     }
 }

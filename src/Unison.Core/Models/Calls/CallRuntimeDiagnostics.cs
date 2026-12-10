@@ -41,5 +41,8 @@ namespace Unison.Core.Models
         public string LastCallTag { get; set; }
 
         public string LastCallDecision { get; set; }
+
+        /// <summary>Local mic muted (chrome + send-loop flag).</summary>
+        public bool IsMuted { get; set; }
     }
 }

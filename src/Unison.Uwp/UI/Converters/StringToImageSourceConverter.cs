@@ -33,11 +33,22 @@ namespace Unison.Uwp.UI.Converters
                         // na tela ocupava ~3 MB de RAM -- multiplicado por dezenas de
                         // conversas, isso sozinho estourava o limite do aparelho.
                         // Agora o tamanho vem por ConverterParameter (padrao 400).
+                        // Optional "|fresh" skips the shared cache (call screen reuses the
+                        // same URL across hosts; a cached BitmapImage after Unloaded is blank).
                         int decodeWidth = 400;
+                        bool fresh = false;
                         if (parameter != null)
                         {
+                            string raw = parameter.ToString();
+                            int pipe = raw.IndexOf('|');
+                            string widthPart = pipe >= 0 ? raw.Substring(0, pipe) : raw;
+                            if (pipe >= 0)
+                            {
+                                fresh = raw.IndexOf("fresh", StringComparison.OrdinalIgnoreCase) >= 0;
+                            }
+
                             int parsed;
-                            if (int.TryParse(parameter.ToString(), out parsed) && parsed > 0)
+                            if (int.TryParse(widthPart, out parsed) && parsed > 0)
                             {
                                 decodeWidth = parsed;
                             }
@@ -45,7 +56,7 @@ namespace Unison.Uwp.UI.Converters
 
                         string cacheKey = url + "|" + decodeWidth.ToString();
                         BitmapImage cached;
-                        if (Cache.TryGetValue(cacheKey, out cached))
+                        if (!fresh && Cache.TryGetValue(cacheKey, out cached))
                         {
                             return cached;
                         }
@@ -62,12 +73,16 @@ namespace Unison.Uwp.UI.Converters
                         };
                         bitmap.UriSource = new Uri(url);
 
-                        if (Cache.Count >= MaxCacheEntries)
+                        if (!fresh)
                         {
-                            Cache.Clear();
+                            if (Cache.Count >= MaxCacheEntries)
+                            {
+                                Cache.Clear();
+                            }
+
+                            Cache[cacheKey] = bitmap;
                         }
 
-                        Cache[cacheKey] = bitmap;
                         return bitmap;
                     }
                 }

@@ -357,6 +357,7 @@
     <Compile Include="Services\Calls\UwpDatagramCallUdpTransport.cs" />
     <Compile Include="Services\Calls\SocketCallSignalingChannel.cs" />
     <Compile Include="Services\Calls\CallScreenPresenter.cs" />
+    <Compile Include="Services\Calls\CallScreenUiHop.cs" />
     <Compile Include="Services\Calls\UwpVoipSystemCallHost.cs" />
     <Compile Include="Services\LiveTilesService.cs" />
     <Compile Include="Services\ShortcutService.cs" />

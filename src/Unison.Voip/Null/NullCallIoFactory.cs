@@ -26,6 +26,10 @@ namespace Unison.Voip.Null
             public Task<float[]> ReadAsync(CancellationToken cancellationToken) =>
                 Task.FromResult<float[]>(null);
 
+            public void SetMuted(bool muted)
+            {
+            }
+
             public void Dispose()
             {
             }

@@ -47,6 +47,10 @@ namespace Unison.WhatsAppClient.Calls
         private bool _outboundMuteArmed;
         /// <summary>Peer preaccept (or later dialing control) — relay election underway.</summary>
         private bool _outboundPeerPrepared;
+        /// <summary>Live mic source for the running relay loop (null when media is down).</summary>
+        private ICallAudioSource _liveSource;
+        /// <summary>Mic muted for RTP — volatile so the send loop sees it without the snapshot race.</summary>
+        private int _micMuted;
         private string _lastCallTag;
         private string _lastCallDecision;
         /// <summary>Last callId that reached Connecting/Active on this device (survives hangup).</summary>
@@ -208,7 +212,8 @@ namespace Unison.WhatsAppClient.Calls
                     PeerMediaLid = peerMedia,
                     DialDeadlineUtc = _outboundDialDeadlineUtc,
                     LastCallTag = _lastCallTag,
-                    LastCallDecision = _lastCallDecision
+                    LastCallDecision = _lastCallDecision,
+                    IsMuted = _active.IsMuted || Volatile.Read(ref _micMuted) != 0
                 };
             }
         }
@@ -412,11 +417,36 @@ namespace Unison.WhatsAppClient.Calls
             return Task.CompletedTask;
         }
 
-        public void SetMuted(bool muted) =>
-            UpdateAudio(call => call.With(isMuted: muted), mediaControlsOnly: true);
+        public void SetMuted(bool muted)
+        {
+            Note("mute set muted=" + muted + " phase=" + (_active?.Phase.ToString() ?? "-"));
+            if (!UpdateAudio(call => call.With(isMuted: muted), mediaControlsOnly: true))
+            {
+                return;
+            }
 
-        public void SetSpeakerOn(bool on) =>
+            Volatile.Write(ref _micMuted, muted ? 1 : 0);
+            ICallAudioSource source;
+            lock (_gate)
+            {
+                source = _liveSource;
+            }
+
+            try
+            {
+                source?.SetMuted(muted);
+            }
+            catch (Exception ex)
+            {
+                Note("mute capture apply failed — " + ex.Message);
+            }
+        }
+
+        public void SetSpeakerOn(bool on)
+        {
+            Note("speaker set on=" + on + " phase=" + (_active?.Phase.ToString() ?? "-"));
             UpdateAudio(call => call.With(isSpeakerOn: on), mediaControlsOnly: false);
+        }
 
         public void SetBluetoothOn(bool on) =>
             UpdateAudio(call => call.With(isBluetoothOn: on), mediaControlsOnly: true);
@@ -635,13 +665,15 @@ namespace Unison.WhatsAppClient.Calls
 
         /// <summary>
         /// mute_v2 → peer mute state; relaylatency → echo probes; relay/transport → merge +
-        /// maybeStartMedia (meowcaller: media once callKey + relay endpoints are known).
+        /// maybeStartMedia when hints are usable. Inbound Ringing defers media until Answer
+        /// (early RTP made the peer treat the call as answered while our UI still rang).
         /// Peer signals while we are still Dialing extend the outbound dial watchdog.
         /// </summary>
         private void ApplyControl(CallEventNotifyRequest callEvent)
         {
             ActiveCallSnapshot target = null;
             bool kickMedia = false;
+            bool deferInboundMedia = false;
             bool hasCallKey = false;
             bool hasRelayKey = false;
             int endpointCount = 0;
@@ -661,6 +693,16 @@ namespace Unison.WhatsAppClient.Calls
                         ? _activeHints.RelayEndpoints.Count
                         : 0;
                     kickMedia = HasUsableRelayHints(_activeHints);
+                    // Keep preaccept + relaylatency probes; do not open mic/RTP until Answer.
+                    if (kickMedia &&
+                        target != null &&
+                        target.IsInbound &&
+                        target.Phase == ActiveCallPhase.Ringing)
+                    {
+                        kickMedia = false;
+                        deferInboundMedia = true;
+                    }
+
                     if (target != null &&
                         !target.IsInbound &&
                         target.Phase == ActiveCallPhase.Dialing)
@@ -717,7 +759,13 @@ namespace Unison.WhatsAppClient.Calls
                 }
             }
 
+            if (deferInboundMedia)
+            {
+                Note("relay media deferred — awaiting answer callId=" + (callEvent.CallId ?? "-"));
+            }
+
             // Offer-ack <relay> / later transport may land before or after accept — re-kick.
+            // Inbound Ringing is gated above; AnswerActiveCallAsync kicks after phase advance.
             if (kickMedia)
             {
                 KickRelayMedia();
@@ -977,6 +1025,8 @@ namespace Unison.WhatsAppClient.Calls
             }
 
             _active = null;
+            _liveSource = null;
+            Volatile.Write(ref _micMuted, 0);
         }
 
         /// <summary>True when the stanza from=/caller is our LID account (any device).</summary>
@@ -1202,6 +1252,8 @@ namespace Unison.WhatsAppClient.Calls
             _outboundMuteV2Sent = false;
             _outboundMuteArmed = false;
             _outboundPeerPrepared = false;
+            Volatile.Write(ref _micMuted, 0);
+            _liveSource = null;
         }
 
         /// <summary>
@@ -1406,6 +1458,21 @@ namespace Unison.WhatsAppClient.Calls
                     sink = await StartAudioSinkAsync().ConfigureAwait(false);
 
                     ICallAudioSource capture = source;
+                    bool micMuted = Volatile.Read(ref _micMuted) != 0;
+                    lock (_gate)
+                    {
+                        _liveSource = capture;
+                    }
+
+                    try
+                    {
+                        capture?.SetMuted(micMuted);
+                    }
+                    catch (Exception ex)
+                    {
+                        Note("mute capture seed failed — " + ex.Message);
+                    }
+
                     bool started;
                     try
                     {
@@ -1418,7 +1485,8 @@ namespace Unison.WhatsAppClient.Calls
                             " hasSelfLid=" + !string.IsNullOrWhiteSpace(selfLid) +
                             " peerLid=" + (config.PeerLid ?? "-") +
                             " capture=" + (source != null) +
-                            " playback=" + (sink != null));
+                            " playback=" + (sink != null) +
+                            " micMuted=" + micMuted);
                         started = engine.StartRelayMedia(channel, config, new RelayMediaOptions
                         {
                             Encoder = new MlowEncoder(),
@@ -1470,6 +1538,14 @@ namespace Unison.WhatsAppClient.Calls
                         }
                         catch
                         {
+                        }
+
+                        lock (_gate)
+                        {
+                            if (ReferenceEquals(_liveSource, source))
+                            {
+                                _liveSource = null;
+                            }
                         }
 
                         source = null;
@@ -1611,6 +1687,11 @@ namespace Unison.WhatsAppClient.Calls
 
         private bool IsActiveMuted()
         {
+            if (Volatile.Read(ref _micMuted) != 0)
+            {
+                return true;
+            }
+
             lock (_gate)
             {
                 return _active != null && _active.IsMuted;
@@ -1625,6 +1706,7 @@ namespace Unison.WhatsAppClient.Calls
             {
                 engine = _engine;
                 _engine = null;
+                _liveSource = null;
                 connectCts = _mediaConnectCts;
                 _mediaConnectCts = null;
             }
@@ -1641,6 +1723,7 @@ namespace Unison.WhatsAppClient.Calls
             {
                 connectCts = _mediaConnectCts;
                 _mediaConnectCts = null;
+                _liveSource = null;
             }
 
             CancelAndDisposeCts(connectCts);
@@ -1705,7 +1788,8 @@ namespace Unison.WhatsAppClient.Calls
             }
         }
 
-        private void UpdateAudio(
+        /// <returns>True when the snapshot changed (and <see cref="ActiveCallChanged"/> was raised).</returns>
+        private bool UpdateAudio(
             Func<ActiveCallSnapshot, ActiveCallSnapshot> change,
             bool mediaControlsOnly)
         {
@@ -1713,7 +1797,7 @@ namespace Unison.WhatsAppClient.Calls
             {
                 if (_active == null)
                 {
-                    return;
+                    return false;
                 }
 
                 ActiveCallPhase phase = _active.Phase;
@@ -1727,13 +1811,17 @@ namespace Unison.WhatsAppClient.Calls
                       phase == ActiveCallPhase.Active;
                 if (!allowed)
                 {
-                    return;
+                    Note(
+                        "audio control skipped phase=" + phase +
+                        " mediaControlsOnly=" + mediaControlsOnly);
+                    return false;
                 }
 
                 _active = change(_active);
             }
 
             RaiseChanged();
+            return true;
         }
 
         private void RaiseChanged() => ActiveCallChanged?.Invoke(this, EventArgs.Empty);

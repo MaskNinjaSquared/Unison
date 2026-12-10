@@ -45,6 +45,31 @@ namespace Unison.Core.Tests.Helpers
             Assert.Equal("c9", brought);
         }
 
+        [Fact]
+        public void Live_media_phase_notifies_system_call_active_for_routing()
+        {
+            var calls = new FakeCalls();
+            var system = new FakeSystemCalls();
+            var bridge = new VoipIncomingCallWakeBridge(
+                calls,
+                system,
+                new FakeVisibility { IsWindowVisible = true },
+                call => "Nelma",
+                _ => Task.CompletedTask);
+            bridge.Start();
+
+            calls.Publish(new ActiveCallSnapshot(
+                "c-live",
+                "5511@s.whatsapp.net",
+                "5511@s.whatsapp.net",
+                isInbound: true,
+                isVideo: false,
+                ActiveCallPhase.Active));
+
+            Assert.Equal("c-live", system.MediaActiveCallId);
+            Assert.Equal("c-live", system.CurrentCallId);
+        }
+
         private sealed class FakeCalls : ICallService
         {
             public ActiveCallSnapshot ActiveCall { get; private set; }
@@ -143,6 +168,17 @@ namespace Unison.Core.Tests.Helpers
             {
                 CurrentCallId = null;
             }
+
+            public void NotifyMediaActive(string callId, string contactName, string contactNumber)
+            {
+                MediaActiveCallId = callId;
+                if (string.IsNullOrWhiteSpace(CurrentCallId))
+                {
+                    CurrentCallId = callId;
+                }
+            }
+
+            public string MediaActiveCallId { get; private set; }
 
             public void RaiseAnswer(string callId) =>
                 AnswerRequested?.Invoke(this, new VoipSystemCallIdEventArgs(callId));

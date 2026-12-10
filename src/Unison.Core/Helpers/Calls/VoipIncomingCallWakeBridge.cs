@@ -74,42 +74,60 @@ namespace Unison.Core.Helpers.Calls
                 return;
             }
 
-            if (action != VoipSystemCallSyncAction.Ring || call == null || call.IsVideo)
+            if (action == VoipSystemCallSyncAction.Ring && call != null && !call.IsVideo)
             {
-                return;
-            }
-
-            // Unigram RS2: Location ExtendedExecution keeps the process (and socket) alive
-            // while a call update is handled. Re-apply config so a mid-ring revoke is rare.
-            if (_ensureProcessKeepAlive != null)
-            {
-                try
+                // Unigram RS2: Location ExtendedExecution keeps the process (and socket) alive
+                // while a call update is handled. Re-apply config so a mid-ring revoke is rare.
+                if (_ensureProcessKeepAlive != null)
                 {
-                    await _ensureProcessKeepAlive().ConfigureAwait(false);
+                    try
+                    {
+                        await _ensureProcessKeepAlive().ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                    }
                 }
-                catch
+
+                if (!string.IsNullOrWhiteSpace(_systemCalls.CurrentCallId) &&
+                    !string.Equals(_systemCalls.CurrentCallId, call.CallId, StringComparison.Ordinal))
                 {
+                    _systemCalls.NotifyEnded(_systemCalls.CurrentCallId);
                 }
+
+                string ringName = ResolveContactName(call);
+                _systemCalls.RingIncoming(new VoipSystemIncomingRequest(
+                    call.CallId,
+                    ringName,
+                    call.PeerJid ?? string.Empty,
+                    call.IsVideo,
+                    ActiveCallEventPolicy.RingFreshWindow));
             }
 
-            if (!string.IsNullOrWhiteSpace(_systemCalls.CurrentCallId) &&
-                !string.Equals(_systemCalls.CurrentCallId, call.CallId, StringComparison.Ordinal))
+            // Dialing / Connecting / Active: VoipPhoneCall must stay Active so Mobile
+            // AudioRoutingManager.SetAudioEndpoint sticks (earpiece / viva-voz / proximity).
+            if (call != null &&
+                !call.IsVideo &&
+                !string.IsNullOrWhiteSpace(call.CallId) &&
+                VoipSystemCallWakePolicy.IsLiveMediaPhase(call.Phase))
             {
-                _systemCalls.NotifyEnded(_systemCalls.CurrentCallId);
+                string mediaName = ResolveContactName(call);
+                _systemCalls.NotifyMediaActive(
+                    call.CallId,
+                    mediaName,
+                    call.PeerJid ?? string.Empty);
             }
+        }
 
+        private string ResolveContactName(ActiveCallSnapshot call)
+        {
             string name = _resolveContactName(call);
             if (string.IsNullOrWhiteSpace(name))
             {
                 name = call.PeerJid ?? call.CallId;
             }
 
-            _systemCalls.RingIncoming(new VoipSystemIncomingRequest(
-                call.CallId,
-                name,
-                call.PeerJid ?? string.Empty,
-                call.IsVideo,
-                ActiveCallEventPolicy.RingFreshWindow));
+            return name;
         }
 
         private void OnAnswerRequested(object sender, VoipSystemCallIdEventArgs e)

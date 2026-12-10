@@ -94,6 +94,8 @@ namespace Unison.Core.Models
 
         public bool CallIsInbound { get; set; }
 
+        public bool CallIsMuted { get; set; }
+
         public bool CallHasCallKey { get; set; }
 
         public bool CallHasRelayKey { get; set; }
@@ -236,6 +238,7 @@ namespace Unison.Core.Models
             sb.AppendLine("  Call id: " + (CallId ?? "<none>"));
             sb.AppendLine("  Phase: " + (CallPhase ?? "<none>"));
             sb.AppendLine("  Inbound: " + YesNo(CallIsInbound));
+            sb.AppendLine("  Mic muted: " + YesNo(CallIsMuted));
             sb.AppendLine("  Has callKey / relayKey: " + YesNo(CallHasCallKey) + " / " + YesNo(CallHasRelayKey));
             sb.AppendLine("  Relay endpoints: " + CallRelayEndpointCount);
             sb.AppendLine("  Media loop: " + YesNo(CallMediaLoop));

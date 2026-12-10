@@ -20,5 +20,11 @@ namespace Unison.Voip.Abstractions
 
         /// <summary>Waits for the next frame, or null when the source ended.</summary>
         Task<float[]> ReadAsync(CancellationToken cancellationToken);
+
+        /// <summary>
+        /// Local mic mute: stop delivering frames (null → silence RTP) and silence the
+        /// capture graph when the host supports it. Idempotent.
+        /// </summary>
+        void SetMuted(bool muted);
     }
 }

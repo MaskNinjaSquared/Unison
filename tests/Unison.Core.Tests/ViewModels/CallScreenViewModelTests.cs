@@ -152,6 +152,28 @@ namespace Unison.Core.Tests.ViewModels
         }
 
         [Fact]
+        public void Pip_is_available_while_ringing_and_toggles_via_host()
+        {
+            var (vm, calls, _) = Create();
+            calls.Publish(Call(ActiveCallPhase.Ringing));
+            Assert.True(vm.CanUsePip);
+            Assert.True(vm.PipCommand.CanExecute(null));
+
+            calls.Publish(Call(ActiveCallPhase.Active));
+            Assert.True(vm.CanUsePip);
+
+            int toggles = 0;
+            vm.PipToggleRequested += (_, __) => toggles++;
+            vm.PipCommand.Execute(null);
+            Assert.Equal(1, toggles);
+
+            vm.SetPipMode(true);
+            Assert.True(vm.IsPip);
+            vm.SetPipMode(false);
+            Assert.False(vm.IsPip);
+        }
+
+        [Fact]
         public void Reply_with_message_declines_then_opens_the_peer_chat()
         {
             var (vm, calls, _) = Create();
@@ -198,15 +220,50 @@ namespace Unison.Core.Tests.ViewModels
             vm.MuteCommand.Execute(null);
 
             Assert.False(calls.LastMuted);
+            Assert.False(vm.IsMuted);
         }
 
         [Fact]
-        public void Speaker_two_way_property_routes_to_speaker()
+        public void Mute_command_routes_to_facade()
+        {
+            var (vm, calls, _) = Create();
+            calls.Publish(Call(ActiveCallPhase.Active));
+
+            Assert.True(vm.MuteCommand.CanExecute(null));
+            vm.MuteCommand.Execute(null);
+
+            Assert.True(calls.LastMuted);
+            Assert.True(vm.IsMuted);
+        }
+
+        [Fact]
+        public void Mute_updates_IsMuted_before_deferred_ActiveCallChanged()
+        {
+            // Production UI dispatcher queues Apply — OneWay ToggleButton must not
+            // re-bind IsChecked=false from a stale _call (looks unmuted; second tap unmutes).
+            var chats = new ChatStateStore(new InlineDispatcher());
+            var calls = new FakeCalls();
+            var ui = new DeferredDispatcher();
+            var vm = new CallScreenViewModel(calls, chats, ui, strings: null, utcNow: () => Now);
+
+            calls.Publish(Call(ActiveCallPhase.Active));
+            ui.Drain();
+
+            vm.MuteCommand.Execute(null);
+
+            Assert.True(calls.LastMuted);
+            Assert.True(vm.IsMuted);
+            Assert.Equal(1, ui.PendingCount);
+        }
+
+        [Fact]
+        public void Speaker_command_routes_to_speaker()
         {
             var (vm, calls, _) = Create();
             calls.Publish(Call(ActiveCallPhase.Connecting));
 
-            vm.IsSpeakerOn = true;
+            Assert.True(vm.SpeakerCommand.CanExecute(null));
+            vm.SpeakerCommand.Execute(null);
 
             Assert.True(calls.LastSpeakerOn);
             Assert.True(vm.IsSpeakerOn);
@@ -291,7 +348,17 @@ namespace Unison.Core.Tests.ViewModels
                 return Task.CompletedTask;
             }
 
-            public void SetMuted(bool muted) => LastMuted = muted;
+            public void SetMuted(bool muted)
+            {
+                LastMuted = muted;
+                if (ActiveCall == null)
+                {
+                    return;
+                }
+
+                ActiveCall = ActiveCall.With(isMuted: muted);
+                ActiveCallChanged?.Invoke(this, EventArgs.Empty);
+            }
 
             public void SetSpeakerOn(bool on)
             {
@@ -332,6 +399,8 @@ namespace Unison.Core.Tests.ViewModels
         private sealed class DeferredDispatcher : IDispatcher
         {
             private readonly Queue<Action> _pending = new Queue<Action>();
+
+            public int PendingCount => _pending.Count;
 
             public Task RunAsync(Action action, string caller = null, string callerFile = null)
             {
