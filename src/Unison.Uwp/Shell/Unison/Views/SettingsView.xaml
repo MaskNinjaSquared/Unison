@@ -521,7 +521,7 @@
 
                         <controls:SettingBox LocalizationUid="Settings_IconitoMode"
                                              Margin="5"
-                                             Header="Iconito Mode"
+                                             Header="Incognito Mode"
                                              Text="Open and read chats without sending read receipts to WhatsApp.">
                             <controls:SettingBox.Control>
                                 <ToggleSwitch OnContent="" OffContent="" MinWidth="0" Margin="0"
