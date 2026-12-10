@@ -349,6 +349,73 @@ namespace Unison.Core.Tests.Voip
         }
 
         [Fact]
+        public void Inbound_usable_relay_hints_while_ringing_defer_media()
+        {
+            var logs = new List<string>();
+            var facade = new CallFacade(
+                new NullCallSignalingChannel(),
+                jid => string.Equals(jid, Self, StringComparison.Ordinal),
+                () => Now,
+                log: s => logs.Add(s));
+
+            CallEventNotifyRequest offer = Event(CallEventChromeKind.Incoming);
+            offer.MediaHints = new CallMediaHints { CallKey = new byte[] { 7 } };
+            facade.NotifyCallEvents(new[] { offer });
+
+            CallEventNotifyRequest relay = Event(CallEventChromeKind.Incoming, actionTag: "relaylatency");
+            relay.IsSignalingControl = true;
+            relay.MediaHints = new CallMediaHints { RelayKey = new byte[] { 9 } };
+            relay.MediaHints.RelayEndpoints.Add(new CallMediaRelayEndpoint
+            {
+                RelayName = "gru1",
+                Ipv4 = "10.0.0.1",
+                Port = 3478,
+                IsFna = true
+            });
+            facade.NotifyCallEvents(new[] { relay });
+
+            Assert.Equal(ActiveCallPhase.Ringing, facade.ActiveCall.Phase);
+            Assert.Equal(1, logs.FindAll(line => line.Contains("relay media deferred — awaiting answer")).Count);
+            Assert.Empty(logs.FindAll(line => line.Contains("relay media skipped — no engine/io")));
+            Assert.Empty(logs.FindAll(line => line.Contains("relay media connect")));
+        }
+
+        [Fact]
+        public async Task Answer_kicks_media_deferred_while_ringing()
+        {
+            var logs = new List<string>();
+            var channel = new NullCallSignalingChannel();
+            var facade = new CallFacade(
+                channel,
+                jid => string.Equals(jid, Self, StringComparison.Ordinal),
+                () => Now,
+                log: s => logs.Add(s));
+
+            CallEventNotifyRequest offer = Event(CallEventChromeKind.Incoming);
+            offer.MediaHints = new CallMediaHints { CallKey = new byte[] { 7 } };
+            facade.NotifyCallEvents(new[] { offer });
+
+            CallEventNotifyRequest relay = Event(CallEventChromeKind.Incoming, actionTag: "transport");
+            relay.IsSignalingControl = true;
+            relay.MediaHints = new CallMediaHints { RelayKey = new byte[] { 9 } };
+            relay.MediaHints.RelayEndpoints.Add(new CallMediaRelayEndpoint
+            {
+                RelayName = "gru1",
+                Ipv4 = "10.0.0.1",
+                Port = 3478,
+                IsFna = true
+            });
+            facade.NotifyCallEvents(new[] { relay });
+            Assert.Equal(1, logs.FindAll(line => line.Contains("relay media deferred — awaiting answer")).Count);
+
+            await facade.AnswerActiveCallAsync();
+
+            Assert.Equal(1, channel.AcceptCount);
+            Assert.Equal(1, logs.FindAll(line => line.Contains("relay media skipped — no engine/io")).Count);
+            Assert.Empty(logs.FindAll(line => line.Contains("relay media connect")));
+        }
+
+        [Fact]
         public void Media_hints_are_dropped_when_the_call_ends()
         {
             var facade = Create(new NullCallSignalingChannel());

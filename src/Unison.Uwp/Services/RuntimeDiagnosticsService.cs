@@ -479,6 +479,7 @@ namespace Unison.Uwp.Services
             snapshot.CallId = call.CallId;
             snapshot.CallPhase = call.Phase;
             snapshot.CallIsInbound = call.IsInbound;
+            snapshot.CallIsMuted = call.IsMuted;
             snapshot.CallHasCallKey = call.HasCallKey;
             snapshot.CallHasRelayKey = call.HasRelayKey;
             snapshot.CallRelayEndpointCount = call.RelayEndpointCount;

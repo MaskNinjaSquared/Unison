@@ -49,12 +49,29 @@ namespace Unison.Core.Helpers.Calls
 
             if (hasSystem)
             {
-                // Foreground: drop system UI and keep the in-app screen.
-                // No active ring: dismiss leftover system UI.
+                // Keep the VoipPhoneCall while this call is still live — Mobile
+                // AudioRoutingManager only honours SetAudioEndpoint for an Active
+                // VoipPhoneCall (earpiece / viva-voz / proximity).
+                if (call != null &&
+                    !string.IsNullOrWhiteSpace(call.CallId) &&
+                    string.Equals(currentSystemCallId, call.CallId, StringComparison.Ordinal) &&
+                    IsLiveMediaPhase(call.Phase))
+                {
+                    return VoipSystemCallSyncAction.None;
+                }
+
+                // Visible inbound ring: drop system UI, keep in-app Popup.
+                // Cleared / mismatched call: dismiss leftover system UI.
                 return VoipSystemCallSyncAction.End;
             }
 
             return VoipSystemCallSyncAction.None;
         }
+
+        /// <summary>Phases that need a live VoipPhoneCall for audio routing.</summary>
+        public static bool IsLiveMediaPhase(ActiveCallPhase phase) =>
+            phase == ActiveCallPhase.Dialing ||
+            phase == ActiveCallPhase.Connecting ||
+            phase == ActiveCallPhase.Active;
     }
 }

@@ -294,7 +294,13 @@ namespace Unison.Uwp
                 sp.GetRequiredService<LidMappingPersistHost>());
             // Host owns WinRT transport construction; SocketBridge only asks the factory.
             services.AddSingleton<IWhatsAppTransportFactory, UwpWhatsAppTransportFactory>();
-            services.AddSingleton<Unison.Voip.Abstractions.ICallIoFactory, Unison.Uwp.Services.Calls.UwpCallIoFactory>();
+            // Lazy ActiveCall / system host: CallFacade → ICallIoFactory; sink start needs both.
+            services.AddSingleton<Unison.Voip.Abstractions.ICallIoFactory>(sp =>
+                new Unison.Uwp.Services.Calls.UwpCallIoFactory(
+                    sp.GetRequiredService<IVoicePlaybackRoutingService>(),
+                    RuntimeDiagnosticsService.Instance,
+                    sp.GetService<IVoipSystemCallHost>(),
+                    () => sp.GetService<Unison.Core.Contracts.WhatsApp.ICallService>()?.ActiveCall));
             // Host owns SocketBridge build + wire + transport open; portable connect-open only calls this.
             services.AddSingleton(sp =>
                 new ProfilePictureQueryCache(sp.GetRequiredService<IProfilePictureCacheTuning>()));
@@ -1318,10 +1324,11 @@ namespace Unison.Uwp
             services.AddSingleton<ShellViewModel>();
             services.AddSingleton<IForwardMessagePicker>(sp =>
                 sp.GetRequiredService<ShellViewModel>());
+            services.AddSingleton(sp => new CallScreenUiHop(sp.GetRequiredService<IDispatcher>()));
             services.AddSingleton(sp => new CallScreenViewModel(
                 sp.GetRequiredService<Unison.Core.Contracts.WhatsApp.ICallService>(),
                 sp.GetRequiredService<ChatStateStore>(),
-                sp.GetRequiredService<IDispatcher>(),
+                sp.GetRequiredService<CallScreenUiHop>(),
                 sp.GetRequiredService<IStringResources>(),
                 sp.GetService<IContactService>(),
                 sp.GetService<IVoicePlaybackRoutingService>(),
@@ -1332,7 +1339,9 @@ namespace Unison.Uwp
                 jid => sp.GetRequiredService<ShellViewModel>().QueueOpenChatFromActivation(
                     "chat=" + Uri.EscapeDataString(jid),
                     delayChatListUntilConversationReady: false),
-                sp.GetRequiredService<ISystemInfoProvider>()));
+                sp.GetRequiredService<ISystemInfoProvider>(),
+                sp.GetRequiredService<ICallService>(),
+                sp.GetRequiredService<CallScreenUiHop>()));
             services.AddSingleton<IVoipSystemCallHost, UwpVoipSystemCallHost>();
             services.AddSingleton(sp => new VoipIncomingCallWakeBridge(
                 sp.GetRequiredService<ICallService>(),

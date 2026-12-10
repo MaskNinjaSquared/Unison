@@ -3,6 +3,10 @@
 //
 // AudioGraph only accepts 32-bit float EncodingProperties. CreatePcm alone is
 // integer PCM and yields FormatNotSupported on CreateAsync (MS docs).
+//
+// Mobile routing (AudioRoutingManager earpiece/speakerphone) only applies to a
+// Communications render stream; a Media graph always plays on the loudspeaker.
+// So every Communications variant is tried before falling back to Media.
 // =============================================================================
 using System;
 using System.Threading;
@@ -16,48 +20,69 @@ namespace Unison.Uwp.Services.Calls
 {
     internal static class UwpCallAudioGraphFactory
     {
+        /// <param name="allowDeviceFormat">
+        /// Also try Communications at the device's own format (frame nodes resample the
+        /// 16 kHz frames). Used by playback so routing is not lost to the Media fallback.
+        /// </param>
+        /// <param name="log">Receives the chosen category / quantum / rate (health ring).</param>
         public static async Task<AudioGraph> CreateAsync(
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            bool allowDeviceFormat = false,
+            Action<string> log = null)
         {
             AudioEncodingProperties encoding = CreateFloatMono16k();
             Exception last = null;
 
-            // Prefer Communications (VoIP routing); fall back to Media when the
-            // endpoint rejects the format / quantum combo.
-            AudioRenderCategory[] categories =
+            var attempts = new System.Collections.Generic.List<Attempt>
             {
-                AudioRenderCategory.Communications,
-                AudioRenderCategory.Media
-            };
-            QuantumSizeSelectionMode[] quantums =
-            {
-                QuantumSizeSelectionMode.LowestLatency,
-                QuantumSizeSelectionMode.SystemDefault
+                new Attempt(AudioRenderCategory.Communications, QuantumSizeSelectionMode.LowestLatency, encoding),
+                new Attempt(AudioRenderCategory.Communications, QuantumSizeSelectionMode.SystemDefault, encoding)
             };
 
-            for (int c = 0; c < categories.Length; c++)
+            if (allowDeviceFormat)
             {
-                for (int q = 0; q < quantums.Length; q++)
+                attempts.Add(new Attempt(AudioRenderCategory.Communications, QuantumSizeSelectionMode.LowestLatency, null));
+                attempts.Add(new Attempt(AudioRenderCategory.Communications, QuantumSizeSelectionMode.SystemDefault, null));
+            }
+
+            attempts.Add(new Attempt(AudioRenderCategory.Media, QuantumSizeSelectionMode.LowestLatency, encoding));
+            attempts.Add(new Attempt(AudioRenderCategory.Media, QuantumSizeSelectionMode.SystemDefault, encoding));
+
+            for (int i = 0; i < attempts.Count; i++)
+            {
+                Attempt attempt = attempts[i];
+                var settings = new AudioGraphSettings(attempt.Category)
                 {
-                    var settings = new AudioGraphSettings(categories[c])
-                    {
-                        EncodingProperties = encoding,
-                        QuantumSizeSelectionMode = quantums[q]
-                    };
-
-                    CreateAudioGraphResult result = await AudioGraph.CreateAsync(settings)
-                        .AsTask(cancellationToken)
-                        .ConfigureAwait(false);
-                    if (result.Status == AudioGraphCreationStatus.Success)
-                    {
-                        return result.Graph;
-                    }
-
-                    last = new InvalidOperationException(
-                        "AudioGraph create failed: " + result.Status +
-                        " category=" + categories[c] +
-                        " quantum=" + quantums[q]);
+                    QuantumSizeSelectionMode = attempt.Quantum
+                };
+                if (attempt.Encoding != null)
+                {
+                    settings.EncodingProperties = attempt.Encoding;
                 }
+
+                CreateAudioGraphResult result = await AudioGraph.CreateAsync(settings)
+                    .AsTask(cancellationToken)
+                    .ConfigureAwait(false);
+                if (result.Status == AudioGraphCreationStatus.Success)
+                {
+                    log?.Invoke(
+                        "category=" + attempt.Category +
+                        " quantum=" + attempt.Quantum +
+                        " format=" + (attempt.Encoding == null ? "device" : "16k") +
+                        " rate=" + SafeRate(result.Graph) +
+                        " attempt=" + (i + 1) + "/" + attempts.Count);
+                    return result.Graph;
+                }
+
+                last = new InvalidOperationException(
+                    "AudioGraph create failed: " + result.Status +
+                    " category=" + attempt.Category +
+                    " quantum=" + attempt.Quantum);
+                log?.Invoke(
+                    "rejected category=" + attempt.Category +
+                    " quantum=" + attempt.Quantum +
+                    " format=" + (attempt.Encoding == null ? "device" : "16k") +
+                    " status=" + result.Status);
             }
 
             if (last != null)
@@ -79,6 +104,37 @@ namespace Unison.Uwp.Services.Calls
                 32);
             props.Subtype = MediaEncodingSubtypes.Float;
             return props;
+        }
+
+        private static string SafeRate(AudioGraph graph)
+        {
+            try
+            {
+                return graph.EncodingProperties.SampleRate.ToString();
+            }
+            catch
+            {
+                return "?";
+            }
+        }
+
+        private sealed class Attempt
+        {
+            public Attempt(
+                AudioRenderCategory category,
+                QuantumSizeSelectionMode quantum,
+                AudioEncodingProperties encoding)
+            {
+                Category = category;
+                Quantum = quantum;
+                Encoding = encoding;
+            }
+
+            public AudioRenderCategory Category { get; }
+
+            public QuantumSizeSelectionMode Quantum { get; }
+
+            public AudioEncodingProperties Encoding { get; }
         }
     }
 }

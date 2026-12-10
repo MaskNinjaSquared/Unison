@@ -38,6 +38,8 @@ namespace Unison.Core.ViewModels
         private string _phoneNumber = string.Empty;
         private string _avatarUrl;
         private bool _ending;
+        private bool _isPip;
+        private bool? _routedSpeakerOn;
 
         public CallScreenViewModel(
             ICallService calls,
@@ -62,13 +64,14 @@ namespace Unison.Core.ViewModels
             // Ringing → reject; Connecting/Active → terminate (meowcaller hangup).
             DeclineCommand = new RelayCommand(() => _ = EndCallAsync());
             EndCallCommand = new RelayCommand(() => _ = EndCallAsync());
-            MuteCommand = new RelayCommand(() => _calls.SetMuted(!IsMuted));
+            MuteCommand = new RelayCommand(ToggleMute);
             SpeakerCommand = new RelayCommand(ToggleSpeaker);
             BluetoothCommand = new RelayCommand(() => _calls.SetBluetoothOn(!IsBluetoothOn));
             // Dialing/connecting: hang up first so the popup does not vanish while the
             // façade still thinks a call is up (looks like the screen "flashed closed").
             MessageCommand = new RelayCommand(() => _ = DeclineAndOpenChatAsync());
             ReplyWithMessageCommand = new RelayCommand(() => _ = DeclineAndOpenChatAsync());
+            PipCommand = new RelayCommand(RequestPipToggle, () => CanUsePip);
 
             _calls.ActiveCallChanged += OnActiveCallChanged;
             Apply(_calls.ActiveCall);
@@ -78,6 +81,9 @@ namespace Unison.Core.ViewModels
 
         /// <summary>Payload is the peer JID to open in Chats.</summary>
         public event EventHandler<string> OpenChatRequested;
+
+        /// <summary>Host (presenter) toggles system CompactOverlay or in-app mini call.</summary>
+        public event EventHandler PipToggleRequested;
 
         public ICommand AnswerCommand { get; }
 
@@ -97,7 +103,21 @@ namespace Unison.Core.ViewModels
         /// <summary>Rejects the ring, then asks the shell to open the peer chat.</summary>
         public ICommand ReplyWithMessageCommand { get; }
 
+        /// <summary>Picture-in-picture: CompactOverlay on PC, in-app mini on Mobile.</summary>
+        public ICommand PipCommand { get; }
+
         public bool IsOpen => _call != null;
+
+        /// <summary>True while the call chrome is in PiP (system or in-app).</summary>
+        public bool IsPip => _isPip;
+
+        /// <summary>PiP from ring onward; the mini chrome answers while still ringing.</summary>
+        public bool CanUsePip =>
+            _call != null &&
+            (_call.Phase == ActiveCallPhase.Ringing ||
+             _call.Phase == ActiveCallPhase.Dialing ||
+             _call.Phase == ActiveCallPhase.Connecting ||
+             _call.Phase == ActiveCallPhase.Active);
 
         public bool IsRinging =>
             _call != null && _call.Phase == ActiveCallPhase.Ringing;
@@ -118,14 +138,11 @@ namespace Unison.Core.ViewModels
              _call.Phase == ActiveCallPhase.Dialing ||
              _call.Phase == ActiveCallPhase.Active);
 
+        /// <summary>One-way for the call-dock mute <c>ToggleButton</c> (toggle via <see cref="MuteCommand"/>).</summary>
         public bool IsMuted => _call != null && _call.IsMuted;
 
-        /// <summary>Two-way for the call-dock <c>ToggleButton</c>; also flipped by <see cref="SpeakerCommand"/>.</summary>
-        public bool IsSpeakerOn
-        {
-            get => _call != null && _call.IsSpeakerOn;
-            set => ApplySpeaker(value);
-        }
+        /// <summary>One-way for the call-dock speaker <c>ToggleButton</c> (toggle via <see cref="SpeakerCommand"/>).</summary>
+        public bool IsSpeakerOn => _call != null && _call.IsSpeakerOn;
 
         public bool IsBluetoothOn => _call != null && _call.IsBluetoothOn;
 
@@ -180,6 +197,24 @@ namespace Unison.Core.ViewModels
                 Label("CallScreen_Connecting", "CONNECTING..."));
         }
 
+        private void ToggleMute() => ApplyMute(!IsMuted);
+
+        private void ApplyMute(bool muted)
+        {
+            bool current = _call != null && _call.IsMuted;
+            if (!CanUseMediaControls || muted == current)
+            {
+                OnPropertyChanged(nameof(IsMuted));
+                return;
+            }
+
+            _calls.SetMuted(muted);
+            // Re-read before notify — deferred ActiveCallChanged must not leave OneWay
+            // IsChecked fighting the ToggleButton with a stale unmuted snapshot (reverb).
+            _call = _calls.ActiveCall;
+            OnPropertyChanged(nameof(IsMuted));
+        }
+
         private void ToggleSpeaker() => ApplySpeaker(!IsSpeakerOn);
 
         private void ApplySpeaker(bool on)
@@ -193,8 +228,10 @@ namespace Unison.Core.ViewModels
             }
 
             _calls.SetSpeakerOn(on);
-            _routing?.SetPreferredRoute(
-                on ? VoicePlaybackRoute.Speaker : VoicePlaybackRoute.Earpiece);
+            _call = _calls.ActiveCall;
+            _routedSpeakerOn = on;
+            SyncPreferredCallRoute(on);
+            OnPropertyChanged(nameof(IsSpeakerOn));
         }
 
         private void OnActiveCallChanged(object sender, EventArgs e)
@@ -214,15 +251,57 @@ namespace Unison.Core.ViewModels
                 ResolvePeer(call?.PeerJid);
             }
 
+            if (call == null)
+            {
+                SetPipMode(false);
+                _routedSpeakerOn = null;
+            }
+            else if (_routedSpeakerOn != call.IsSpeakerOn)
+            {
+                // Seed routing before AudioGraph is live (voice notes leave Speaker as default).
+                _routedSpeakerOn = call.IsSpeakerOn;
+                SyncPreferredCallRoute(call.IsSpeakerOn);
+            }
+
             RefreshClock();
             OnPropertyChanged(nameof(IsOpen));
             OnPropertyChanged(nameof(IsRinging));
             OnPropertyChanged(nameof(IsConnected));
             OnPropertyChanged(nameof(CanUseMediaControls));
             OnPropertyChanged(nameof(CanToggleSpeaker));
+            OnPropertyChanged(nameof(CanUsePip));
             OnPropertyChanged(nameof(IsMuted));
             OnPropertyChanged(nameof(IsSpeakerOn));
             OnPropertyChanged(nameof(IsBluetoothOn));
+            (PipCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        }
+
+        private void SyncPreferredCallRoute(bool speakerOn)
+        {
+            _routing?.SetPreferredRoute(
+                speakerOn ? VoicePlaybackRoute.Speaker : VoicePlaybackRoute.Earpiece);
+        }
+
+        private void RequestPipToggle()
+        {
+            if (_call == null)
+            {
+                return;
+            }
+
+            PipToggleRequested?.Invoke(this, EventArgs.Empty);
+        }
+
+        /// <summary>Host applies PiP chrome after CompactOverlay / in-app mini succeeds.</summary>
+        public void SetPipMode(bool pip)
+        {
+            if (_isPip == pip)
+            {
+                return;
+            }
+
+            _isPip = pip;
+            OnPropertyChanged(nameof(IsPip));
         }
 
         private void ResolvePeer(string peerJid)
@@ -252,7 +331,17 @@ namespace Unison.Core.ViewModels
             DisplayName = !string.IsNullOrWhiteSpace(name) ? name : (phone.Length > 0 ? phone : peerJid);
             PhoneNumber = phone;
             // Prefer high for the full-bleed call photo; GetAvatarUrl falls back either way.
-            AvatarUrl = chat != null ? chat.GetAvatarUrl(preferHigh: true) : null;
+            // Same peer on a later ring keeps the same URL — null first so the Image rebinds
+            // (shared BitmapImage after the previous call host Unloaded often stays blank).
+            string nextAvatar = chat != null ? chat.GetAvatarUrl(preferHigh: true) : null;
+            if (string.Equals(_avatarUrl, nextAvatar, StringComparison.Ordinal))
+            {
+                _avatarUrl = null;
+                OnPropertyChanged(nameof(AvatarUrl));
+                OnPropertyChanged(nameof(HasAvatar));
+            }
+
+            AvatarUrl = nextAvatar;
         }
 
         private ChatItem FindChatFlexible(string jid)

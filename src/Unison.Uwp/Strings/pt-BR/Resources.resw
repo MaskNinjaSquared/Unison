@@ -2364,4 +2364,7 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   <data name="CallScreen_Message.Text" xml:space="preserve">
     <value>mensagem</value>
   </data>
+  <data name="CallScreen_Pip" xml:space="preserve">
+    <value>Picture-in-picture</value>
+  </data>
 </root>

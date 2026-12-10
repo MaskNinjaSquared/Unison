@@ -8,6 +8,7 @@
       Call screen (Legacy; other themes reuse it for now). Square-ish photo the width of
       the screen with brand top-left and status / name / number bottom-left, then a dock
       of shorter calculator-style keys. Ringing: Answer | Decline, then reply span 2.
+      DisplayModes / CallPhases / PipEntryStates VisualStates; code-behind GoToState + dock sizing.
     -->
     <UserControl.Resources>
         <Style x:Key="CallKeyStyle" TargetType="Button">
@@ -46,7 +47,7 @@
                 </Setter.Value>
             </Setter>
         </Style>
-        <!-- Speaker: Checked = legacy green + white content. -->
+        <!-- Dock toggles (speaker / mute): Checked = legacy green + white content. -->
         <Style x:Key="CallSpeakerToggleStyle" TargetType="ToggleButton">
             <Setter Property="Background" Value="#FF1F1F1F"/>
             <Setter Property="Foreground" Value="White"/>
@@ -127,13 +128,126 @@
             <Setter Property="HorizontalAlignment" Value="Center"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
+        <!-- Round chrome: PiP enter/expand, Answer corner, End in mini (Imgur CircleButton spirit). -->
+        <Style x:Key="CallRoundChromeButton" TargetType="Button">
+            <Setter Property="Width" Value="48"/>
+            <Setter Property="Height" Value="48"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Width="{TemplateBinding Width}" Height="{TemplateBinding Height}">
+                            <VisualStateManager.VisualStateGroups>
+                                <VisualStateGroup x:Name="CommonStates">
+                                    <VisualState x:Name="Normal"/>
+                                    <VisualState x:Name="PointerOver"/>
+                                    <VisualState x:Name="Pressed">
+                                        <VisualState.Setters>
+                                            <Setter Target="PressedOverlay.Opacity" Value="0.25"/>
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="Disabled">
+                                        <VisualState.Setters>
+                                            <Setter Target="ChromeContent.Opacity" Value="0.4"/>
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                </VisualStateGroup>
+                            </VisualStateManager.VisualStateGroups>
+                            <Ellipse Fill="{TemplateBinding Background}"/>
+                            <Ellipse x:Name="PressedOverlay" Fill="White" Opacity="0"/>
+                            <ContentPresenter x:Name="ChromeContent"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"
+                                              Foreground="{TemplateBinding Foreground}"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="CallRoundChromeGlyphStyle" TargetType="FontIcon">
+            <Setter Property="FontFamily" Value="{StaticResource IconFont}"/>
+            <Setter Property="FontSize" Value="20"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
     </UserControl.Resources>
 
-    <Grid Background="Black">
+    <Grid x:Name="RootLayout"
+          Background="Black"
+          ManipulationMode="System"
+          ManipulationDelta="RootLayout_ManipulationDelta">
+        <VisualStateManager.VisualStateGroups>
+            <!-- Full call window vs picture-in-picture overlay -->
+            <VisualStateGroup x:Name="DisplayModes">
+                <VisualState x:Name="FullCall">
+                    <VisualState.Setters>
+                        <Setter Target="PhotoRow.Height" Value="Auto"/>
+                        <Setter Target="DockRow.Height" Value="Auto"/>
+                        <Setter Target="SpareRow.Height" Value="*"/>
+                        <Setter Target="KeyDock.Visibility" Value="Visible"/>
+                        <Setter Target="BrandBar.Visibility" Value="Visible"/>
+                        <Setter Target="PipChrome.Visibility" Value="Collapsed"/>
+                        <Setter Target="RootLayout.ManipulationMode" Value="System"/>
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="PipCall">
+                    <VisualState.Setters>
+                        <Setter Target="PhotoRow.Height" Value="*"/>
+                        <Setter Target="DockRow.Height" Value="0"/>
+                        <Setter Target="SpareRow.Height" Value="0"/>
+                        <Setter Target="KeyDock.Visibility" Value="Collapsed"/>
+                        <Setter Target="BrandBar.Visibility" Value="Collapsed"/>
+                        <Setter Target="PipChrome.Visibility" Value="Visible"/>
+                        <Setter Target="PhotoArea.Height" Value="Auto"/>
+                        <Setter Target="PhotoArea.VerticalAlignment" Value="Stretch"/>
+                        <Setter Target="RootLayout.ManipulationMode" Value="TranslateX,TranslateY"/>
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+
+            <!-- Ring vs connected dock / PiP answer vs end -->
+            <VisualStateGroup x:Name="CallPhases">
+                <VisualState x:Name="Connected">
+                    <VisualState.Setters>
+                        <Setter Target="RingDock.Visibility" Value="Collapsed"/>
+                        <Setter Target="ConnectedDock.Visibility" Value="Visible"/>
+                        <Setter Target="PipAnswerButton.Visibility" Value="Collapsed"/>
+                        <Setter Target="PipEndButton.Visibility" Value="Visible"/>
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="Ringing">
+                    <VisualState.Setters>
+                        <Setter Target="RingDock.Visibility" Value="Visible"/>
+                        <Setter Target="ConnectedDock.Visibility" Value="Collapsed"/>
+                        <Setter Target="PipAnswerButton.Visibility" Value="Visible"/>
+                        <Setter Target="PipEndButton.Visibility" Value="Collapsed"/>
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+
+            <!-- Enter-PiP corner button only when the VM allows it (and FullCall). -->
+            <VisualStateGroup x:Name="PipEntryStates">
+                <VisualState x:Name="PipEntryHidden">
+                    <VisualState.Setters>
+                        <Setter Target="EnterPipSlot.Visibility" Value="Collapsed"/>
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="PipEntryAvailable">
+                    <VisualState.Setters>
+                        <Setter Target="EnterPipSlot.Visibility" Value="Visible"/>
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+
         <Grid.RowDefinitions>
             <RowDefinition x:Name="PhotoRow" Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
+            <RowDefinition x:Name="DockRow" Height="Auto"/>
+            <RowDefinition x:Name="SpareRow" Height="*"/>
         </Grid.RowDefinitions>
 
         <Grid x:Name="PhotoArea" Grid.Row="0" Background="#FF075E54">
@@ -142,62 +256,142 @@
                       FontSize="120"
                       Foreground="#66FFFFFF"
                       Visibility="{Binding HasAvatar, Converter={StaticResource InvertedBooleanToVisibilityConverter}}"/>
-            <Image Source="{Binding AvatarUrl, Converter={StaticResource StringToImageSourceConverter}, ConverterParameter=480}"
+            <!-- fresh = skip shared BitmapImage cache; reuse after Unloaded leaves a blank Image -->
+            <Image Source="{Binding AvatarUrl, Converter={StaticResource StringToImageSourceConverter}, ConverterParameter=480|fresh}"
                    Stretch="UniformToFill"
                    Visibility="{Binding HasAvatar, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-            <Border>
+            <!-- Top vignette only; call-info band owns the bottom fade for white text. -->
+            <Border IsHitTestVisible="False">
                 <Border.Background>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                         <GradientStop Color="#66000000" Offset="0"/>
-                        <GradientStop Color="#00000000" Offset="0.3"/>
-                        <GradientStop Color="#00000000" Offset="0.55"/>
-                        <GradientStop Color="#99000000" Offset="1"/>
+                        <GradientStop Color="#00000000" Offset="0.28"/>
+                        <GradientStop Color="#00000000" Offset="1"/>
                     </LinearGradientBrush>
                 </Border.Background>
             </Border>
 
-            <StackPanel Orientation="Horizontal"
-                        VerticalAlignment="Top"
-                        Margin="0,5,10,0">
-                <Viewbox Width="40" Height="40" VerticalAlignment="Center">
-                    <BitmapIcon UriSource="ms-appx:///Assets/CustomTiles/WhatsAppLegacy.png"
-                                ShowAsMonochrome="True"
-                                Foreground="White"/>
-                </Viewbox>
-                <TextBlock x:Uid="CallScreen_Brand"
-                           Text="WHATSAPP CALL"
-                           VerticalAlignment="Center"
-                           FontSize="14"
-                           FontWeight="SemiBold"
-                           FontFamily="{StaticResource MainFontLight}"
-                           Foreground="White"
-                           CharacterSpacing="-20"/>
-            </StackPanel>
+            <Grid x:Name="BrandBar" VerticalAlignment="Top" Margin="0,4,4,0">
+                <StackPanel Orientation="Horizontal"
+                            HorizontalAlignment="Left"
+                            Margin="0,1,10,0">
+                    <Viewbox Width="40" Height="40" VerticalAlignment="Center">
+                        <BitmapIcon UriSource="ms-appx:///Assets/CustomTiles/WhatsAppLegacy.png"
+                                    ShowAsMonochrome="True"
+                                    Foreground="White"/>
+                    </Viewbox>
+                    <TextBlock x:Uid="CallScreen_Brand"
+                               Text="WHATSAPP CALL"
+                               VerticalAlignment="Center"
+                               FontSize="14"
+                               FontWeight="SemiBold"
+                               FontFamily="{StaticResource MainFontLight}"
+                               Foreground="White"
+                               CharacterSpacing="-20"/>
+                </StackPanel>
+                <Grid x:Name="EnterPipSlot"
+                      HorizontalAlignment="Right"
+                      VerticalAlignment="Top"
+                      Visibility="Collapsed">
+                    <Button MinWidth="40"
+                            MinHeight="40"
+                            Padding="8"
+                            Background="#66000000"
+                            BorderThickness="0"
+                            Command="{Binding PipCommand}"
+                            AutomationProperties.Name="Picture in picture">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border Background="{TemplateBinding Background}" CornerRadius="2">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                            </ControlTemplate>
+                        </Button.Template>
+                        <FontIcon FontFamily="{StaticResource IconFont}"
+                                  FontSize="18"
+                                  Foreground="White"
+                                  Glyph="&#xE2B3;"/>
+                    </Button>
+                </Grid>
+            </Grid>
 
-            <StackPanel VerticalAlignment="Bottom"
-                        HorizontalAlignment="Left"
-                        Margin="12,0,12,12">
-                <TextBlock Text="{Binding StatusText}"
-                           FontFamily="{StaticResource MainFont}"
-                           FontSize="15"
-                           FontWeight="SemiBold"
-                           Foreground="White"/>
-                <TextBlock Text="{Binding DisplayName}"
-                           FontFamily="{StaticResource MainFontLight}"
-                           FontSize="40"
-                           Foreground="White"
-                           TextTrimming="CharacterEllipsis"
-                           Margin="-2,-4,0,0"/>
-                <TextBlock Text="{Binding PhoneNumber}"
-                           FontFamily="{StaticResource MainFont}"
-                           FontSize="15"
-                           Foreground="#CCFFFFFF"/>
-            </StackPanel>
+            <!-- Soft bottom scrim: almost clear, enough that white status/name always read on pale avatars. -->
+            <Grid x:Name="CallInfoBand"
+                  VerticalAlignment="Bottom"
+                  HorizontalAlignment="Stretch">
+                <Border IsHitTestVisible="False" MinHeight="120">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#00000000" Offset="0"/>
+                            <GradientStop Color="#33000000" Offset="0.35"/>
+                            <GradientStop Color="#73000000" Offset="0.75"/>
+                            <GradientStop Color="#99000000" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.Background>
+                </Border>
+                <StackPanel x:Name="CallInfo"
+                            VerticalAlignment="Bottom"
+                            HorizontalAlignment="Stretch"
+                            Margin="12,24,12,12">
+                    <TextBlock Text="{Binding StatusText}"
+                               HorizontalAlignment="Left"
+                               FontFamily="{StaticResource MainFont}"
+                               FontSize="15"
+                               FontWeight="SemiBold"
+                               Foreground="White"/>
+                    <TextBlock Text="{Binding DisplayName}"
+                               HorizontalAlignment="Left"
+                               FontFamily="{StaticResource MainFontLight}"
+                               FontSize="40"
+                               Foreground="White"
+                               TextTrimming="CharacterEllipsis"
+                               Margin="-2,-4,0,0"/>
+                    <TextBlock Text="{Binding PhoneNumber}"
+                               HorizontalAlignment="Left"
+                               FontFamily="{StaticResource MainFont}"
+                               FontSize="15"
+                               Foreground="#CCFFFFFF"/>
+                    <!-- PiP: End/Answer + leave overlay under the number (DisplayModes) -->
+                    <StackPanel x:Name="PipChrome"
+                                Orientation="Horizontal"
+                                HorizontalAlignment="Center"
+                                Margin="0,12,0,0"
+                                Visibility="Collapsed">
+                        <Button x:Name="PipAnswerButton"
+                                Style="{StaticResource CallRoundChromeButton}"
+                                Background="#FF075E54"
+                                Margin="0,0,10,0"
+                                ManipulationMode="None"
+                                Command="{Binding AnswerCommand}"
+                                Visibility="Collapsed"
+                                AutomationProperties.Name="Answer">
+                            <FontIcon Glyph="&#xE717;" Style="{StaticResource CallRoundChromeGlyphStyle}"/>
+                        </Button>
+                        <Button x:Name="PipEndButton"
+                                Style="{StaticResource CallRoundChromeButton}"
+                                Background="#E6E51400"
+                                Margin="0,0,10,0"
+                                ManipulationMode="None"
+                                Command="{Binding EndCallCommand}"
+                                Visibility="Collapsed"
+                                AutomationProperties.Name="End call">
+                            <FontIcon Glyph="&#xE778;" Style="{StaticResource CallRoundChromeGlyphStyle}"/>
+                        </Button>
+                        <Button Style="{StaticResource CallRoundChromeButton}"
+                                Background="#E6000000"
+                                ManipulationMode="None"
+                                Command="{Binding PipCommand}"
+                                AutomationProperties.Name="Maximize call">
+                            <FontIcon Glyph="&#xE740;" Style="{StaticResource CallRoundChromeGlyphStyle}"/>
+                        </Button>
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
         </Grid>
 
-        <Grid x:Name="KeyDock" Grid.Row="1" Margin="1">
+        <Grid x:Name="KeyDock" Grid.Row="1" Margin="1,4,1,12">
             <!-- Ringing: Answer | Decline, then reply with message -->
-            <Grid Visibility="{Binding IsRinging, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <Grid x:Name="RingDock" Visibility="Collapsed">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="*"/>
@@ -234,7 +428,7 @@
             </Grid>
 
             <!-- Connected / dialing / connecting pad -->
-            <Grid Visibility="{Binding IsRinging, Converter={StaticResource InvertedBooleanToVisibilityConverter}}">
+            <Grid x:Name="ConnectedDock">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="*"/>
@@ -245,9 +439,11 @@
                     <RowDefinition x:Name="KeyRowBottom" Height="72"/>
                 </Grid.RowDefinitions>
 
+                <!-- OneWay + Command: TwoWay ToggleButton IsChecked fights RaiseChanged on Mobile. -->
                 <ToggleButton Grid.Row="0" Grid.Column="0"
                               Style="{StaticResource CallSpeakerToggleStyle}"
-                              IsChecked="{Binding IsSpeakerOn, Mode=TwoWay}"
+                              IsChecked="{Binding IsSpeakerOn, Mode=OneWay}"
+                              Command="{Binding SpeakerCommand}"
                               IsEnabled="{Binding CanToggleSpeaker}">
                     <StackPanel>
                         <FontIcon Glyph="&#xE767;"
@@ -259,15 +455,21 @@
                                    Foreground="White"/>
                     </StackPanel>
                 </ToggleButton>
-                <Button Grid.Row="0" Grid.Column="1"
-                        Style="{StaticResource CallKeyStyle}"
-                        Command="{Binding MuteCommand}"
-                        IsEnabled="{Binding CanUseMediaControls}">
+                <ToggleButton Grid.Row="0" Grid.Column="1"
+                              Style="{StaticResource CallSpeakerToggleStyle}"
+                              IsChecked="{Binding IsMuted, Mode=OneWay}"
+                              Command="{Binding MuteCommand}"
+                              IsEnabled="{Binding CanUseMediaControls}">
                     <StackPanel>
-                        <FontIcon Glyph="&#xE720;" Style="{StaticResource CallKeyGlyphStyle}"/>
-                        <TextBlock x:Uid="CallScreen_Mute" Text="mute" Style="{StaticResource CallKeyLabelStyle}"/>
+                        <FontIcon Glyph="&#xE720;"
+                                  Style="{StaticResource CallKeyGlyphStyle}"
+                                  Foreground="White"/>
+                        <TextBlock x:Uid="CallScreen_Mute"
+                                   Text="mute"
+                                   Style="{StaticResource CallKeyLabelStyle}"
+                                   Foreground="White"/>
                     </StackPanel>
-                </Button>
+                </ToggleButton>
                 <Button Grid.Row="0" Grid.Column="2"
                         Style="{StaticResource CallKeyStyle}"
                         Command="{Binding BluetoothCommand}"
@@ -296,5 +498,6 @@
                 </Button>
             </Grid>
         </Grid>
+
     </Grid>
 </UserControl>

@@ -199,7 +199,7 @@ A large set of former code-behind interactions is bound with **Microsoft.Xaml.Be
 | Concern | Service |
 |---|---|
 | Mic capture | `AudioRecordingService` (singleton) |
-| Earpiece vs speaker | `VoicePlaybackRoutingService` |
+| Earpiece vs speaker | `VoicePlaybackRoutingService` (voice notes + call proximity / screen-off) |
 | Image send preview | `DialogService` + `ImageSendPreviewDialog` |
 | New chat by number | `NewChatDialog` + `NewChatDialogViewModel` |
 | Who reacted to a bubble | `ReactionsDialog` + `MessageReactionsViewModel` (identity from `IPersonStore`) |

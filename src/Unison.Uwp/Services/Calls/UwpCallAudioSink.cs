@@ -29,6 +29,12 @@ namespace Unison.Uwp.Services.Calls
         private AudioFrameInputNode _frameIn;
         private bool _started;
         private bool _disposed;
+        private readonly Action<string> _log;
+
+        public UwpCallAudioSink(Action<string> log = null)
+        {
+            _log = log;
+        }
 
         public async Task StartAsync(CancellationToken cancellationToken)
         {
@@ -47,7 +53,10 @@ namespace Unison.Uwp.Services.Calls
 
             AudioEncodingProperties encoding = UwpCallAudioGraphFactory.CreateFloatMono16k();
             AudioGraph graph = await UwpCallAudioGraphFactory
-                .CreateAsync(cancellationToken)
+                .CreateAsync(
+                    cancellationToken,
+                    allowDeviceFormat: true,
+                    log: line => _log?.Invoke("sink " + line))
                 .ConfigureAwait(false);
             CreateAudioDeviceOutputNodeResult outputResult = await graph
                 .CreateDeviceOutputNodeAsync()

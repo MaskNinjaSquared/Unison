@@ -184,6 +184,43 @@ namespace Unison.Core.Tests.Voip.Relay
         }
 
         [Fact]
+        public async Task Run_with_NextFrame_null_sends_silence_even_when_source_has_audio()
+        {
+            RelayMediaConfig config = SampleConfig();
+            var pipe = new RecordingPipe();
+            var source = new QueuedSource();
+            var tone = new float[AudioFrameFormat.FrameSamples];
+            tone[0] = 0.9f;
+            source.Push(tone);
+            source.Push(tone);
+            var encoder = new RecordingEncoder();
+            int muted = 1;
+            using (var cts = new CancellationTokenSource())
+            {
+                Task loop = RelayMediaLoop.RunAsync(
+                    pipe,
+                    config,
+                    new RelayMediaOptions
+                    {
+                        Encoder = encoder,
+                        Source = source,
+                        NextFrame = () => Volatile.Read(ref muted) != 0
+                            ? null
+                            : source.TryReadFrame(),
+                        FrameInterval = TimeSpan.FromMilliseconds(10)
+                    },
+                    cts.Token);
+
+                await WaitUntil(() => encoder.Frames.Count >= 2, TimeSpan.FromSeconds(2));
+                cts.Cancel();
+                await Drain(loop);
+            }
+
+            Assert.True(encoder.Frames.Count >= 2);
+            Assert.All(encoder.Frames, frame => Assert.All(frame, s => Assert.Equal(0f, s)));
+        }
+
+        [Fact]
         public async Task Run_decodes_peer_rtp_into_the_sink()
         {
             RelayMediaConfig config = SampleConfig();
@@ -682,6 +719,7 @@ namespace Unison.Core.Tests.Voip.Relay
         private sealed class QueuedSource : ICallAudioSource
         {
             private readonly ConcurrentQueue<float[]> _frames = new ConcurrentQueue<float[]>();
+            private int _muted;
 
             public void Push(float[] frame) => _frames.Enqueue(frame);
 
@@ -689,12 +727,20 @@ namespace Unison.Core.Tests.Voip.Relay
 
             public float[] TryReadFrame()
             {
+                if (Volatile.Read(ref _muted) != 0)
+                {
+                    return null;
+                }
+
                 float[] frame;
                 return _frames.TryDequeue(out frame) ? frame : null;
             }
 
             public Task<float[]> ReadAsync(CancellationToken cancellationToken) =>
                 Task.FromResult(TryReadFrame());
+
+            public void SetMuted(bool muted) =>
+                Interlocked.Exchange(ref _muted, muted ? 1 : 0);
 
             public void Dispose()
             {
