@@ -29,6 +29,10 @@ namespace Unison.Uwp.UI.Views
         private CoreCursor _previousCursor;
         private string _appliedChatPane;
 
+        private ChatDetailView _chatDetailCache;
+        private bool _chatDetailMaterialized;
+        private bool _chatDetailBackHooked;
+
         public event EventHandler MenuClicked;
 
         public ArchivedChatsView()
@@ -42,7 +46,47 @@ namespace Unison.Uwp.UI.Views
             Column1.MinWidth = ChatPaneLayoutConstants.MinDetailWidth;
         }
 
-        public bool HasActiveChat => ChatDetailPart?.HasActiveChat == true;
+        public bool HasActiveChat => ChatDetailOrNull?.HasActiveChat == true;
+
+        /// <summary>x:Load gate for ChatDetailView — false until first open or WideBoth.</summary>
+        public bool IsChatDetailMaterialized => _chatDetailMaterialized;
+
+        /// <summary>Realized detail or null when still x:Load deferred.</summary>
+        private ChatDetailView ChatDetailOrNull => _chatDetailCache ?? ChatDetailPart;
+
+        private void MaterializeChatDetail()
+        {
+            if (_chatDetailMaterialized)
+            {
+                return;
+            }
+
+            _chatDetailMaterialized = true;
+            Bindings.Update();
+        }
+
+        private ChatDetailView EnsureChatDetail()
+        {
+            return DeferredXaml.Ensure(
+                ref _chatDetailCache,
+                _chatDetailMaterialized,
+                MaterializeChatDetail,
+                () => ChatDetailPart,
+                this,
+                "ChatDetailPart",
+                onFirstRealize: d =>
+                {
+                    if (_chatDetailBackHooked)
+                    {
+                        return;
+                    }
+
+                    d.BackRequested += ChatDetailPart_BackRequested;
+                    _chatDetailBackHooked = true;
+                });
+        }
+
+
 
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
@@ -51,7 +95,6 @@ namespace Unison.Uwp.UI.Views
             if (_shell != null && !_hooked)
             {
                 _shell.PropertyChanged += Shell_PropertyChanged;
-                ChatDetailPart.BackRequested += ChatDetailPart_BackRequested;
                 _hooked = true;
             }
 
@@ -64,7 +107,11 @@ namespace Unison.Uwp.UI.Views
             if (_shell != null && _hooked)
             {
                 _shell.PropertyChanged -= Shell_PropertyChanged;
-                ChatDetailPart.BackRequested -= ChatDetailPart_BackRequested;
+                if (ChatDetailOrNull != null && _chatDetailBackHooked)
+                {
+                    ChatDetailOrNull.BackRequested -= ChatDetailPart_BackRequested;
+                    _chatDetailBackHooked = false;
+                }
                 _hooked = false;
             }
         }
@@ -76,9 +123,9 @@ namespace Unison.Uwp.UI.Views
             {
                 NavigationCacheMode = NavigationCacheMode.Disabled;
                 ChatListPart?.ClearSelection();
-                if (ChatDetailPart != null)
+                if (ChatDetailOrNull != null)
                 {
-                    await ChatDetailPart.SetActiveChatAsync(null);
+                    await ChatDetailOrNull.SetActiveChatAsync(null);
                 }
             }
             catch (Exception ex)
@@ -99,9 +146,9 @@ namespace Unison.Uwp.UI.Views
         {
             try
             {
-                if (ChatDetailPart != null)
+                if (ChatDetailOrNull != null)
                 {
-                    await ChatDetailPart.SetActiveChatAsync(null);
+                    await ChatDetailOrNull.SetActiveChatAsync(null);
                 }
             }
             catch (Exception ex)
@@ -149,7 +196,7 @@ namespace Unison.Uwp.UI.Views
                 return;
             }
 
-            bool detailEmpty = ChatDetailPart == null || !ChatDetailPart.HasActiveChat;
+            bool detailEmpty = ChatDetailOrNull == null || !ChatDetailOrNull.HasActiveChat;
             if (!detailEmpty && _shell.HasActiveChat)
             {
                 return;
@@ -176,13 +223,19 @@ namespace Unison.Uwp.UI.Views
             ReconcileMinimalEmptyDetail();
 
             string pane = _shell.ChatPane;
+            if (string.Equals(pane, ShellViewModel.PaneWideBoth, StringComparison.Ordinal) ||
+                string.Equals(pane, ShellViewModel.PaneNarrowDetail, StringComparison.Ordinal))
+            {
+                EnsureChatDetail();
+            }
+
             bool paneChanged = ChatPaneLayoutApply.ApplyIfChanged(
                 ref _appliedChatPane,
                 pane,
                 Column0,
                 Column1,
                 ChatListPart,
-                ChatDetailPart,
+                ChatDetailHost,
                 PaneSplitter);
 
             ChatPaneWideBothChrome.AfterPaneApplied(
@@ -433,7 +486,10 @@ namespace Unison.Uwp.UI.Views
             ChatListPart.ClearSelection();
             try
             {
-                await ChatDetailPart.SetActiveChatAsync(null);
+                if (ChatDetailOrNull != null)
+                {
+                    await ChatDetailOrNull.SetActiveChatAsync(null);
+                }
             }
             catch (Exception ex)
             {
@@ -453,25 +509,31 @@ namespace Unison.Uwp.UI.Views
 
             try
             {
-                ChatItem selected = e.SelectedChat;
-                if (IsSameActiveConversation(selected) && ChatDetailPart.HasActiveChat)
+                ChatDetailView detail = EnsureChatDetail();
+                if (detail == null)
                 {
-                    await ChatDetailPart.PrepareActiveChatAsync(selected);
+                    return;
+                }
+
+                ChatItem selected = e.SelectedChat;
+                if (IsSameActiveConversation(selected) && detail.HasActiveChat)
+                {
+                    await detail.PrepareActiveChatAsync(selected);
                     _shell?.SelectChat(selected);
                     _shell?.ReportActiveChat(true);
                     return;
                 }
 
-                await ChatDetailPart.PrepareActiveChatAsync(selected);
-                bool opened = ChatDetailPart.HasActiveChat && IsSameActiveConversation(selected);
+                await detail.PrepareActiveChatAsync(selected);
+                bool opened = detail.HasActiveChat && IsSameActiveConversation(selected);
                 if (opened)
                 {
                     _shell?.SelectChat(selected);
                     _shell?.ReportActiveChat(true);
                     ApplyChatPaneState();
-                    await ChatOpenHostSequence.CompleteListTapOpenAsync(ChatDetailPart);
+                    await ChatOpenHostSequence.CompleteListTapOpenAsync(detail);
                 }
-                else if (ChatDetailPart.HasActiveChat)
+                else if (detail.HasActiveChat)
                 {
                     TryRecoverListSelectionFromActiveChat();
                 }
@@ -484,7 +546,7 @@ namespace Unison.Uwp.UI.Views
             catch (Exception ex)
             {
                 Debug.WriteLine("[ArchivedChatsView] Failed to open chat: " + ex);
-                if (ChatDetailPart?.HasActiveChat == true)
+                if (ChatDetailOrNull?.HasActiveChat == true)
                 {
                     TryRecoverListSelectionFromActiveChat();
                     return;
@@ -493,7 +555,10 @@ namespace Unison.Uwp.UI.Views
                 try
                 {
                     ChatListPart.ClearSelection();
-                    await ChatDetailPart.SetActiveChatAsync(null);
+                    if (ChatDetailOrNull != null)
+                    {
+                        await ChatDetailOrNull.SetActiveChatAsync(null);
+                    }
                 }
                 catch
                 {
@@ -504,6 +569,7 @@ namespace Unison.Uwp.UI.Views
             }
         }
 
+
         private bool IsSameActiveConversation(ChatItem chat)
         {
             if (chat == null)
@@ -511,7 +577,7 @@ namespace Unison.Uwp.UI.Views
                 return false;
             }
 
-            ChatItem active = ChatDetailPart?.ActiveChatItem ?? _shell?.PendingChat;
+            ChatItem active = ChatDetailOrNull?.ActiveChatItem ?? _shell?.PendingChat;
             if (active == null || string.IsNullOrWhiteSpace(active.JID) || string.IsNullOrWhiteSpace(chat.JID))
             {
                 return false;
@@ -523,8 +589,8 @@ namespace Unison.Uwp.UI.Views
                 if (jids != null)
                 {
                     return string.Equals(
-                        jids.GetCanonicalJid(active.JID),
-                        jids.GetCanonicalJid(chat.JID),
+                        jids.PeekCanonicalJid(active.JID),
+                        jids.PeekCanonicalJid(chat.JID),
                         StringComparison.OrdinalIgnoreCase);
                 }
             }
@@ -537,7 +603,7 @@ namespace Unison.Uwp.UI.Views
 
         private void TryRecoverListSelectionFromActiveChat()
         {
-            ChatItem active = ChatDetailPart?.ActiveChatItem ?? _shell?.PendingChat;
+            ChatItem active = ChatDetailOrNull?.ActiveChatItem ?? _shell?.PendingChat;
             if (active == null || string.IsNullOrWhiteSpace(active.JID))
             {
                 return;
@@ -588,7 +654,7 @@ namespace Unison.Uwp.UI.Views
 
         public bool TryHandleBack()
         {
-            if (ChatDetailPart != null && ChatDetailPart.TryConsumeBack())
+            if (ChatDetailOrNull != null && ChatDetailOrNull.TryConsumeBack())
             {
                 return true;
             }

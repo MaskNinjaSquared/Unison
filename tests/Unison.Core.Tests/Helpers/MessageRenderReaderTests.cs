@@ -245,6 +245,20 @@ public class MessageRenderReaderTests
     }
 
     [Fact]
+    public void An_encrypted_reaction_is_not_a_row_in_the_timeline()
+    {
+        var msg = new Proto.Message
+        {
+            EncReactionMessage = new Proto.Message.Types.EncReactionMessage
+            {
+                TargetMessageKey = new Proto.MessageKey { Id = "parent-1" }
+            }
+        };
+
+        Assert.Null(MessageRenderReader.Read(msg));
+    }
+
+    [Fact]
     public void A_revocation_is_not_a_row_either()
     {
         // Type 0 is the delete, applied as an update to the original message.
@@ -299,5 +313,51 @@ public class MessageRenderReaderTests
         });
 
         Assert.False(string.IsNullOrWhiteSpace(info.Content));
+    }
+
+    [Fact]
+    public void An_interactive_business_message_reads_the_body_text()
+    {
+        var msg = new Proto.Message
+        {
+            InteractiveMessage = new Proto.Message.Types.InteractiveMessage
+            {
+                Body = new Proto.Message.Types.InteractiveMessage.Types.Body
+                {
+                    Text = "Your order is ready"
+                }
+            }
+        };
+
+        Assert.Equal("Your order is ready", MessageRenderReader.Read(msg).Content);
+    }
+
+    [Fact]
+    public void A_hydrated_template_reads_the_content_text()
+    {
+        var msg = new Proto.Message
+        {
+            TemplateMessage = new Proto.Message.Types.TemplateMessage
+            {
+                HydratedFourRowTemplate =
+                    new Proto.Message.Types.TemplateMessage.Types.HydratedFourRowTemplate
+                    {
+                        HydratedContentText = "Promo ends tonight"
+                    }
+            }
+        };
+
+        Assert.Equal("Promo ends tonight", MessageRenderReader.Read(msg).Content);
+    }
+
+    [Fact]
+    public void A_buttons_message_without_text_still_shows_a_placeholder()
+    {
+        var msg = new Proto.Message
+        {
+            ButtonsMessage = new Proto.Message.Types.ButtonsMessage()
+        };
+
+        Assert.Equal("[Message]", MessageRenderReader.Read(msg).Content);
     }
 }

@@ -24,8 +24,10 @@ using System.Threading.Tasks;
 using Proto;
 using Unison.Core.Constants;
 using Unison.Core.Contracts;
+using Unison.Core.Contracts.Tuning;
 using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Helpers;
+using Unison.Core.Helpers.Chats;
 using Unison.Core.Models;
 using Unison.Core.State;
 using Unison.Socket.Events;
@@ -36,7 +38,7 @@ using Unison.WhatsAppClient.Helpers;
 
 namespace Unison.WhatsAppClient.History
 {
-    public sealed class HistoryFacade : IHistoryService
+    public sealed class HistoryFacade : IHistoryWireIngress, IFullHistoryAckRejectedHost
     {
         /// <summary>How long the phone gets to send anything at all before we call it a failure.</summary>
         private static readonly TimeSpan FirstChunkTimeout = TimeSpan.FromSeconds(75);
@@ -64,8 +66,10 @@ namespace Unison.WhatsAppClient.History
         private readonly IConnectionSoftReconnect _softReconnect;
         private readonly HistoryCatchUpContinuation _catchUp;
         private readonly IJidAliasPersistence _aliasPersist;
+        private readonly IJidResolver _jids;
         private readonly IMessageStore _store;
         private readonly ILocalSettings _settings;
+        private readonly SessionOpenOnDemandCrashLatch _sessionOpenOnDemandLatch;
         private readonly IHistoryChatPreviewStore _chatPreviewStore;
         private readonly IHistoryMigrationStore _migrationStore;
         private readonly IHistoryMessageStore _messageHistoryStore;
@@ -77,15 +81,15 @@ namespace Unison.WhatsAppClient.History
         private readonly IChatStateStore _chatState;
         private readonly SyncStatusChannel _syncStatus;
         private readonly InitialSyncProgressState _initialSync;
-        private readonly SyncBudget _syncBudget;
-        private readonly SyncWorkloadStrategy _workload;
+        private readonly ISyncLoadMode _loadMode;
+        private readonly IHistorySyncTuning _tuning;
         private readonly IDisplayKeepAwakeService _displayKeepAwake;
         private readonly ChatListInitialPaintGate _listPaintGate;
         private readonly IAppVisibility _visibility;
         private readonly IHistoryMessageThumbnailMaterializer _messageThumbs;
         private readonly IStatusThumbnailMaterializer _statusThumbs;
         private readonly ILidMappingDiskPersistGate _lidDiskPersist;
-        private readonly Func<IMessageService> _resolveMessages;
+        private readonly Func<IMessageWireIngress> _resolveMessages;
 
         /// <summary>
         /// Session-scoped: one toast after repeated background history lots. Not reset until
@@ -101,17 +105,21 @@ namespace Unison.WhatsAppClient.History
         /// </summary>
         private volatile bool _awaitingFirstHistorySync;
         private volatile bool _firstHistorySyncCompletedThisSession;
+        private int _pairingBootstrapApplyInFlight;
+        private volatile bool _pairingBootstrapChunkSeenPendingFinalize;
+        private readonly Func<IChatService> _resolveChats;
 
         public HistoryFacade(
             IWhatsAppSessionProvider sessions,
             Func<IConnectionService> resolveConnection,
-            Func<IMessageService> resolveMessages,
+            Func<IMessageWireIngress> resolveMessages,
             IConversationResyncHost resync,
             IHistorySyncHost historySync,
             IHistoryCatchUpHost catchUpHost,
             IConnectionSoftReconnect softReconnect,
             HistoryCatchUpContinuation catchUp,
             IJidAliasPersistence aliasPersist,
+            IJidResolver jids,
             IMessageStore store,
             ILocalSettings settings,
             HistoryOnDemandRegistry onDemandRequests,
@@ -119,8 +127,8 @@ namespace Unison.WhatsAppClient.History
             IChatStateStore chatState,
             SyncStatusChannel syncStatus,
             InitialSyncProgressState initialSync,
-            SyncBudget syncBudget,
-            SyncWorkloadStrategy workload,
+            ISyncLoadMode loadMode,
+            IHistorySyncTuning tuning,
             IHistoryChatPreviewStore chatPreviewStore = null,
             IHistoryMigrationStore migrationStore = null,
             IHistoryMessageStore messageHistoryStore = null,
@@ -132,7 +140,8 @@ namespace Unison.WhatsAppClient.History
             IAppVisibility visibility = null,
             IHistoryMessageThumbnailMaterializer messageThumbs = null,
             IStatusThumbnailMaterializer statusThumbs = null,
-            ILidMappingDiskPersistGate lidDiskPersist = null)
+            ILidMappingDiskPersistGate lidDiskPersist = null,
+            Func<IChatService> resolveChats = null)
         {
             if (sessions == null)
             {
@@ -163,14 +172,17 @@ namespace Unison.WhatsAppClient.History
             _onDemandSocket = onDemandSocket ?? throw new ArgumentNullException(nameof(onDemandSocket));
             _resolveConnection = resolveConnection;
             _resolveMessages = resolveMessages;
+            _resolveChats = resolveChats;
             _resync = resync ?? throw new ArgumentNullException(nameof(resync));
             _historySync = historySync ?? throw new ArgumentNullException(nameof(historySync));
             _catchUpHost = catchUpHost ?? throw new ArgumentNullException(nameof(catchUpHost));
             _softReconnect = softReconnect ?? throw new ArgumentNullException(nameof(softReconnect));
             _catchUp = catchUp ?? throw new ArgumentNullException(nameof(catchUp));
             _aliasPersist = aliasPersist ?? throw new ArgumentNullException(nameof(aliasPersist));
+            _jids = jids ?? throw new ArgumentNullException(nameof(jids));
             _store = store;
             _settings = settings;
+            _sessionOpenOnDemandLatch = new SessionOpenOnDemandCrashLatch(settings);
             _onDemandRequests = onDemandRequests ?? throw new ArgumentNullException(nameof(onDemandRequests));
             _onDemand = new HistoryOnDemandDispatch(
                 onDemandRequests,
@@ -179,8 +191,8 @@ namespace Unison.WhatsAppClient.History
             _chatState = chatState ?? throw new ArgumentNullException(nameof(chatState));
             _syncStatus = syncStatus ?? throw new ArgumentNullException(nameof(syncStatus));
             _initialSync = initialSync ?? throw new ArgumentNullException(nameof(initialSync));
-            _syncBudget = syncBudget ?? throw new ArgumentNullException(nameof(syncBudget));
-            _workload = workload ?? throw new ArgumentNullException(nameof(workload));
+            _loadMode = loadMode ?? throw new ArgumentNullException(nameof(loadMode));
+            _tuning = tuning ?? throw new ArgumentNullException(nameof(tuning));
             _chatPreviewStore = chatPreviewStore;
             _migrationStore = migrationStore;
             _messageHistoryStore = messageHistoryStore;
@@ -210,6 +222,7 @@ namespace Unison.WhatsAppClient.History
                     _displayKeepAwake?.Release("before-list-xload");
                     _firstHistorySyncCompletedThisSession = true;
                     _awaitingFirstHistorySync = false;
+                    _pairingBootstrapChunkSeenPendingFinalize = false;
                     // History SQLite is quiet: paced LID disk writes may start (not in parallel).
                     _lidDiskPersist?.ReleaseAfterHistory("initial-sync-completed");
                 }
@@ -245,15 +258,31 @@ namespace Unison.WhatsAppClient.History
 
         public bool IsInitialSyncSafeMode => _initialSync.IsActive;
 
+        /// <inheritdoc />
+        public bool IsHistoryCatchUpQuiet =>
+            _catchUp != null &&
+            _catchUpHost != null &&
+            _catchUp.IsActive(_catchUpHost.IsCatchUpBannerActive);
+
         public bool IsAwaitingFirstHistorySync => _awaitingFirstHistorySync;
 
-        public bool PreferFrugalSyncBudget => _syncBudget.IsFrugal;
+        /// <inheritdoc />
+        public bool IsPairingBootstrapActive =>
+            HistorySyncFlowDecision.IsPairingBootstrapActive(
+                _awaitingFirstHistorySync,
+                Volatile.Read(ref _pairingBootstrapApplyInFlight) > 0,
+                _pairingBootstrapChunkSeenPendingFinalize);
+
+        /// <inheritdoc />
+        public bool IsPairingBootstrapChunkSeenOrApplying =>
+            _pairingBootstrapChunkSeenPendingFinalize ||
+            Volatile.Read(ref _pairingBootstrapApplyInFlight) > 0;
 
         public int InitialSyncProcessedConversations => _initialSync.ProcessedConversations;
 
         public int InitialSyncTotalConversations => _initialSync.TotalConversations;
 
-        public event EventHandler<global::Proto.HistorySync> HistorySyncReceived;
+        public event EventHandler<HistorySyncNotice> HistorySyncReceived;
 
         public event EventHandler<InitialSyncProgressEventArgs> InitialSyncProgress;
 
@@ -387,7 +416,13 @@ namespace Unison.WhatsAppClient.History
             }
 
             // Null payload: list UI must not treat this as "sync over" — finalize is debounced.
-            NotifyHistorySyncReceived(null);
+            // OnDemand must not raise it: History_SyncReceived would RefreshVisibleChats on a
+            // painted list (and under an open chat) for a tip/timeline chunk.
+            if (HistoryListUiRefresh.ShouldRaiseNullHistorySyncReceived(
+                    IsOnDemandSyncType(syncType)))
+            {
+                NotifyHistorySyncReceived(null);
+            }
         }
 
         /// <summary>
@@ -470,7 +505,7 @@ namespace Unison.WhatsAppClient.History
 
             try
             {
-                ApplyLidMappingsFromHistory(sync);
+                ApplyLidMappingsFromHistory(sync, result.SyncType, result.ConversationCount);
             }
             catch (Exception ex)
             {
@@ -517,6 +552,20 @@ namespace Unison.WhatsAppClient.History
                 result.MessageChatJids = Array.Empty<string>();
             }
 
+            // Persist finished off-UI — one tip heal for chats in this block only (not full list).
+            try
+            {
+                if (HistorySyncApplyPipelineDecision.ShouldRunHistoryChunkTipReconcile(
+                        result.ConversationCount))
+                {
+                    await ApplyHistoryChunkTipFinalAsync(result).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[HistoryFacade] History chunk tip final failed: " + ex.Message);
+            }
+
             try
             {
                 await PersistStatusesAsync(sync).ConfigureAwait(false);
@@ -534,7 +583,9 @@ namespace Unison.WhatsAppClient.History
                     IReadOnlyList<string> latchJids = result.ConversationJids.Count > 0
                         ? result.ConversationJids
                         : result.MessageChatJids;
-                    _onDemandRequests.CompleteChats(latchJids.Select(JidHelper.Normalize).ToList());
+                    List<string> normalized = latchJids.Select(JidHelper.Normalize).ToList();
+                    _onDemandRequests.CompleteChats(normalized);
+                    _sessionOpenOnDemandLatch.Disarm(normalized);
                 }
                 catch (Exception ex)
                 {
@@ -566,6 +617,34 @@ namespace Unison.WhatsAppClient.History
             return result;
         }
 
+        /// <summary>
+        /// After SQLite persist for this chunk, heal tips only for chats that landed in the block.
+        /// </summary>
+        private async Task ApplyHistoryChunkTipFinalAsync(HistorySqliteChunkResult result)
+        {
+            if (_resolveChats == null || result == null)
+            {
+                return;
+            }
+
+            IChatService chats = _resolveChats();
+            if (chats == null)
+            {
+                return;
+            }
+
+            IReadOnlyList<string> jids = result.MessageChatJids != null && result.MessageChatJids.Count > 0
+                ? result.MessageChatJids
+                : result.ConversationJids;
+            if (jids == null || jids.Count == 0)
+            {
+                return;
+            }
+
+            await chats.ReconcileChatPreviewsFromSqliteAsync(jids, "history-chunk-tip")
+                .ConfigureAwait(false);
+        }
+
         private static IReadOnlyList<string> CollectConversationJids(HistorySync sync)
         {
             if (sync?.Conversations == null || sync.Conversations.Count == 0)
@@ -594,7 +673,10 @@ namespace Unison.WhatsAppClient.History
             return jids;
         }
 
-        private void ApplyLidMappingsFromHistory(HistorySync sync)
+        private void ApplyLidMappingsFromHistory(
+            HistorySync sync,
+            string syncType,
+            int conversationCount)
         {
             if (sync == null)
             {
@@ -603,7 +685,10 @@ namespace Unison.WhatsAppClient.History
 
             var pairs = new List<KeyValuePair<string, string>>();
 
-            if (sync.PhoneNumberToLidMappings != null)
+            if (HistorySyncApplyPipelineDecision.ShouldRegisterPhoneNumberLidAliases(
+                    syncType,
+                    conversationCount) &&
+                sync.PhoneNumberToLidMappings != null)
             {
                 foreach (var mapping in sync.PhoneNumberToLidMappings)
                 {
@@ -620,7 +705,9 @@ namespace Unison.WhatsAppClient.History
                 }
             }
 
-            if (sync.Conversations != null)
+            if (HistorySyncApplyPipelineDecision.ShouldHarvestConversationLidAliases(
+                    conversationCount) &&
+                sync.Conversations != null)
             {
                 foreach (var conv in sync.Conversations)
                 {
@@ -681,7 +768,7 @@ namespace Unison.WhatsAppClient.History
             }
 
             string syncId = CurrentSyncId();
-            int messageCap = _workload.MaxMessagesPerConversation;
+            int messageCap = _tuning.MaxMessagesPerConversation;
             HistoryMessageWriteBatch batch = await Task.Run(
                     () => HistoryMessageBuilder.Build(sync, syncId ?? string.Empty, messageCap))
                 .ConfigureAwait(false);
@@ -691,7 +778,11 @@ namespace Unison.WhatsAppClient.History
                 return empty;
             }
 
-            if (_workload.MaterializeHistoryThumbsDuringSync)
+            // Alias mappings registered before build; fold ChatJid onto canonical so
+            // reactions/pins share the same key as bodies across PN/LID twins.
+            HistoryWriteBatchJidCanonicalizer.Apply(batch, _jids.GetCanonicalJid);
+
+            if (_tuning.MaterializeThumbsDuringSync)
             {
                 try
                 {
@@ -714,7 +805,7 @@ namespace Unison.WhatsAppClient.History
             var chatJids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (HistoryMessageWriteBatch slice in HistoryPersistBatching.Split(
                 batch,
-                _workload.HistoryPersistSubBatchSize))
+                _tuning.PersistSubBatchSize))
             {
                 HistoryWriteBatchResult written = await _messageHistoryStore.PersistWriteBatchAsync(slice)
                     .ConfigureAwait(false);
@@ -869,6 +960,22 @@ namespace Unison.WhatsAppClient.History
             _awaitingFirstHistorySync = true;
             _listPaintGate?.Arm(reason);
             _displayKeepAwake?.Hold(reason);
+            // Align IsFirstSyncListHoldInProgress with the paint gate from arm time —
+            // otherwise catch-up finish takes the "no history" escape while the list waits.
+            try
+            {
+                _initialSync.Publish(
+                    active: true,
+                    completed: false,
+                    processed: 0,
+                    total: 0,
+                    stage: "first-sync-hold:" + (reason ?? string.Empty));
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine(
+                    "[HistoryFacade] First-sync hold progress publish failed: " + ex.Message);
+            }
         }
 
         private string CurrentSyncId()
@@ -1000,6 +1107,18 @@ namespace Unison.WhatsAppClient.History
             string normJid = JidHelper.Normalize(jid);
             return !string.IsNullOrWhiteSpace(normJid) && _onDemandRequests.IsChatPending(normJid);
         }
+
+        public void ArmSessionOpenOnDemandPending(string jid) =>
+            _sessionOpenOnDemandLatch.Arm(jid);
+
+        public void DisarmSessionOpenOnDemandPending(IReadOnlyList<string> jids) =>
+            _sessionOpenOnDemandLatch.Disarm(jids);
+
+        public int PeekSessionOpenOnDemandPendingCount() =>
+            _sessionOpenOnDemandLatch.Peek().Count;
+
+        public IReadOnlyList<string> TakeSessionOpenOnDemandPending() =>
+            _sessionOpenOnDemandLatch.TakeAll();
 
         /// <summary>
         /// Sends the request and waits for the history it produces, rather than for a fixed time.
@@ -1146,8 +1265,7 @@ namespace Unison.WhatsAppClient.History
 
                 if (state.Kind == HistoryOnDemandKind.FullHistory)
                 {
-                    _syncStatus.Raise("History download rejected. Try again or re-link.");
-                    _historySync.CompleteUserResyncOnFullHistoryAckRejected();
+                    FullHistoryAckRejectedDispatch.Run(this, ackId, ackError, state.TriggerReason);
                 }
 
                 return;
@@ -1161,41 +1279,100 @@ namespace Unison.WhatsAppClient.History
                 ". Waiting for follow-up payload.");
             if (state.Kind == HistoryOnDemandKind.FullHistory)
             {
+                _catchUpHost.WriteHistoryJournal(
+                    "full-history-ack-accepted",
+                    "requestId=" + ackId + "; trigger=" + (state.TriggerReason ?? string.Empty));
                 _historySync.NoteFullHistoryCatchUpProgress("ack-accepted");
             }
 
             _historySync.ScheduleAcceptedHistoryOnDemandTimeout(state);
         }
 
+        bool IFullHistoryAckRejectedHost.IsHistoryCatchUpActive => IsHistoryCatchUpQuiet;
+
+        void IFullHistoryAckRejectedHost.RaiseFullHistoryRejectedStatus() =>
+            _syncStatus.Raise("History download rejected. Try again or re-link.");
+
+        void IFullHistoryAckRejectedHost.CompleteUserResyncOnFullHistoryAckRejected() =>
+            _historySync.CompleteUserResyncOnFullHistoryAckRejected();
+
+        void IFullHistoryAckRejectedHost.FinishHistoryCatchUp(string reason, bool releaseEnrichment) =>
+            _catchUpHost.FinishContinue(reason, releaseEnrichment);
+
+        void IFullHistoryAckRejectedHost.WriteFullHistoryAckRejected(string detail) =>
+            _catchUpHost.WriteHistoryJournal("full-history-ack-rejected", detail);
+
         /// <inheritdoc />
         public async Task ApplyHistorySyncAsync(HistorySync sync)
         {
-            if (sync != null)
+            string syncType = sync != null ? sync.SyncType.ToString() : string.Empty;
+            int conversationCount = sync?.Conversations?.Count ?? 0;
+            bool pairingChunk = sync != null && !IsOnDemandSyncType(syncType);
+            if (pairingChunk)
             {
-                IMessageService messages = _resolveMessages();
-                if (messages == null)
-                {
-                    throw new InvalidOperationException(
-                        "IMessageService must resolve before history sync apply.");
-                }
-
-                await messages.SyncMessageHistoryAsync(sync).ConfigureAwait(false);
+                BeginPairingBootstrapApply(syncType, conversationCount);
             }
 
-            NotifyHistorySyncReceived(sync);
+            try
+            {
+                if (sync != null)
+                {
+                    IMessageWireIngress messages = _resolveMessages();
+                    if (messages == null)
+                    {
+                        throw new InvalidOperationException(
+                            "IMessageService must resolve before history sync apply.");
+                    }
 
-            bool hasContent = sync != null &&
-                ((sync.Conversations != null && sync.Conversations.Count > 0) ||
-                 (sync.Pushnames != null && sync.Pushnames.Count > 0));
-            _historySync.NoteHistorySyncLanded(
-                sync != null ? sync.SyncType.ToString() : null,
-                hasContent);
+                    await messages.SyncMessageHistoryAsync(sync).ConfigureAwait(false);
+                }
+
+                NotifyHistorySyncReceived(sync == null ? null : new HistorySyncNotice(sync.SyncType.ToString()));
+
+                bool hasContent = sync != null &&
+                    ((sync.Conversations != null && sync.Conversations.Count > 0) ||
+                     (sync.Pushnames != null && sync.Pushnames.Count > 0));
+                _historySync.NoteHistorySyncLanded(
+                    sync != null ? sync.SyncType.ToString() : null,
+                    hasContent);
+            }
+            finally
+            {
+                if (pairingChunk)
+                {
+                    EndPairingBootstrapApply();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Marks PairingBootstrap apply in flight and publishes progress before person upsert /
+        /// SQLite work so catch-up idle cannot empty-ack-finish during a long apply.
+        /// </summary>
+        private void BeginPairingBootstrapApply(string syncType, int conversationCount)
+        {
+            _pairingBootstrapChunkSeenPendingFinalize = true;
+            Interlocked.Increment(ref _pairingBootstrapApplyInFlight);
+            try
+            {
+                _historySync.NotifyHistorySqliteChunkStarted(syncType, conversationCount);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine(
+                    "[HistoryFacade] Pairing bootstrap apply heartbeat failed: " + ex.Message);
+            }
+        }
+
+        private void EndPairingBootstrapApply()
+        {
+            Interlocked.Decrement(ref _pairingBootstrapApplyInFlight);
         }
 
         /// <inheritdoc />
-        public void NotifyHistorySyncReceived(HistorySync sync)
+        public void NotifyHistorySyncReceived(HistorySyncNotice notice)
         {
-            Relay(() => HistorySyncReceived?.Invoke(this, sync), "HistorySyncReceived");
+            Relay(() => HistorySyncReceived?.Invoke(this, notice), "HistorySyncReceived");
         }
 
         /// <inheritdoc />
@@ -1223,10 +1400,11 @@ namespace Unison.WhatsAppClient.History
             bool stillStale = _catchUpHost.TryGetHistoryFreshnessStaleReason(
                 DateTime.UtcNow,
                 out staleReason);
-            bool frugal = _syncBudget.IsFrugal;
-            int stagnantStop = _workload.PacingFor(frugal)
-                .CatchUpStagnantCyclesBeforeStop;
-            int maxRounds = Math.Max(0, _workload.MaxFullHistoryCatchUpRounds);
+            int stagnantStop = _tuning.CatchUpStagnantCyclesBeforeStop;
+            int maxRounds = Math.Max(0, _tuning.MaxFullHistoryCatchUpRounds);
+            // Empty-ack finish on every tier: WA often acks FULL_HISTORY then sends
+            // nothing; Desktop High used to burn idle-continue while live tips moved.
+            const bool emptyAckFinish = true;
 
             HistoryCatchUpContinueResult decision = _catchUp.DecideAfterQuietLot(
                 newestUtc,
@@ -1236,7 +1414,7 @@ namespace Unison.WhatsAppClient.History
                 maxRounds,
                 out HistoryCatchUpProgress before,
                 ackAccepted,
-                finishOnEmptyAckLot: frugal);
+                finishOnEmptyAckLot: emptyAckFinish);
 
             _catchUpHost.WriteHistoryJournal(
                 "catch-up-idle-decide",
@@ -1252,8 +1430,8 @@ namespace Unison.WhatsAppClient.History
                 "; round=" + before.Round +
                 "; stagnant=" + before.StagnantCycles +
                 "; stagnantStop=" + stagnantStop +
-                "; frugal=" + frugal +
-                "; emptyAckFinish=" + frugal +
+                "; frugal=" + _loadMode.PreferFrugal +
+                "; emptyAckFinish=" + emptyAckFinish +
                 "; action=" + decision.Action +
                 "; trigger=" + (triggerReason ?? string.Empty));
 
@@ -1270,6 +1448,17 @@ namespace Unison.WhatsAppClient.History
                 "/" + stagnantStop +
                 ", action=" + decision.Action);
 
+            // Silent lots never escalate to loud adjacent FULL (banner + freshnessRepair).
+            // Finish catch-up, drop the claim, and let the silent chain own the next probe.
+            if (SilentFullHistoryPolicy.IsSilentReason(triggerReason))
+            {
+                int applied = decision.MadeProgress ? Math.Max(1, progressSignals) : 0;
+                _catchUpHost.FinishContinue("silent-lot-idle", releaseEnrichment: true);
+                _catchUpHost.ClearFullHistoryOnDemandRequest("silent-lot-idle");
+                _catchUpHost.NotifySilentFullLotQuiet(triggerReason, applied);
+                return;
+            }
+
             switch (decision.Action)
             {
                 case HistoryCatchUpContinueAction.FinishFreshAndStagnant:
@@ -1277,32 +1466,29 @@ namespace Unison.WhatsAppClient.History
                     return;
 
                 case HistoryCatchUpContinueAction.FinishStagnantProgress:
-                    if (stillStale && _workload.AllowStagnantHistoryRepairCascade)
-                    {
-                        _catchUpHost.MarkForceHistoryRepairPending("stagnant-progress-still-stale");
-                    }
-
-                    _catchUpHost.FinishContinue("stagnant-progress", releaseEnrichment: true);
-                    if (stillStale && _workload.AllowStagnantHistoryRepairCascade)
-                    {
-                        _catchUpHost.StartHydrationFallback("stagnant-progress");
-                    }
-
+                    FinishCatchUpMaybeCascade(
+                        "stagnant-progress",
+                        stillStale,
+                        ackAccepted,
+                        progressSignals);
                     return;
 
                 case HistoryCatchUpContinueAction.FinishMaxContinues:
-                    if (stillStale && _workload.AllowStagnantHistoryRepairCascade)
-                    {
-                        _catchUpHost.MarkForceHistoryRepairPending("max-continues-still-stale");
-                    }
-
-                    _catchUpHost.FinishContinue("max-continues", releaseEnrichment: true);
-                    if (stillStale && _workload.AllowStagnantHistoryRepairCascade)
-                    {
-                        _catchUpHost.StartHydrationFallback("max-continues");
-                    }
-
+                    FinishCatchUpMaybeCascade(
+                        "max-continues",
+                        stillStale,
+                        ackAccepted,
+                        progressSignals);
                     return;
+            }
+
+            // PairingBootstrap owns history delivery — do not solicit adjacent FULL_HISTORY.
+            if (!HistorySyncFlowDecision.ShouldRequestAdjacentCatchUp(IsPairingBootstrapActive))
+            {
+                _catchUpHost.FinishContinue(
+                    "pairing-bootstrap-defer-adjacent",
+                    releaseEnrichment: true);
+                return;
             }
 
             _ = RequestAdjacentFullHistoryCatchUpAsync(
@@ -1312,6 +1498,42 @@ namespace Unison.WhatsAppClient.History
                 ":stagnant=" + decision.NextStagnantCycles +
                 ":signals=" + progressSignals +
                 ":newest=" + FreshnessTimestampFormat.ForLog(newestUtc));
+        }
+
+        /// <summary>
+        /// Ends catch-up; only High's repair cascade may re-solicit, and never after an
+        /// empty-ack ghost lot (would immediately reopen hydration-then-full).
+        /// </summary>
+        private void FinishCatchUpMaybeCascade(
+            string reason,
+            bool stillStale,
+            bool ackAccepted,
+            int progressSignals)
+        {
+            bool cascade = HistoryCatchUpRepairCascade.ShouldStartAfterFinish(
+                stillStale,
+                _tuning.AllowStagnantRepairCascade,
+                ackAccepted,
+                progressSignals);
+
+            if (cascade)
+            {
+                _catchUpHost.MarkForceHistoryRepairPending(reason + "-still-stale");
+            }
+
+            _catchUpHost.FinishContinue(reason, releaseEnrichment: true);
+
+            if (cascade)
+            {
+                _catchUpHost.StartHydrationFallback(reason);
+            }
+            else if (stillStale && ackAccepted && progressSignals <= 0)
+            {
+                _catchUpHost.WriteHistoryJournal(
+                    "catch-up-cascade-skipped",
+                    "reason=" + reason +
+                    "; emptyAckGhost=True; stillStale=True");
+            }
         }
 
         /// <summary>

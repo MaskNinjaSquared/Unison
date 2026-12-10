@@ -35,6 +35,7 @@ using Unison.Baileys.Crypto;
 using Unison.Baileys.Protocol;
 using Unison.Core.Contracts;
 using Unison.Core.Helpers;
+using Unison.Core.Helpers.Chats;
 using Unison.Core.Helpers.Groups;
 using Unison.Core.Models;
 using Unison.Socket.Abstractions;
@@ -48,6 +49,7 @@ using Unison.Socket.Models;
 using Unison.Socket.Session;
 using Unison.Socket.Signal;
 using Unison.Socket.Sync;
+using Unison.Socket.UseCases.Groups;
 using Unison.Socket.UseCases.Auth;
 using Unison.Socket.UseCases.Chats;
 using Unison.Socket.UseCases.Messages;
@@ -77,14 +79,28 @@ namespace Unison.Uwp.Client
         /// </summary>
         private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(3);
 
+        /// <summary>
+        /// How long a published Status waits for the server's ack before it is reported as sent.
+        /// The ack normally lands in well under a second; silence past this is read as taken,
+        /// because a Status that did arrive must not be reported as failed.
+        /// </summary>
+        private static readonly TimeSpan StatusAckTimeout = TimeSpan.FromSeconds(8);
+
         private const long TrustedContactTokenBucketDurationSeconds = 604800;
         private const int TrustedContactTokenBucketCount = 4;
+
+        /// <summary>Dedupes Baileys-style fire-and-forget tctoken issuance per peer.</summary>
+        private readonly HashSet<string> _tcTokenIssuanceInFlight =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        private readonly object _tcTokenIssuanceLock = new object();
 
         private readonly AuthState _authState;
         private readonly FileKeyStore _keyStore;
         private readonly bool _reuseLoadedKeyState;
         private readonly SignalHandler _signal;
         private readonly LidMappingStore _lidMappings;
+        private readonly ProfilePictureQueryCache _pictureCache;
         private readonly IEncryptedMediaDownloader _downloader;
         private readonly SocketConfig _config = CreateSocketConfig();
 
@@ -112,6 +128,20 @@ namespace Unison.Uwp.Client
             }
 
             return config;
+        }
+
+        /// <summary>
+        /// Overrides <see cref="SocketConfig.Version"/> from the host cache/fetch
+        /// (<see cref="IWaWebClientVersionService"/>). Must run before Noise connect.
+        /// </summary>
+        public void ApplyWaWebClientVersion(int[] version)
+        {
+            if (version == null || version.Length != 3)
+            {
+                return;
+            }
+
+            _config.Version = (int[])version.Clone();
         }
         private readonly ISocketLog _log;
         private readonly object _gate = new object();
@@ -159,12 +189,21 @@ namespace Unison.Uwp.Client
             AuthState authState,
             FileKeyStore sharedKeyStore,
             bool reuseLoadedKeyState,
-            LidMappingStore lidMappings = null)
+            LidMappingStore lidMappings = null,
+            ProfilePictureQueryCache pictureCache = null,
+            int initialPreKeyUploadCount = 0)
         {
             if (authState == null)
             {
                 throw new ArgumentNullException(nameof(authState));
             }
+
+            if (initialPreKeyUploadCount > 0)
+            {
+                _config.InitialPreKeyCount = initialPreKeyUploadCount;
+            }
+
+            _pictureCache = pictureCache;
 
             _authState = authState;
             _appStateKeyId = authState.MyAppStateKeyId;
@@ -189,6 +228,36 @@ namespace Unison.Uwp.Client
                          line.IndexOf("Distributed the sender key", StringComparison.Ordinal) >= 0)
                 {
                     RuntimeDiagnosticsService.Instance.Write("send", "group-skdm", line);
+                }
+                // Tells "phone never sent history" apart from "download failed / chunk skipped".
+                else if (!string.IsNullOrEmpty(line) &&
+                         line.IndexOf("[History]", StringComparison.Ordinal) >= 0)
+                {
+                    RuntimeDiagnosticsService.Instance.Write("history", "socket-chunk", line);
+                }
+                // A history notification rides an own-device message; if that fails here it never lands.
+                else if (!string.IsNullOrEmpty(line) &&
+                         line.IndexOf("[Decrypt] Failed", StringComparison.Ordinal) >= 0)
+                {
+                    RuntimeDiagnosticsService.Instance.Write("messages", "decrypt-failed", line);
+                }
+                // A refused send only shows as a bare code in the ack; without it a Status looks published.
+                else if (!string.IsNullOrEmpty(line) &&
+                         (line.IndexOf("[Ack] Server refused", StringComparison.Ordinal) >= 0 ||
+                          line.IndexOf("[Send] Status", StringComparison.Ordinal) >= 0))
+                {
+                    RuntimeDiagnosticsService.Instance.Write("send", "ack-refused-or-status", line);
+                }
+                else if (!string.IsNullOrEmpty(line) &&
+                         line.IndexOf("[Query]", StringComparison.Ordinal) >= 0)
+                {
+                    RuntimeDiagnosticsService.Instance.Write("protocol", "query", line);
+                }
+                else if (!string.IsNullOrEmpty(line) &&
+                         line.IndexOf("[Call]", StringComparison.Ordinal) >= 0)
+                {
+                    // preaccept / accept / reject / terminate — health send=* only counts chat.
+                    RuntimeDiagnosticsService.Instance.Write("call", "signaling", line);
                 }
             });
             _downloader = new HttpEncryptedMediaDownloader(_log);
@@ -276,14 +345,35 @@ namespace Unison.Uwp.Client
         /// <summary>Full Favourites list from app-state; host replaces local membership.</summary>
         public Func<IReadOnlyList<string>, Task> FavoritesListChanged { get; set; }
 
-        /// <summary>A group was created or renamed: jid first, then the new subject.</summary>
-        public Func<string, string, Task> GroupSubjectChanged { get; set; }
+        /// <summary>
+        /// Group subject from upsert/update. Host updates the name cache; when
+        /// <see cref="GroupSubjectChangeNotifyRequest.EmitTimelineLine"/> is true it also
+        /// inserts a rename system line.
+        /// </summary>
+        public Func<GroupSubjectChangeNotifyRequest, Task> GroupSubjectChanged { get; set; }
+
+        /// <summary>
+        /// Group description from upsert/update. Separate from
+        /// <see cref="GroupSubjectChanged"/> because a description change carries no subject and
+        /// the subject path drops anything without one.
+        /// </summary>
+        public Func<GroupDescriptionChangeNotifyRequest, Task> GroupDescriptionChanged { get; set; }
 
         /// <summary>
         /// <c>w:gp2</c> participant <c>add</c> (Baileys <c>GROUP_PARTICIPANT_ADD</c>).
         /// Host inserts GroupJoin system lines — not stubbed on the wire as WebMessageInfo.
         /// </summary>
         public Func<IReadOnlyList<GroupJoinNotifyRequest>, Task> GroupParticipantsJoined { get; set; }
+
+        /// <summary>
+        /// Live <c>CallHandler</c> / <c>WaEventKind.Call</c> terminal statuses → chat chrome.
+        /// </summary>
+        public Func<IReadOnlyList<CallEventNotifyRequest>, Task> CallEvents { get; set; }
+
+        /// <summary>
+        /// <c>w:gp2</c> participant <c>remove</c> (leave / kick). Host inserts leave system lines.
+        /// </summary>
+        public Func<IReadOnlyList<GroupLeaveNotifyRequest>, Task> GroupParticipantsLeft { get; set; }
 
         /// <summary>
         /// <c>w:gp2</c> add/remove whose participant list may include this account.
@@ -612,7 +702,15 @@ namespace Unison.Uwp.Client
 
             var messages = BuildMessageModule(session);
 
-            var offline = new OfflineSyncCoordinator(session.Connection, session.Events, _authState, _log);
+            var offline = new OfflineSyncCoordinator(
+                session.Connection,
+                session.Events,
+                _authState,
+                _log,
+                detail => RuntimeDiagnosticsService.Instance.Write(
+                    "connection",
+                    "offline-buffer-safety",
+                    detail));
             offline.Attach();
 
             session.Connection.NodeReceived += OnNodeReceived;
@@ -949,6 +1047,230 @@ namespace Unison.Uwp.Client
             return response;
         }
 
+        public Task LeaveGroupAsync(string groupJid)
+        {
+            GroupsModule groups;
+            lock (_gate)
+            {
+                groups = _groups;
+            }
+
+            if (groups == null)
+            {
+                throw new InvalidOperationException("Not connected: leave group was not sent.");
+            }
+
+            return groups.Settings.LeaveAsync(groupJid);
+        }
+
+        public async Task<IReadOnlyList<CommunityLinkedGroupSnapshot>> FetchCommunityLinkedGroupsAsync(
+            string communityOrGroupJid,
+            CancellationToken cancellationToken = default(CancellationToken))
+        {
+            GroupsModule groups;
+            lock (_gate)
+            {
+                groups = _groups;
+            }
+
+            if (groups == null)
+            {
+                throw new InvalidOperationException("Not connected: linked groups were not fetched.");
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            CommunityLinkedGroupsResult result = await groups.LinkedGroups
+                .ExecuteAsync(communityOrGroupJid)
+                .ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var list = new List<CommunityLinkedGroupSnapshot>();
+            if (result?.LinkedGroups == null)
+            {
+                return list;
+            }
+
+            for (int i = 0; i < result.LinkedGroups.Count; i++)
+            {
+                CommunityLinkedGroupInfo info = result.LinkedGroups[i];
+                if (info == null || string.IsNullOrWhiteSpace(info.Jid))
+                {
+                    continue;
+                }
+
+                list.Add(new CommunityLinkedGroupSnapshot
+                {
+                    Jid = info.Jid,
+                    Subject = info.Subject,
+                    CreationUnixSeconds = info.CreationUnixSeconds,
+                    Owner = info.Owner,
+                    Size = info.Size
+                });
+            }
+
+            return list;
+        }
+
+        public async Task<bool> JoinGroupAsync(
+            string groupJid,
+            string inviteCode = null,
+            CancellationToken cancellationToken = default(CancellationToken))
+        {
+            GroupsModule groups;
+            lock (_gate)
+            {
+                groups = _groups;
+            }
+
+            if (groups == null)
+            {
+                throw new InvalidOperationException("Not connected: join group was not sent.");
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!string.IsNullOrWhiteSpace(inviteCode))
+            {
+                JoinGroupResult accepted = await groups.Join
+                    .AcceptInviteAsync(inviteCode)
+                    .ConfigureAwait(false);
+                return accepted != null && accepted.Succeeded;
+            }
+
+            string selfJid = _authState != null && _authState.Me != null
+                ? _authState.Me.Id
+                : null;
+
+            JoinGroupResult joined = await groups.Join
+                .JoinByJidAsync(groupJid, selfJid)
+                .ConfigureAwait(false);
+            return joined != null && joined.Succeeded;
+        }
+
+        public Task<string> CreateGroupAsync(string subject, IReadOnlyList<string> participantJids)
+        {
+            GroupsModule groups = RequireGroups("group create");
+            return TraceCreateAsync(
+                "group",
+                "participants=" + (participantJids != null ? participantJids.Count : 0),
+                () => groups.Create.ExecuteAsync(subject, participantJids));
+        }
+
+        public Task<string> CreateCommunityAsync(string subject, string description)
+        {
+            GroupsModule groups = RequireGroups("community create");
+            return TraceCreateAsync(
+                "community",
+                "descriptionLen=" + (description != null ? description.Length : 0),
+                () => groups.CreateCommunity.ExecuteAsync(subject, description));
+        }
+
+        /// <summary>The VM only shows a generic failure; the server's answer lands in Runtime Health.</summary>
+        private static async Task<string> TraceCreateAsync(
+            string kind,
+            string detail,
+            Func<Task<GroupMetadata>> create)
+        {
+            RuntimeDiagnosticsService.Instance.Write("groups", kind + "-create-begin", detail);
+            try
+            {
+                GroupMetadata created = await create().ConfigureAwait(false);
+                RuntimeDiagnosticsService.Instance.Write(
+                    "groups",
+                    kind + "-create-ok",
+                    "jid=" + (created != null ? created.Id : "(none)") +
+                    "; isCommunity=" + (created != null && created.IsCommunity));
+                return created != null ? created.Id : null;
+            }
+            catch (Exception ex)
+            {
+                RuntimeDiagnosticsService.Instance.Write(
+                    "groups",
+                    kind + "-create-failed",
+                    ex.GetType().Name + ": " + ex.Message);
+                throw;
+            }
+        }
+
+        public Task UpdateGroupEphemeralAsync(string groupJid, int seconds)
+        {
+            GroupsModule groups = RequireGroups("group ephemeral");
+            return groups.Settings.UpdateEphemeralAsync(groupJid, seconds);
+        }
+
+        public Task UpdateGroupLockedAsync(string groupJid, bool adminsOnly)
+        {
+            GroupsModule groups = RequireGroups("group locked");
+            return groups.Settings.UpdateLockedAsync(groupJid, adminsOnly);
+        }
+
+        public Task UpdateGroupAnnouncementAsync(string groupJid, bool adminsOnly)
+        {
+            GroupsModule groups = RequireGroups("group announcement");
+            return groups.Settings.UpdateAnnouncementAsync(groupJid, adminsOnly);
+        }
+
+        public Task UpdateGroupMemberAddModeAsync(string groupJid, bool adminsOnly)
+        {
+            GroupsModule groups = RequireGroups("group member-add");
+            return groups.Settings.UpdateMemberAddModeAsync(groupJid, adminsOnly);
+        }
+
+        public Task UpdateGroupJoinApprovalAsync(string groupJid, bool required)
+        {
+            GroupsModule groups = RequireGroups("group join-approval");
+            return groups.Settings.UpdateJoinApprovalAsync(groupJid, required);
+        }
+
+        public async Task UpdateGroupPictureAsync(string groupJid, byte[] jpeg)
+        {
+            RuntimeDiagnosticsService.Instance.Write(
+                "groups",
+                "picture-set-begin",
+                "jid=" + (groupJid ?? "(none)") +
+                "; bytes=" + (jpeg != null ? jpeg.Length : 0));
+            try
+            {
+                var session = Require();
+                await new Unison.Socket.UseCases.Profile.UpdateProfileUseCase(session.Connection)
+                    .UpdatePictureAsync(groupJid, jpeg)
+                    .ConfigureAwait(false);
+                RuntimeDiagnosticsService.Instance.Write(
+                    "groups",
+                    "picture-set-ok",
+                    "jid=" + (groupJid ?? "(none)"));
+            }
+            catch (Exception ex)
+            {
+                RuntimeDiagnosticsService.Instance.Write(
+                    "groups",
+                    "picture-set-failed",
+                    ex.GetType().Name + ": " + ex.Message);
+                throw;
+            }
+        }
+
+        private GroupsModule RequireGroups(string operation)
+        {
+            GroupsModule groups;
+            lock (_gate)
+            {
+                groups = _groups;
+            }
+
+            if (groups == null)
+            {
+                throw new InvalidOperationException("Not connected: " + operation + " was not sent.");
+            }
+
+            return groups;
+        }
+
+        public Task UpdateBlockStatusAsync(string jid, bool block)
+        {
+            var session = Require();
+            return new BlocklistUseCase(session.Connection).UpdateAsync(jid, block);
+        }
+
         /// <summary>
         /// Reads the LID/phone pairs out of the participant lists the reply already carries.
         /// </summary>
@@ -985,17 +1307,39 @@ namespace Unison.Uwp.Client
                 return;
             }
 
-            Store(mappings, source, true);
+            // Whole rosters: bulk discovery stays in storage until an async read asks for it.
+            Store(mappings, source, true, cacheInMemory: false);
             await ForwardMappingsAsync(mappings, source).ConfigureAwait(false);
         }
 
-        public async Task<ProfilePictureResult> GetProfilePictureUrlResultAsync(string jid, string type = "preview")
+        public async Task<ProfilePictureResult> GetProfilePictureUrlResultAsync(
+            string jid,
+            string type = "preview",
+            bool revalidate = false)
         {
             if (string.IsNullOrEmpty(jid))
             {
                 return new ProfilePictureResult { FailureReason = "empty-jid" };
             }
 
+            // Channels need newsletterMetadata (WMex), not w:profile:picture.
+            if (JidUtils.IsNewsletter(jid))
+            {
+                return await GetNewsletterProfilePictureResultAsync(jid).ConfigureAwait(false);
+            }
+
+            if (_pictureCache == null)
+            {
+                return await QueryProfilePictureAsync(jid, type).ConfigureAwait(false);
+            }
+
+            return await _pictureCache
+                .GetAsync(jid, type, revalidate, () => QueryProfilePictureAsync(jid, type))
+                .ConfigureAwait(false);
+        }
+
+        private async Task<ProfilePictureResult> QueryProfilePictureAsync(string jid, string type)
+        {
             var session = Require();
 
             try
@@ -1040,6 +1384,112 @@ namespace Unison.Uwp.Client
             }
         }
 
+        public async Task<Unison.Socket.UseCases.Newsletter.NewsletterMetadataResult> GetNewsletterMetadataAsync(
+            string jid)
+        {
+            if (string.IsNullOrWhiteSpace(jid))
+            {
+                return new Unison.Socket.UseCases.Newsletter.NewsletterMetadataResult
+                {
+                    IsNotFound = true,
+                    FailureReason = "empty-jid"
+                };
+            }
+
+            var session = Require();
+            try
+            {
+                var fetch = new Unison.Socket.UseCases.Newsletter.FetchNewsletterMetadataUseCase(
+                    session.Connection);
+                return await fetch.ExecuteAsync(jid, "jid").ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                return new Unison.Socket.UseCases.Newsletter.NewsletterMetadataResult
+                {
+                    FailureReason = "timeout"
+                };
+            }
+            catch (Exception ex)
+            {
+                return new Unison.Socket.UseCases.Newsletter.NewsletterMetadataResult
+                {
+                    FailureReason = ex.GetBaseException().Message
+                };
+            }
+        }
+
+        public async Task<Unison.Socket.UseCases.Newsletter.NewsletterMetadataResult> CreateNewsletterAsync(
+            string name,
+            string description)
+        {
+            var session = Require();
+            RuntimeDiagnosticsService.Instance.Write(
+                "channels",
+                "channel-create-begin",
+                "descriptionLen=" + (description != null ? description.Length : 0));
+            Unison.Socket.UseCases.Newsletter.NewsletterMetadataResult created =
+                await new Unison.Socket.UseCases.Newsletter.CreateNewsletterUseCase(session.Connection)
+                    .ExecuteAsync(name, description)
+                    .ConfigureAwait(false);
+            if (string.IsNullOrEmpty(created.Id))
+            {
+                // The VM only shows a generic failure; the server's answer lands in Runtime Health.
+                RuntimeDiagnosticsService.Instance.Write(
+                    "channels",
+                    "channel-create-failed",
+                    created.FailureReason ?? "(none)");
+                throw new InvalidOperationException(created.FailureReason ?? "no-channel");
+            }
+
+            RuntimeDiagnosticsService.Instance.Write(
+                "channels",
+                "channel-create-ok",
+                "jid=" + created.Id + "; role=" + (created.ViewerRole ?? "(none)"));
+            return created;
+        }
+
+        public Task UpdateNewsletterPictureAsync(string newsletterJid, byte[] jpeg)
+        {
+            var session = Require();
+            return new Unison.Socket.UseCases.Newsletter.UpdateNewsletterPictureUseCase(session.Connection)
+                .ExecuteAsync(newsletterJid, jpeg);
+        }
+
+        private async Task<ProfilePictureResult> GetNewsletterProfilePictureResultAsync(string jid)
+        {
+            Unison.Socket.UseCases.Newsletter.NewsletterMetadataResult meta =
+                await GetNewsletterMetadataAsync(jid).ConfigureAwait(false);
+            if (meta == null)
+            {
+                return new ProfilePictureResult
+                {
+                    TargetJid = jid,
+                    IsNotFound = true,
+                    FailureReason = "newsletter-null"
+                };
+            }
+
+            string url = meta.ResolvedPictureUrl;
+            if (!string.IsNullOrWhiteSpace(url))
+            {
+                return new ProfilePictureResult
+                {
+                    Url = url,
+                    Id = meta.PictureId,
+                    TargetJid = jid,
+                    TokenLookupJid = jid
+                };
+            }
+
+            return new ProfilePictureResult
+            {
+                TargetJid = jid,
+                IsNotFound = meta.IsNotFound || string.IsNullOrEmpty(meta.FailureReason),
+                FailureReason = meta.FailureReason ?? "not-found"
+            };
+        }
+
         private async Task<TcTokenData> GetValidProfilePictureTokenAsync(string jid)
         {
             var normalized = JidUtils.NormalizedUser(jid);
@@ -1065,6 +1515,195 @@ namespace Unison.Uwp.Client
             }).ConfigureAwait(false);
             Diag.W("[Bridge] Cleared expired trusted-contact token for " + normalized);
             return null;
+        }
+
+        /// <summary>
+        /// meowcaller placeCall privacy child — echo the contact's tc/privacy token when stored.
+        /// </summary>
+        private async Task<byte[]> ResolveCallPrivacyTokenAsync(string jid)
+        {
+            if (string.IsNullOrWhiteSpace(jid) || _keyStore == null)
+            {
+                return null;
+            }
+
+            TcTokenData token = await GetValidProfilePictureTokenAsync(jid).ConfigureAwait(false);
+            return token != null && token.Token != null && token.Token.Length > 0
+                ? token.Token
+                : null;
+        }
+
+        /// <summary>
+        /// Call path: if the store has no usable peer token, issue one via privacy IQ
+        /// (Baileys issuePrivacyTokens) and persist the result before the offer goes out.
+        /// </summary>
+        private async Task<byte[]> EnsureCallPrivacyTokenAsync(string jid)
+        {
+            byte[] existing = await ResolveCallPrivacyTokenAsync(jid).ConfigureAwait(false);
+            if (existing != null && existing.Length > 0)
+            {
+                return existing;
+            }
+
+            string normalized = JidUtils.NormalizedUser(jid);
+            if (string.IsNullOrEmpty(normalized))
+            {
+                return null;
+            }
+
+            try
+            {
+                await IssueTrustedContactTokenForPeerAsync(normalized, "call-offer").ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Diag.W("[Bridge] privacy token issue before call failed for " + normalized + ": " +
+                    ex.GetBaseException().Message);
+            }
+
+            return await ResolveCallPrivacyTokenAsync(normalized).ConfigureAwait(false);
+        }
+
+        private static bool ShouldSendNewTrustedContactToken(long? senderTimestamp)
+        {
+            if (!senderTimestamp.HasValue || senderTimestamp.Value <= 0)
+            {
+                return true;
+            }
+
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            return (now / TrustedContactTokenBucketDurationSeconds) >
+                (senderTimestamp.Value / TrustedContactTokenBucketDurationSeconds);
+        }
+
+        /// <summary>
+        /// Baileys fire-and-forget issuePrivacyTokens after a 1:1 send (bucket-gated).
+        /// </summary>
+        private async Task MaybeIssueTrustedContactTokenAfterSendAsync(
+            string destinationJid,
+            global::Proto.Message message)
+        {
+            if (message?.ProtocolMessage != null)
+            {
+                return;
+            }
+
+            string normalized = JidUtils.NormalizedUser(destinationJid);
+            if (string.IsNullOrEmpty(normalized) ||
+                (!JidUtils.IsAnyPn(normalized) && !JidUtils.IsAnyLid(normalized)))
+            {
+                return;
+            }
+
+            TcTokenData existing = await _keyStore.GetTcTokenAsync(normalized).ConfigureAwait(false);
+            if (!ShouldSendNewTrustedContactToken(existing?.SenderTimestamp))
+            {
+                return;
+            }
+
+            lock (_tcTokenIssuanceLock)
+            {
+                if (!_tcTokenIssuanceInFlight.Add(normalized))
+                {
+                    return;
+                }
+            }
+
+            try
+            {
+                await IssueTrustedContactTokenForPeerAsync(normalized, "after-send").ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Diag.W("[Bridge] privacy token issue after send failed for " + normalized + ": " +
+                    ex.GetBaseException().Message);
+            }
+            finally
+            {
+                lock (_tcTokenIssuanceLock)
+                {
+                    _tcTokenIssuanceInFlight.Remove(normalized);
+                }
+            }
+        }
+
+        private async Task IssueTrustedContactTokenForPeerAsync(string peerJid, string reason)
+        {
+            WhatsAppSession session = Current;
+            if (session == null || !session.Connection.IsConnected)
+            {
+                return;
+            }
+
+            string issueJid = peerJid;
+            if (JidUtils.IsAnyPn(peerJid) && _lidMappings != null)
+            {
+                string lid = await _lidMappings.GetLidForPnAsync(peerJid).ConfigureAwait(false);
+                string lidAccount = JidUtils.NormalizedUser(lid);
+                if (!string.IsNullOrEmpty(lidAccount) && JidUtils.IsAnyLid(lidAccount))
+                {
+                    issueJid = lidAccount;
+                }
+            }
+
+            long issuedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var useCase = new IssueTrustedContactTokenUseCase(session.Connection);
+            BinaryNode result = await useCase.ExecuteAsync(new[] { issueJid }, issuedAt).ConfigureAwait(false);
+
+            IReadOnlyList<ChatUpdate> updates =
+                IssueTrustedContactTokenUseCase.ParseResult(result, issueJid);
+            int stored = 0;
+            for (int i = 0; i < updates.Count; i++)
+            {
+                ChatUpdate update = updates[i];
+                if (update == null || update.TcToken == null || update.TcToken.Length == 0)
+                {
+                    continue;
+                }
+
+                await StoreTcTokenAsync(
+                    update.Id,
+                    update.TcToken,
+                    update.TcTokenTimestamp,
+                    issuedAt,
+                    "privacy token issuance (" + reason + ")").ConfigureAwait(false);
+                stored++;
+
+                // Mirror under the PN when we issued against a LID.
+                if (JidUtils.IsAnyLid(issueJid) &&
+                    JidUtils.IsAnyPn(peerJid) &&
+                    !string.Equals(peerJid, issueJid, StringComparison.OrdinalIgnoreCase))
+                {
+                    await StoreTcTokenAsync(
+                        peerJid,
+                        update.TcToken,
+                        update.TcTokenTimestamp,
+                        issuedAt,
+                        "privacy token issuance alias (" + reason + ")").ConfigureAwait(false);
+                }
+            }
+
+            // Always bump senderTimestamp so bucket dedupe works even when the IQ
+            // result carried no token bytes (peer will get a notification instead).
+            TcTokenData current = await _keyStore.GetTcTokenAsync(issueJid).ConfigureAwait(false)
+                ?? new TcTokenData();
+            current.SenderTimestamp = issuedAt;
+            await _keyStore.SetTcTokenAsync(issueJid, current).ConfigureAwait(false);
+            if (JidUtils.IsAnyLid(issueJid) &&
+                JidUtils.IsAnyPn(peerJid) &&
+                !string.Equals(peerJid, issueJid, StringComparison.OrdinalIgnoreCase))
+            {
+                TcTokenData pnEntry = await _keyStore.GetTcTokenAsync(peerJid).ConfigureAwait(false)
+                    ?? new TcTokenData();
+                pnEntry.SenderTimestamp = issuedAt;
+                await _keyStore.SetTcTokenAsync(peerJid, pnEntry).ConfigureAwait(false);
+            }
+
+            Diag.W(
+                "[Bridge] Issued trusted-contact tctoken for " + issueJid +
+                " reason=" + reason +
+                " stored=" + stored +
+                " t=" + issuedAt);
         }
 
         private async Task ClearProfilePictureTokenAsync(string jid)
@@ -1124,18 +1763,65 @@ namespace Unison.Uwp.Client
             });
         }
 
-        public Task PresenceSubscribeAsync(string toJid)
+        /// <summary>
+        /// Live <see cref="MediaModule"/> for on-demand download + phone media-retry.
+        /// Null when the session is not open.
+        /// </summary>
+        internal MediaModule TryGetMediaModule()
+        {
+            lock (_gate)
+            {
+                return _media;
+            }
+        }
+
+        /// <summary>
+        /// rc14 presenceSubscribe: user JIDs carry their trusted-contact token, without which a
+        /// contact who limits last seen to people they talk to never answers.
+        /// </summary>
+        public async Task PresenceSubscribeAsync(string toJid)
         {
             var session = Require();
+            var token = await GetPresenceTokenAsync(toJid).ConfigureAwait(false);
+            await CreatePresence(session)
+                .SubscribeAsync(toJid, token != null ? token.Token : null)
+                .ConfigureAwait(false);
+        }
 
-            return session.Connection.SendNodeAsync(new BinaryNode(
-                "presence",
-                new Dictionary<string, string>
-                {
-                    { "to", toJid },
-                    { "id", session.Connection.GenerateMessageTag() },
-                    { "type", "subscribe" }
-                }));
+        public Task SendAvailabilityAsync(bool available)
+        {
+            return CreatePresence(Require()).ExecuteAsync(
+                available ? PresenceState.Available : PresenceState.Unavailable);
+        }
+
+        private SendPresenceUseCase CreatePresence(WhatsAppSession session)
+        {
+            return new SendPresenceUseCase(
+                session.Connection,
+                () => _authState.Me != null ? _authState.Me.Id : null,
+                () => _authState.Me != null ? _authState.Me.Lid : null,
+                () => _authState.Me != null ? _authState.Me.Name : null);
+        }
+
+        /// <summary>Tokens are filed under whichever address the chat used, so try the LID too.</summary>
+        private async Task<TcTokenData> GetPresenceTokenAsync(string jid)
+        {
+            var token = await GetValidProfilePictureTokenAsync(jid).ConfigureAwait(false);
+            if (token != null)
+            {
+                return token;
+            }
+
+            var normalized = JidUtils.NormalizedUser(jid);
+            if (!JidUtils.IsAnyPn(normalized))
+            {
+                return null;
+            }
+
+            var lid = await _lidMappings.GetLidForPnAsync(normalized).ConfigureAwait(false);
+            return string.IsNullOrEmpty(lid)
+                ? null
+                : await GetValidProfilePictureTokenAsync(lid).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -1359,6 +2045,46 @@ namespace Unison.Uwp.Client
             return SendAsync(jid, content, explicitMessageId);
         }
 
+        public async Task<string> SendTextStatusAsync(
+            string text,
+            uint backgroundArgb,
+            uint textArgb,
+            int font,
+            IList<string> statusJidList)
+        {
+            if (statusJidList == null || statusJidList.Count == 0)
+            {
+                throw new ArgumentException("A Status needs at least one recipient", nameof(statusJidList));
+            }
+
+            var content = new StatusTextContent(text)
+            {
+                BackgroundArgb = backgroundArgb,
+                TextArgb = textArgb,
+                Font = font
+            };
+
+            // The relay returns once the stanza is written, and a refused Status is refused
+            // afterwards, so the id is minted here and registered before the send.
+            string messageId = GenerateMessageId();
+            using (SentAckWait ack = RequireMessages().SentAcks.Expect(messageId))
+            {
+                string id = await SendAsync(JidUtils.StatusBroadcast, content, messageId, statusJidList)
+                    .ConfigureAwait(false);
+
+                string refusal = await ack.WaitAsync(StatusAckTimeout).ConfigureAwait(false);
+                if (string.IsNullOrEmpty(refusal))
+                {
+                    return id;
+                }
+
+                string reason = MessageAckHandler.Describe(refusal);
+                Debug.WriteLine("[Bridge] Status " + id + " refused: error=" + refusal + " (" + reason + ")");
+                RaiseStatus(id, "failed", "ack " + refusal);
+                throw new Unison.Core.Contracts.WhatsApp.StatusPublishRefusedException(refusal, reason, id);
+            }
+        }
+
         public async Task<string> SendImageMessageAsync(
             string jid,
             byte[] imageBytes,
@@ -1381,14 +2107,16 @@ namespace Unison.Uwp.Client
             string mimeType,
             uint durationSeconds,
             bool isVoiceMessage = false,
-            string explicitMessageId = null)
+            string explicitMessageId = null,
+            bool viewOnce = false)
         {
             var content = new MediaContent(
                 audioBytes,
                 isVoiceMessage ? Unison.Socket.Media.MediaType.Ptt : Unison.Socket.Media.MediaType.Audio)
             {
                 Mimetype = string.IsNullOrWhiteSpace(mimeType) ? "audio/mp4" : mimeType,
-                Seconds = (int)durationSeconds
+                Seconds = (int)durationSeconds,
+                ViewOnce = viewOnce
             };
 
             return SendAsync(jid, content, explicitMessageId);
@@ -1452,6 +2180,27 @@ namespace Unison.Uwp.Client
             };
 
             return SendAsync(jid, new DeleteContent(key), null);
+        }
+
+        public Task<string> SendReactionMessageAsync(
+            string jid,
+            global::Proto.MessageKey targetKey,
+            string emoji)
+        {
+            if (targetKey == null || string.IsNullOrWhiteSpace(targetKey.Id))
+            {
+                throw new ArgumentException("A valid target message key is required", nameof(targetKey));
+            }
+
+            var key = new MessageEnvelopeKey
+            {
+                Id = targetKey.Id,
+                RemoteJid = string.IsNullOrEmpty(targetKey.RemoteJid) ? jid : targetKey.RemoteJid,
+                FromMe = targetKey.FromMe,
+                Participant = targetKey.Participant
+            };
+
+            return SendAsync(jid, new ReactionContent(key, emoji ?? string.Empty), null);
         }
 
         public Task<string> RequestHistorySyncOnDemandAsync(
@@ -1545,7 +2294,7 @@ namespace Unison.Uwp.Client
                 return;
             }
 
-            Store(new List<LidMapping> { mapping }, source, writeLog);
+            Store(new List<LidMapping> { mapping }, source, writeLog, cacheInMemory: true);
         }
 
         public void RegisterJidAliases(IDictionary<string, string> aliases, string source)
@@ -1565,10 +2314,11 @@ namespace Unison.Uwp.Client
                 }
             }
 
-            Store(mappings, source, true);
+            // Alias-table snapshot: the table already holds these in RAM; storage only here.
+            Store(mappings, source, true, cacheInMemory: false);
         }
 
-        private void Store(List<LidMapping> mappings, string source, bool writeLog)
+        private void Store(List<LidMapping> mappings, string source, bool writeLog, bool cacheInMemory)
         {
             if (mappings.Count == 0)
             {
@@ -1580,7 +2330,7 @@ namespace Unison.Uwp.Client
             // Not awaited is not the same as not watched, though - GC.KeepAlive observes
             // nothing, so a failed write took the pairing with it in silence and the contact
             // went back to showing a bare number.
-            _ = ReportIfStoreFailsAsync(_lidMappings.StoreMappingsAsync(mappings), source);
+            _ = ReportIfStoreFailsAsync(_lidMappings.StoreMappingsAsync(mappings, cacheInMemory), source);
 
             if (writeLog)
             {
@@ -1687,7 +2437,11 @@ namespace Unison.Uwp.Client
                 preKeys,
                 media.Downloader,
                 _lidMappings,
-                new HostMessageLookup(this));
+                new HostMessageLookup(this),
+                callPrivacyToken: EnsureCallPrivacyTokenAsync);
+
+            module.Relay.GetTrustedContactToken = ResolveCallPrivacyTokenAsync;
+            module.Relay.AfterDirectMessageSent = MaybeIssueTrustedContactTokenAfterSendAsync;
 
             module.Attach();
             media.Attach(module);
@@ -1799,19 +2553,20 @@ namespace Unison.Uwp.Client
         /// Publishes prekeys when the server is running out of them.
         /// </summary>
         /// <remarks>
-        /// The provider here is deliberately built without the "credentials moved" callback the
-        /// retry path uses. A batch is over eight hundred keys, and a host that saves the whole
-        /// auth state on each one would write it eight hundred times - which, on the receive
-        /// path, is enough to starve the socket. The batch reports once, at the end.
+        /// The batch path raises the credentials callback once after minting and once after the
+        /// ack, never per key: a host that saved the auth state on each of hundreds of keys would
+        /// starve the receive path. Minted ids are saved even when the upload fails, so the next
+        /// connect re-announces them instead of minting a fresh batch on top.
         /// </remarks>
         private async Task UploadPreKeysAsync(WhatsAppSession session)
         {
             var upload = new UploadPreKeysUseCase(
                 session.Connection,
                 _authState,
-                new AuthStatePreKeyProvider(_authState, _keyStore),
+                new AuthStatePreKeyProvider(_authState, _keyStore, RaiseAuthStateUpdate),
                 _log);
 
+            var started = Stopwatch.StartNew();
             var uploaded = await new UploadPreKeysIfRequiredUseCase(
                     session.Connection,
                     upload,
@@ -1822,7 +2577,13 @@ namespace Unison.Uwp.Client
 
             if (uploaded > 0)
             {
-                RaiseAuthStateUpdate();
+                RuntimeDiagnosticsService.Instance.Write(
+                    "connection",
+                    "prekey-upload",
+                    "uploaded=" + uploaded +
+                    "; batch=" + _config.InitialPreKeyCount +
+                    "; firstUnuploaded=" + _authState.FirstUnuploadedPreKeyId +
+                    "; milliseconds=" + started.ElapsedMilliseconds);
             }
         }
 
@@ -1904,11 +2665,79 @@ namespace Unison.Uwp.Client
         /// separate maps, and only one of them was being filled. The blob itself goes to the host
         /// through the raw callback; this is the part of it the legacy history path does not read.
         /// </remarks>
-        private Task ApplyHistoryMappingsAsync(MessagingHistorySet history)
+        private async Task ApplyHistoryMappingsAsync(MessagingHistorySet history)
         {
-            return history == null
-                ? Task.FromResult(false)
-                : ForwardMappingsAsync(history.LidMappings, "history");
+            if (history == null)
+            {
+                return;
+            }
+
+            await ForwardMappingsAsync(history.LidMappings, "history").ConfigureAwait(false);
+            await HarvestHistoryTcTokensAsync(history).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Baileys stores Conversation.tcToken from history sync into the privacy-token
+        /// keystore. Without this, placeCall goes out with privacy=0 and the peer/server
+        /// rejects within ~1–2s.
+        /// </summary>
+        private async Task HarvestHistoryTcTokensAsync(MessagingHistorySet history)
+        {
+            if (history?.Chats == null || history.Chats.Count == 0 || _keyStore == null)
+            {
+                return;
+            }
+
+            int stored = 0;
+            foreach (global::Proto.Conversation chat in history.Chats)
+            {
+                if (chat == null || !chat.HasTcToken || chat.TcToken == null || chat.TcToken.Length == 0)
+                {
+                    continue;
+                }
+
+                long? timestamp = chat.HasTcTokenTimestamp && chat.TcTokenTimestamp > 0
+                    ? (long?)chat.TcTokenTimestamp
+                    : null;
+                long? senderTimestamp = chat.HasTcTokenSenderTimestamp && chat.TcTokenSenderTimestamp > 0
+                    ? (long?)chat.TcTokenSenderTimestamp
+                    : null;
+
+                await StoreTcTokenAsync(
+                    chat.Id,
+                    chat.TcToken.ToByteArray(),
+                    timestamp,
+                    senderTimestamp,
+                    "history-sync").ConfigureAwait(false);
+                stored++;
+
+                if (!string.IsNullOrEmpty(chat.LidJid) &&
+                    !string.Equals(chat.LidJid, chat.Id, StringComparison.OrdinalIgnoreCase))
+                {
+                    await StoreTcTokenAsync(
+                        chat.LidJid,
+                        chat.TcToken.ToByteArray(),
+                        timestamp,
+                        senderTimestamp,
+                        "history-sync-lid").ConfigureAwait(false);
+                }
+
+                if (!string.IsNullOrEmpty(chat.PnJid) &&
+                    !string.Equals(chat.PnJid, chat.Id, StringComparison.OrdinalIgnoreCase))
+                {
+                    await StoreTcTokenAsync(
+                        chat.PnJid,
+                        chat.TcToken.ToByteArray(),
+                        timestamp,
+                        senderTimestamp,
+                        "history-sync-pn").ConfigureAwait(false);
+                }
+            }
+
+            if (stored > 0)
+            {
+                Diag.W("[Bridge] Harvested " + stored + " privacy token(s) from history sync");
+            }
         }
 
         /// <summary>
@@ -1990,7 +2819,21 @@ namespace Unison.Uwp.Client
             switch (update.Connection.Value)
             {
                 case ConnectionStatus.Open:
+                    // Raise open first so the host resets the first-release latch / arms the
+                    // synced watchdog before a deferred safety claim can fire release.
                     Raise(OnConnectionUpdate, "open");
+
+                    OfflineSyncCoordinator offlineOnOpen;
+                    lock (_gate)
+                    {
+                        offlineOnOpen = _offline;
+                    }
+
+                    if (offlineOnOpen != null)
+                    {
+                        await offlineOnOpen.NotifyConnectedAsync().ConfigureAwait(false);
+                    }
+
                     break;
 
                 case ConnectionStatus.Close:
@@ -2053,9 +2896,11 @@ namespace Unison.Uwp.Client
                 IsFromMe = key.FromMe,
                 PushName = envelope.PushName,
                 VerifiedName = envelope.VerifiedBusinessName,
-                SenderLid = JidUtils.IsLidUser(key.ParticipantAlt) ? key.ParticipantAlt : null,
+                SenderLid = JidUtils.IsAnyLid(key.ParticipantAlt) ? key.ParticipantAlt : null,
                 RecipientJid = key.RemoteJidAlt,
-                IsOffline = reason == MessageUpsertReason.Append
+                IsOffline = OfflineReplayUiPolicy.IsOfflineEnvelope(
+                    reason == MessageUpsertReason.Append,
+                    key.FromMe)
             };
         }
 
@@ -2104,24 +2949,18 @@ namespace Unison.Uwp.Client
         /// </summary>
         private async Task ApplyAppStateAsync(WaEventBatch batch)
         {
+            // Upsert (group create notify) and update (app-state flags) share one host callback.
+            // Upsert carries ConversationTimestamp for empty-list order; update carries pin/mute.
+            IList<ChatUpdate> upsertedChats;
+            if (batch.TryGet(WaEventKind.ChatsUpsert, out upsertedChats))
+            {
+                await ForwardChatUpdatesAsync(upsertedChats).ConfigureAwait(false);
+            }
+
             IList<ChatUpdate> chats;
             if (batch.TryGet(WaEventKind.ChatsUpdate, out chats))
             {
-                foreach (var chat in chats)
-                {
-                    await StoreTcTokenAsync(
-                        chat.Id,
-                        chat.TcToken,
-                        chat.TcTokenTimestamp,
-                        chat.TcTokenSenderTimestamp,
-                        "app-state privacy token").ConfigureAwait(false);
-
-                    var chatChanged = ChatSettingsChanged;
-                    if (chatChanged != null)
-                    {
-                        await chatChanged(chat).ConfigureAwait(false);
-                    }
-                }
+                await ForwardChatUpdatesAsync(chats).ConfigureAwait(false);
             }
 
             // Two events, one handler. An upsert is the address book arriving from app state and
@@ -2137,13 +2976,17 @@ namespace Unison.Uwp.Client
             IList<ContactUpdate> contacts;
             if (batch.TryGet(WaEventKind.ContactsUpdate, out contacts))
             {
+                InvalidateChangedPictures(contacts);
                 await ForwardContactsAsync(contacts).ConfigureAwait(false);
             }
 
             await ApplyGroupNamesAsync(batch).ConfigureAwait(false);
+            await ApplyGroupDescriptionsAsync(batch).ConfigureAwait(false);
             ApplyGroupRosterEvent(batch);
             await ApplyGroupParticipantsJoinedAsync(batch).ConfigureAwait(false);
+            await ApplyGroupParticipantsLeftAsync(batch).ConfigureAwait(false);
             await ApplyGroupSelfMembershipAsync(batch).ConfigureAwait(false);
+            await ApplyCallEventsAsync(batch).ConfigureAwait(false);
 
             IList<string> deletedChats;
             var chatDeleted = ChatDeleted;
@@ -2162,6 +3005,66 @@ namespace Unison.Uwp.Client
                 foreach (var key in deletedMessages)
                 {
                     await messageDeleted(key).ConfigureAwait(false);
+                }
+            }
+        }
+
+        private async Task ForwardChatUpdatesAsync(IList<ChatUpdate> chats)
+        {
+            if (chats == null || chats.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var chat in chats)
+            {
+                if (chat == null)
+                {
+                    continue;
+                }
+
+                await StoreTcTokenAsync(
+                    chat.Id,
+                    chat.TcToken,
+                    chat.TcTokenTimestamp,
+                    chat.TcTokenSenderTimestamp,
+                    "app-state privacy token").ConfigureAwait(false);
+
+                var chatChanged = ChatSettingsChanged;
+                if (chatChanged != null)
+                {
+                    await chatChanged(chat).ConfigureAwait(false);
+                }
+            }
+        }
+
+        /// <summary>
+        /// A <c>picture</c> notification carries a sentinel, never the new URL: drop the cached
+        /// IQ answer so the next fetch asks the server.
+        /// </summary>
+        private void InvalidateChangedPictures(IList<ContactUpdate> updates)
+        {
+            if (_pictureCache == null || updates == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < updates.Count; i++)
+            {
+                ContactUpdate update = updates[i];
+                if (update != null &&
+                    (update.ImgUrl == ContactImageState.Changed || update.ImgUrl == ContactImageState.Removed))
+                {
+                    _pictureCache.Invalidate(update.Id);
+                    if (!string.IsNullOrEmpty(update.Lid))
+                    {
+                        _pictureCache.Invalidate(update.Lid);
+                    }
+
+                    if (!string.IsNullOrEmpty(update.PhoneNumber))
+                    {
+                        _pictureCache.Invalidate(update.PhoneNumber);
+                    }
                 }
             }
         }
@@ -2200,6 +3103,7 @@ namespace Unison.Uwp.Client
         /// A group announcing itself or being renamed. Without this the subject only ever arrives
         /// through history sync or an explicit metadata query, so a group created or renamed while
         /// the app is running keeps showing its id until the next cold start.
+        /// Upsert refreshes the catalog only; update may also emit a rename timeline line.
         /// </summary>
         private async Task ApplyGroupNamesAsync(WaEventBatch batch)
         {
@@ -2215,7 +3119,14 @@ namespace Unison.Uwp.Client
                 foreach (var group in created)
                 {
                     if (group == null || string.IsNullOrEmpty(group.Subject)) continue;
-                    await subjectChanged(group.Id, group.Subject).ConfigureAwait(false);
+                    await subjectChanged(new GroupSubjectChangeNotifyRequest
+                    {
+                        GroupJid = group.Id,
+                        NewSubject = group.Subject,
+                        AuthorJid = group.SubjectOwner,
+                        TimestampUtc = DateTime.UtcNow,
+                        EmitTimelineLine = false
+                    }).ConfigureAwait(false);
                 }
             }
 
@@ -2225,7 +3136,68 @@ namespace Unison.Uwp.Client
                 foreach (var group in updated)
                 {
                     if (group == null || string.IsNullOrEmpty(group.Subject)) continue;
-                    await subjectChanged(group.Id, group.Subject).ConfigureAwait(false);
+                    await subjectChanged(new GroupSubjectChangeNotifyRequest
+                    {
+                        GroupJid = group.Id,
+                        NewSubject = group.Subject,
+                        AuthorJid = !string.IsNullOrWhiteSpace(group.Author)
+                            ? group.Author
+                            : group.SubjectOwner,
+                        TimestampUtc = group.SubjectTime.HasValue
+                            ? DateTimeOffset.FromUnixTimeSeconds(group.SubjectTime.Value).UtcDateTime
+                            : DateTime.UtcNow,
+                        EmitTimelineLine = true
+                    }).ConfigureAwait(false);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Group description from upsert/update. Deliberately a second pass rather than part of
+        /// <see cref="ApplyGroupNamesAsync"/>: that one requires a subject, and a description
+        /// change carries none. The two are independent and must stay that way.
+        /// </summary>
+        private async Task ApplyGroupDescriptionsAsync(WaEventBatch batch)
+        {
+            var descriptionChanged = GroupDescriptionChanged;
+            if (descriptionChanged == null)
+            {
+                return;
+            }
+
+            IList<GroupMetadata> created;
+            if (batch.TryGet(WaEventKind.GroupsUpsert, out created))
+            {
+                foreach (var group in created)
+                {
+                    // Null means the event said nothing about the description — notably avatar
+                    // updates. Empty string is a real "description was cleared".
+                    if (group == null || group.Description == null) continue;
+                    await descriptionChanged(new GroupDescriptionChangeNotifyRequest
+                    {
+                        GroupJid = group.Id,
+                        NewDescription = group.Description,
+                        DescriptionId = group.DescriptionId,
+                        AuthorJid = group.DescriptionOwner,
+                        TimestampUtc = DateTime.UtcNow
+                    }).ConfigureAwait(false);
+                }
+            }
+
+            IList<GroupUpdate> updated;
+            if (batch.TryGet(WaEventKind.GroupsUpdate, out updated))
+            {
+                foreach (var group in updated)
+                {
+                    if (group == null || group.Description == null) continue;
+                    await descriptionChanged(new GroupDescriptionChangeNotifyRequest
+                    {
+                        GroupJid = group.Id,
+                        NewDescription = group.Description,
+                        DescriptionId = group.DescriptionId,
+                        AuthorJid = group.Author,
+                        TimestampUtc = DateTime.UtcNow
+                    }).ConfigureAwait(false);
                 }
             }
         }
@@ -2264,8 +3236,101 @@ namespace Unison.Uwp.Client
         }
 
         /// <summary>
-        /// <c>w:gp2</c> <c>add</c> only — synthesize GroupJoin timeline lines. Other actions
-        /// (remove / promote / …) stay event-only until their kinds exist.
+        /// Live <c>CallHandler</c> statuses → Offer (toast), Missed/Completed (CallLog + chrome).
+        /// </summary>
+        private async Task ApplyCallEventsAsync(WaEventBatch batch)
+        {
+            var sink = CallEvents;
+            if (sink == null)
+            {
+                return;
+            }
+
+            List<Unison.Socket.Models.CallOffer> calls;
+            if (!batch.TryGet(WaEventKind.Call, out calls) || calls == null || calls.Count == 0)
+            {
+                return;
+            }
+
+            var requests = new List<CallEventNotifyRequest>();
+            foreach (Unison.Socket.Models.CallOffer call in calls)
+            {
+                if (call == null)
+                {
+                    continue;
+                }
+
+                bool control = Unison.Core.Helpers.Calls.CallSignalingControl.IsControlTag(call.ActionTag);
+                CallEventChromeKind? chrome = control
+                    ? null
+                    : Unison.Core.Helpers.Calls.CallEventChromeMap.FromStatusName(call.Status.ToString());
+                if (chrome == null && !control)
+                {
+                    continue;
+                }
+
+                // Outer stanza "from" is often a @call relay — use call-creator / peer instead.
+                string chatJid = Unison.Core.Helpers.Calls.CallPeerJid.Resolve(
+                    call.ChatId,
+                    call.From,
+                    call.GroupJid,
+                    call.IsGroup);
+                // meowcaller m.from = offer outer from (ChatId before sanitize).
+                string signalingTo = !string.IsNullOrWhiteSpace(call.ChatId)
+                    ? call.ChatId
+                    : call.From;
+                if (string.IsNullOrWhiteSpace(chatJid) && !control)
+                {
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(chatJid))
+                {
+                    chatJid = signalingTo;
+                }
+
+                DateTime stamp = call.Date > 0
+                    ? DateTimeOffset.FromUnixTimeSeconds(call.Date).UtcDateTime
+                    : DateTime.UtcNow;
+
+                string callerJid = call.From;
+                if (string.IsNullOrWhiteSpace(callerJid) ||
+                    Unison.Core.Helpers.JidHelper.IsCallRelayJid(callerJid))
+                {
+                    callerJid = chatJid;
+                }
+
+                requests.Add(new CallEventNotifyRequest
+                {
+                    ChatJid = chatJid,
+                    CallId = call.Id,
+                    Kind = chrome ?? CallEventChromeKind.Incoming,
+                    IsVideo = call.IsVideo,
+                    TimestampUtc = stamp,
+                    CallerJid = callerJid,
+                    SignalingToJid = signalingTo,
+                    ActionTag = call.ActionTag,
+                    Reason = call.Reason,
+                    MuteState = call.MuteState,
+                    TransportMessageType = call.TransportMessageType,
+                    P2pCandRound = call.P2pCandRound,
+                    DurationSeconds = call.DurationSeconds,
+                    IsSignalingControl = control,
+                    CallCreatorJid = call.CallCreator,
+                    MediaHints = Unison.WhatsAppClient.Calls.CallMediaHintsMapper.From(call)
+                });
+            }
+
+            if (requests.Count == 0)
+            {
+                return;
+            }
+
+            await sink(requests).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// <c>w:gp2</c> <c>add</c> — synthesize GroupJoin / added-by timeline lines.
         /// </summary>
         private async Task ApplyGroupParticipantsJoinedAsync(WaEventBatch batch)
         {
@@ -2292,13 +3357,52 @@ namespace Unison.Uwp.Client
                     update.Participants,
                     update.ParticipantPhones,
                     update.NotificationId,
-                    DateTime.UtcNow);
+                    DateTime.UtcNow,
+                    update.Author);
             if (requests.Count == 0)
             {
                 return;
             }
 
             await joined(requests).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// <c>w:gp2</c> <c>remove</c> — leave / removed-by timeline lines.
+        /// </summary>
+        private async Task ApplyGroupParticipantsLeftAsync(WaEventBatch batch)
+        {
+            var left = GroupParticipantsLeft;
+            if (left == null)
+            {
+                return;
+            }
+
+            GroupParticipantsUpdate update;
+            if (!batch.TryGet(WaEventKind.GroupParticipantsUpdate, out update) ||
+                update == null ||
+                update.Action != GroupParticipantAction.Remove ||
+                update.Participants == null ||
+                update.Participants.Count == 0 ||
+                string.IsNullOrWhiteSpace(update.Id))
+            {
+                return;
+            }
+
+            IReadOnlyList<GroupLeaveNotifyRequest> requests =
+                GroupJoinNotifyMap.FromRemoveParticipants(
+                    update.Id,
+                    update.Participants,
+                    update.ParticipantPhones,
+                    update.NotificationId,
+                    DateTime.UtcNow,
+                    update.Author);
+            if (requests.Count == 0)
+            {
+                return;
+            }
+
+            await left(requests).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -2395,6 +3499,15 @@ namespace Unison.Uwp.Client
             return module;
         }
 
+        /// <summary>Live message module (call offer / send path), or null when disconnected.</summary>
+        internal MessageModule TryGetMessages()
+        {
+            lock (_gate)
+            {
+                return _messages;
+            }
+        }
+
         private MessageModule RequireMessages()
         {
             MessageModule module;
@@ -2438,13 +3551,19 @@ namespace Unison.Uwp.Client
         /// Sends and reports the outcome the way the legacy client did, since the service tracks
         /// an outgoing message by those two events rather than by the returned id alone.
         /// </summary>
-        private async Task<string> SendAsync(string jid, OutgoingContent content, string explicitMessageId)
+        private async Task<string> SendAsync(
+            string jid,
+            OutgoingContent content,
+            string explicitMessageId,
+            IList<string> statusJidList = null)
         {
             var module = RequireMessages();
 
             try
             {
-                var sent = await module.Send.ExecuteAsync(jid, content, explicitMessageId).ConfigureAwait(false);
+                var sent = await module.Send
+                    .ExecuteAsync(jid, content, explicitMessageId, statusJidList)
+                    .ConfigureAwait(false);
 
                 RaiseStatus(sent.Key.Id, "sent", null);
                 return sent.Key.Id;

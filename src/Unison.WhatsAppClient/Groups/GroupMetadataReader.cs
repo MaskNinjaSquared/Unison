@@ -107,12 +107,17 @@ namespace Unison.WhatsAppClient.Groups
             {
                 Jid = jid,
                 Subject = subject,
+                Description = ReadDescription(groupNode),
+                DescriptionId = ReadDescriptionId(groupNode),
                 AnnounceOnly = IsAnnounceOnly(groupNode),
                 IsCommunityAnnounce = IsCommunityAnnounce(groupNode),
                 IsCommunityParent = IsCommunityParent(groupNode),
                 LinkedParentJid = ReadLinkedParentJid(groupNode),
                 MyRole = ResolveMyRole(groupNode),
                 MemberCount = CountMembers(groupNode),
+                Owner = NormalizeParticipantJid(groupNode.GetAttribute("creator")),
+                OwnerPn = NormalizeParticipantJid(groupNode.GetAttribute("creator_pn")),
+                CreationUnixSeconds = ReadUnixSeconds(groupNode.GetAttribute("creation")),
                 Members = includeRoster
                     ? ReadMemberDrafts(groupNode)
                     : new List<GroupMemberDraft>()
@@ -232,6 +237,33 @@ namespace Unison.WhatsAppClient.Groups
         public bool IsCommunityParent(BinaryNode groupNode)
         {
             return groupNode?.GetChild("parent") != null;
+        }
+
+        /// <summary>
+        /// The group description text from <c>description/body</c>.
+        /// </summary>
+        /// <returns>
+        /// Null when the node carries no <c>description</c> child, which is how a reply says
+        /// nothing about the description rather than saying it is empty. A <c>description</c>
+        /// node with no readable body reads as an empty string — the group has none.
+        /// </returns>
+        public string ReadDescription(BinaryNode groupNode)
+        {
+            BinaryNode description = groupNode?.GetChild("description");
+            if (description == null)
+            {
+                return null;
+            }
+
+            BinaryNode body = description.GetChild("body");
+            return body != null ? (body.GetContentString() ?? string.Empty) : string.Empty;
+        }
+
+        /// <summary>Wire <c>description/@id</c>; null when the node or attribute is absent.</summary>
+        public string ReadDescriptionId(BinaryNode groupNode)
+        {
+            BinaryNode description = groupNode?.GetChild("description");
+            return description?.GetAttribute("id");
         }
 
         /// <summary>
@@ -464,6 +496,28 @@ namespace Unison.WhatsAppClient.Groups
             return attrs != null && attrs.TryGetValue(key, out value) && value != null
                 ? value
                 : string.Empty;
+        }
+
+        private static string NormalizeParticipantJid(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return null;
+            }
+
+            string normalized = JidHelper.Normalize(raw);
+            return string.IsNullOrWhiteSpace(normalized) ? null : normalized;
+        }
+
+        private static long ReadUnixSeconds(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return 0;
+            }
+
+            long seconds;
+            return long.TryParse(raw, out seconds) && seconds > 0 ? seconds : 0;
         }
     }
 }

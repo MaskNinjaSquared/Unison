@@ -30,8 +30,14 @@ namespace Unison.Socket.Notifications
         private readonly SendMessageAckUseCase _ack;
         private readonly TtlCache<CallOffer> _offers = new TtlCache<CallOffer>(TimeSpan.FromMinutes(5));
         private readonly ISocketLog _log;
+        private readonly CallKeyDecryptor _callKeys;
 
-        public CallHandler(IWaEventBus events, SendMessageAckUseCase ack, ISocketLog log = null)
+        /// <param name="callKeys">Null leaves CallOffer.CallKey empty (no media possible).</param>
+        public CallHandler(
+            IWaEventBus events,
+            SendMessageAckUseCase ack,
+            ISocketLog log = null,
+            CallKeyDecryptor callKeys = null)
         {
             if (events == null)
             {
@@ -46,6 +52,7 @@ namespace Unison.Socket.Notifications
             _events = events;
             _ack = ack;
             _log = log ?? NullSocketLog.Instance;
+            _callKeys = callKeys;
         }
 
         public async Task HandleAsync(BinaryNode node)
@@ -60,6 +67,7 @@ namespace Unison.Socket.Notifications
                 var call = Read(node);
                 if (call != null)
                 {
+                    await AttachCallKeyAsync(node, call).ConfigureAwait(false);
                     await _events.EmitAsync(
                         WaEventKind.Call,
                         new List<CallOffer> { call }).ConfigureAwait(false);
@@ -84,9 +92,17 @@ namespace Unison.Socket.Notifications
             }
 
             var info = children[0];
-            var status = ReadStatus(info);
+            var status = CallStatusReader.Read(info);
 
+            // Status replies: prefer the action's from, then the outer <call from>
+            // (answering peer). Do not fall back to call-creator first — on outbound
+            // accept that is us and poisoned media RekeyRecv to our own LID.
             var from = info.GetAttribute("from");
+            if (string.IsNullOrEmpty(from))
+            {
+                from = node.GetAttribute("from");
+            }
+
             if (string.IsNullOrEmpty(from))
             {
                 from = info.GetAttribute("call-creator");
@@ -99,8 +115,37 @@ namespace Unison.Socket.Notifications
                 ChatId = node.GetAttribute("from"),
                 Status = status,
                 Date = ParseLong(node.GetAttribute("t")),
-                Offline = !string.IsNullOrEmpty(node.GetAttribute("offline"))
+                Offline = !string.IsNullOrEmpty(node.GetAttribute("offline")),
+                DurationSeconds = ReadDurationSeconds(info),
+                ActionTag = info.Tag,
+                Reason = FirstNonEmpty(
+                    info.GetAttribute("reason"),
+                    info.GetAttribute("terminate_reason")),
+                MuteState = info.GetAttribute("mute-state"),
+                TransportMessageType = info.GetAttribute("transport-message-type"),
+                P2pCandRound = info.GetAttribute("p2p-cand-round"),
+                HasEncryptedPayload = info.GetChild("enc") != null,
+                OpaqueChildCount = CountChildren(info),
+                CallCreator = info.GetAttribute("call-creator"),
+                Relay = CallRelayParser.FindRelay(info),
+                RelayLatencyProbes = CallRelayParser.ReadLatencyProbes(info)
             };
+
+            // Log every action (preaccept/relaylatency included) — otherwise outbound
+            // dialing looks "stuck" when the peer actually rang and we dropped the tags.
+            _log.Info(
+                "[Call] status " + (info.Tag ?? "-") +
+                " callId=" + (call.Id ?? "-") +
+                " statusEnum=" + status +
+                " reason=" + (call.Reason ?? "-") +
+                " from=" + (call.ChatId ?? call.From ?? "-") +
+                " creator=" + (call.CallCreator ?? "-") +
+                (info.Tag == "transport"
+                    ? " type=" + (call.TransportMessageType ?? "-") +
+                      " round=" + (call.P2pCandRound ?? "-") +
+                      " kids=" + call.OpaqueChildCount +
+                      " teBytes=" + TeContentLength(info)
+                    : string.Empty));
 
             if (status == CallStatus.Offer)
             {
@@ -124,6 +169,11 @@ namespace Unison.Socket.Notifications
                 call.IsGroup = offer.IsGroup;
                 call.GroupJid = offer.GroupJid;
             }
+            else if (info.Tag == "offer" || info.Tag == "offer_notice")
+            {
+                // Ended-offer notice with no live offer cached still states its own media type.
+                call.IsVideo = info.GetChild("video") != null;
+            }
 
             if (!string.IsNullOrEmpty(call.Id) && status != CallStatus.Ringing)
             {
@@ -133,46 +183,88 @@ namespace Unison.Socket.Notifications
             return call;
         }
 
-        /// <summary>
-        /// A terminate says why in an attribute, and the reason is what separates a call the user
-        /// rejected from one they never heard ring.
-        /// </summary>
-        private static CallStatus ReadStatus(BinaryNode info)
+        /// <summary>1:1 offers only: group calls key from the group epoch, not an offer enc.</summary>
+        private async Task AttachCallKeyAsync(BinaryNode node, CallOffer call)
         {
-            switch (info.Tag)
+            if (_callKeys == null || call.Status != CallStatus.Offer || call.IsGroup || !call.HasEncryptedPayload)
             {
-                case "offer":
-                case "offer_notice":
-                    return CallStatus.Offer;
-
-                case "reject":
-                    return CallStatus.Reject;
-
-                case "accept":
-                    return CallStatus.Accept;
-
-                case "terminate":
-                    switch (info.GetAttribute("reason"))
-                    {
-                        case "timeout":
-                            return CallStatus.Timeout;
-                        case "rejected":
-                            return CallStatus.Reject;
-                        case "accept":
-                            return CallStatus.Accept;
-                        default:
-                            return CallStatus.Terminate;
-                    }
-
-                default:
-                    return CallStatus.Ringing;
+                return;
             }
+
+            BinaryNode info = node.GetAllChildren()[0];
+            call.CallKey = await _callKeys
+                .TryDecryptAsync(info, node.GetAttribute("from"), call.CallCreator)
+                .ConfigureAwait(false);
+        }
+
+        private static int CountChildren(BinaryNode info)
+        {
+            if (info == null)
+            {
+                return 0;
+            }
+
+            var children = info.GetAllChildren();
+            return children == null ? 0 : children.Count;
+        }
+
+        /// <summary>Binary length of the first &lt;te&gt; child (0 when absent).</summary>
+        private static int TeContentLength(BinaryNode info)
+        {
+            if (info == null)
+            {
+                return 0;
+            }
+
+            BinaryNode te = info.GetChild("te");
+            if (te == null)
+            {
+                return 0;
+            }
+
+            byte[] body = te.GetContentBytes();
+            return body == null ? 0 : body.Length;
         }
 
         private static long ParseLong(string value)
         {
             long parsed;
             return long.TryParse(value, out parsed) ? parsed : 0;
+        }
+
+        private static string FirstNonEmpty(string a, string b)
+        {
+            if (!string.IsNullOrEmpty(a))
+            {
+                return a;
+            }
+
+            return string.IsNullOrEmpty(b) ? null : b;
+        }
+
+        /// <summary>
+        /// Best-effort duration from terminate/accept attrs (Baileys call log uses seconds).
+        /// </summary>
+        private static int ReadDurationSeconds(BinaryNode info)
+        {
+            if (info == null)
+            {
+                return 0;
+            }
+
+            string raw = info.GetAttribute("duration");
+            if (string.IsNullOrEmpty(raw))
+            {
+                raw = info.GetAttribute("secs");
+            }
+
+            long parsed;
+            if (!long.TryParse(raw, out parsed) || parsed <= 0 || parsed > int.MaxValue)
+            {
+                return 0;
+            }
+
+            return (int)parsed;
         }
     }
 }

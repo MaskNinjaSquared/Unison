@@ -51,14 +51,32 @@ namespace Unison.Uwp.Services.Themes
                 case NavigationDestination.Archived:
                 case NavigationDestination.Status:
                 case NavigationDestination.Channels:
+                case NavigationDestination.Calls:
+                case NavigationDestination.Favorites:
                     throw new InvalidOperationException(
-                        "WhatsApp Legacy hosts chats/status/channels/archived in the shell pivot, not the overlay frame.");
+                        "WhatsApp Legacy hosts chats/status/channels/archived/calls/favorites in the shell pivot, not the overlay frame.");
                 case NavigationDestination.Debug:
                     return typeof(Shell.WhatsAppLegacy.Views.DebugView);
                 case NavigationDestination.Profile:
                     return typeof(Shell.WhatsAppLegacy.Views.ProfileView);
                 default:
                     return base.ResolveShellPage(destination);
+            }
+        }
+
+        /// <summary>Settings, Debug and the status composer all cover the pivot full-screen.</summary>
+        public override Type ResolveFullScreenPage(NavigationDestination destination)
+        {
+            switch (destination)
+            {
+                case NavigationDestination.Settings:
+                    return typeof(Shell.WhatsAppLegacy.Views.SettingsView);
+                case NavigationDestination.Debug:
+                    return typeof(Shell.WhatsAppLegacy.Views.DebugView);
+                case NavigationDestination.StatusComposer:
+                    return typeof(Shell.WhatsAppLegacy.Views.StatusComposerView);
+                default:
+                    return null;
             }
         }
 
@@ -85,6 +103,18 @@ namespace Unison.Uwp.Services.Themes
             if (content is Shell.WhatsAppLegacy.Views.StatusView)
             {
                 destination = NavigationDestination.Status;
+                return true;
+            }
+
+            if (content is Shell.WhatsAppLegacy.Views.CallsView)
+            {
+                destination = NavigationDestination.Calls;
+                return true;
+            }
+
+            if (content is Shell.WhatsAppLegacy.Views.FavoritesView)
+            {
+                destination = NavigationDestination.Favorites;
                 return true;
             }
 

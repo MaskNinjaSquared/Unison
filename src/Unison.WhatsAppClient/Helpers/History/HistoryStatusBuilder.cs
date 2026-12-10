@@ -2,9 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Proto;
+using Unison.Core.Helpers;
 using Unison.Core.Mappers;
 using Unison.Core.Models;
-using Unison.Core.Helpers;
 
 namespace Unison.WhatsAppClient.Helpers
 {
@@ -186,8 +186,28 @@ namespace Unison.WhatsAppClient.Helpers
                 SyncType = syncType ?? string.Empty,
                 UpdatedAtUtc = now
             };
+            ApplyTextStyle(row, info.Message);
             HistoryMediaFiller.Apply(row, info);
             return row;
+        }
+
+        private static void ApplyTextStyle(HistoryStatus row, Message message)
+        {
+            if (row == null || row.Kind != ChatPreviewKind.Text || message == null)
+            {
+                return;
+            }
+
+            Message unwrapped = ProtoMessageUnwrap.Run(message);
+            var extended = unwrapped?.ExtendedTextMessage;
+            if (extended == null)
+            {
+                return;
+            }
+
+            row.BackgroundArgb = extended.BackgroundArgb;
+            row.TextArgb = extended.TextArgb;
+            row.Font = (int)extended.Font;
         }
 
         private static string ResolveAuthorJid(WebMessageInfo info)

@@ -62,6 +62,12 @@ namespace Unison.Background
                 }
 
                 result.MessageEnvelopeCount++;
+                // Wire type=reaction (when present) — align with FG: no toast.
+                if (IsReactionEnvelope(node))
+                {
+                    continue;
+                }
+
                 string from = Attribute(node, "from");
                 string participant = FirstNonEmpty(
                     Attribute(node, "participant"),
@@ -101,6 +107,41 @@ namespace Unison.Background
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// True when the stanza advertises <c>type=reaction</c> (message or enc child).
+        /// </summary>
+        internal static bool IsReactionEnvelope(BinaryNode node)
+        {
+            if (node == null)
+            {
+                return false;
+            }
+
+            if (IsReactionType(Attribute(node, "type")))
+            {
+                return true;
+            }
+
+            foreach (BinaryNode child in node.GetAllChildren())
+            {
+                if (child != null && IsReactionType(child.GetAttribute("type")))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        internal static bool IsReactionType(string type)
+        {
+            return !string.IsNullOrWhiteSpace(type) &&
+                   string.Equals(
+                       type.Trim(),
+                       "reaction",
+                       StringComparison.OrdinalIgnoreCase);
         }
 
         private static string ResolveEnvelopeBody(BinaryNode node)

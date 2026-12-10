@@ -1,4 +1,4 @@
-// =============================================================================
+﻿// =============================================================================
 // PostMessageEnrichmentDispatch
 //
 // TrySchedulePostMessageEnrichment gates + SchedulePostMessageEnrichment body
@@ -8,6 +8,8 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Unison.Core.Contracts.WhatsApp;
+using Unison.Core.Product;
+using Unison.WhatsAppClient.Abstractions;
 
 namespace Unison.WhatsAppClient.Helpers
 {
@@ -105,6 +107,7 @@ namespace Unison.WhatsAppClient.Helpers
             }
             catch (Exception ex)
             {
+                host.ClearSyncStatus();
                 host.RecordFailed(ex, reason);
             }
         }
@@ -153,6 +156,22 @@ namespace Unison.WhatsAppClient.Helpers
 
             host.ClearSyncStatus();
             host.NotifyGroupListingDue();
+
+            if (!await WaitReadyAsync(
+                    host,
+                    quiet,
+                    "post-message-enrich-titles",
+                    token).ConfigureAwait(false))
+            {
+                return;
+            }
+
+            await host.ReconcileGroupCommunityTitlesAsync(token).ConfigureAwait(false);
+
+            // Last serialized phase: its quiet gate painted the settling banner and
+            // title reconciliation raises no status of its own, so nothing downstream
+            // would ever take it back down.
+            host.ClearSyncStatus();
         }
 
         private static async Task<bool> WaitReadyAsync(
@@ -164,7 +183,7 @@ namespace Unison.WhatsAppClient.Helpers
             bool quietReached = await host.WaitForStartupQuietAsync(quiet, phase, token)
                 .ConfigureAwait(false);
 
-            if (PostReplayMaintenanceGates.ShouldAbortBeforeWork(
+            if (PostReplayMaintenanceCoordinator.ShouldAbortBeforeWork(
                     quietReached,
                     host.IsConnected,
                     host.IsWindowVisible))

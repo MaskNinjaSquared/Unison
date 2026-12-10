@@ -73,6 +73,25 @@ namespace Unison.Core.Tests.State
         }
 
         [Fact]
+        public void A_hosted_phone_folds_onto_the_plain_phone_chat()
+        {
+            // Live business stanzas arrive as @hosted; history chats are @s.whatsapp.net.
+            Assert.Equal(
+                ContactPn,
+                Bound().GetCanonicalJid("5511888888888@hosted"));
+        }
+
+        [Fact]
+        public void A_hosted_lid_folds_through_the_plain_lid_alias_to_the_phone_chat()
+        {
+            var table = Bound();
+            Pair(table, ContactLid, ContactPn);
+
+            Assert.Equal(ContactPn, table.GetCanonicalJid("400500600@hosted.lid"));
+            Assert.Equal(ContactPn, table.GetCanonicalJid("400500600:99@hosted.lid"));
+        }
+
+        [Fact]
         public void Between_two_phone_addresses_the_non_instance_form_wins()
         {
             // Some devices surface LID-shaped ids on @s.whatsapp.net, dotted.

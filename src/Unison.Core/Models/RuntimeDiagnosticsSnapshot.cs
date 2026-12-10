@@ -11,6 +11,13 @@ namespace Unison.Core.Models
     {
         public DateTime CapturedUtc { get; set; }
         public string ConnectionStatus { get; set; }
+
+        /// <summary>
+        /// WhatsApp Web client version triplet for Noise payload (cache / embedded),
+        /// displayed as <c>primary.secondary.tertiary</c> for Debug.
+        /// </summary>
+        public string WaWebClientVersion { get; set; }
+
         public bool IsServiceConnected { get; set; }
         public bool IsSocketConnected { get; set; }
         public bool IsHandshakeComplete { get; set; }
@@ -66,6 +73,52 @@ namespace Unison.Core.Models
         public ulong MemoryUsageBytes { get; set; }
         public ulong MemoryLimitBytes { get; set; }
         public string MemoryUsageLevel { get; set; }
+
+        /// <summary>Keys in the LID memory cache (two per pair).</summary>
+        public int LidCacheEntries { get; set; }
+
+        /// <summary>Longest wait any caller saw on the LID memory cache lock this process.</summary>
+        public long LidCacheMaxLockWaitMs { get; set; }
+
+        /// <summary>How many <c>ui-hold-timeout</c> events this process logged.</summary>
+        public long UiHoldTimeoutCount { get; set; }
+
+        /// <summary>Whether the offline tip book (or its post-flush quiet) is busy right now.</summary>
+        public bool OfflineTipBusy { get; set; }
+
+        /// <summary>Active call id, or null when none.</summary>
+        public string CallId { get; set; }
+
+        /// <summary>ActiveCallPhase name, or null.</summary>
+        public string CallPhase { get; set; }
+
+        public bool CallIsInbound { get; set; }
+
+        public bool CallIsMuted { get; set; }
+
+        public bool CallHasCallKey { get; set; }
+
+        public bool CallHasRelayKey { get; set; }
+
+        public int CallRelayEndpointCount { get; set; }
+
+        public bool CallMediaLoop { get; set; }
+
+        public bool CallMediaReady { get; set; }
+
+        public int CallUnprotectFailCount { get; set; }
+
+        public int CallDecodedAudioFrames { get; set; }
+
+        public long CallPacketsSent { get; set; }
+
+        public string CallPeerMediaLid { get; set; }
+
+        public DateTime CallDialDeadlineUtc { get; set; }
+
+        public string CallLastTag { get; set; }
+
+        public string CallLastDecision { get; set; }
 
         /// <summary>
         /// Result of <c>WebPHelpers.HasWebPCodec</c> (ApiContract 7 + WebpDecoderId in enumerator).
@@ -132,7 +185,8 @@ namespace Unison.Core.Models
             return string.Format(
                 "status={0}; service={1}; socket={2}; handshake={3}; transport={4}; brokerOwned={5}; connecting={6}; reconnecting={7}; " +
                 "qLive={8}; qOffline={9}; qNode={10}; pendingIq={11}; pump={12}; pumpStage={13}; pumpGen={14}; history={15}; " +
-                "frames={16}; nodes={17}; decrypted={18}; applied={19}; send={20}/{21}/{22}; mem={23}/{24}MB; stalled={25}",
+                "frames={16}; nodes={17}; decrypted={18}; applied={19}; send={20}/{21}/{22}; mem={23}/{24}MB; stalled={25}; " +
+                "lidCache={26}; lidCacheMaxWaitMs={27}",
                 ConnectionStatus ?? string.Empty,
                 IsServiceConnected,
                 IsSocketConnected,
@@ -158,7 +212,9 @@ namespace Unison.Core.Models
                 SendFailureCount,
                 MemoryUsageBytes / (1024UL * 1024UL),
                 MemoryLimitBytes / (1024UL * 1024UL),
-                IsPotentiallyStalled);
+                IsPotentiallyStalled,
+                LidCacheEntries,
+                LidCacheMaxLockWaitMs);
         }
 
         public string ToDisplayText()
@@ -169,6 +225,7 @@ namespace Unison.Core.Models
             sb.AppendLine();
             sb.AppendLine("Connection");
             sb.AppendLine("  Status: " + (ConnectionStatus ?? "<none>"));
+            sb.AppendLine("  WA Web version: " + (WaWebClientVersion ?? "<none>"));
             sb.AppendLine("  Service ready: " + YesNo(IsServiceConnected));
             sb.AppendLine("  WebSocket: " + YesNo(IsSocketConnected));
             sb.AppendLine("  Handshake: " + YesNo(IsHandshakeComplete));
@@ -176,6 +233,21 @@ namespace Unison.Core.Models
             sb.AppendLine("  Socket owned by broker: " + YesNo(IsSocketOwnedByBroker));
             sb.AppendLine("  Connecting / reconnecting: " + YesNo(IsConnecting) + " / " + YesNo(IsReconnecting));
             sb.AppendLine("  Reconnect suppressed: " + YesNo(SuppressReconnect));
+            sb.AppendLine();
+            sb.AppendLine("Active call");
+            sb.AppendLine("  Call id: " + (CallId ?? "<none>"));
+            sb.AppendLine("  Phase: " + (CallPhase ?? "<none>"));
+            sb.AppendLine("  Inbound: " + YesNo(CallIsInbound));
+            sb.AppendLine("  Mic muted: " + YesNo(CallIsMuted));
+            sb.AppendLine("  Has callKey / relayKey: " + YesNo(CallHasCallKey) + " / " + YesNo(CallHasRelayKey));
+            sb.AppendLine("  Relay endpoints: " + CallRelayEndpointCount);
+            sb.AppendLine("  Media loop: " + YesNo(CallMediaLoop));
+            sb.AppendLine("  Media ready (first decoded RTP): " + YesNo(CallMediaReady));
+            sb.AppendLine("  Decoded / unprotect-fail: " + CallDecodedAudioFrames + " / " + CallUnprotectFailCount);
+            sb.AppendLine("  RTP sent: " + CallPacketsSent);
+            sb.AppendLine("  Peer media LID: " + (CallPeerMediaLid ?? "<none>"));
+            sb.AppendLine("  Dial deadline: " + FormatUtc(CallDialDeadlineUtc));
+            sb.AppendLine("  Last tag / decision: " + (CallLastTag ?? "<none>") + " / " + (CallLastDecision ?? "<none>"));
             sb.AppendLine();
             sb.AppendLine("Queues");
             sb.AppendLine("  Live / offline messages: " + LiveIncomingQueueDepth + " / " + OfflineIncomingQueueDepth);
@@ -221,6 +293,8 @@ namespace Unison.Core.Models
             sb.AppendLine("Memory");
             sb.AppendLine("  Usage / limit: " + (MemoryUsageBytes / (1024UL * 1024UL)) + " / " + (MemoryLimitBytes / (1024UL * 1024UL)) + " MB");
             sb.AppendLine("  Level: " + (MemoryUsageLevel ?? "unknown"));
+            sb.AppendLine("  LID cache keys / max lock wait: " + LidCacheEntries + " / " + LidCacheMaxLockWaitMs + " ms");
+            sb.AppendLine("  UI hold timeouts / offline-tip busy: " + UiHoldTimeoutCount + " / " + YesNo(OfflineTipBusy));
             sb.AppendLine();
             sb.AppendLine("Media");
             sb.AppendLine("  webpSupportEnabled: " + (WebPSupportEnabled ? "true" : "false"));

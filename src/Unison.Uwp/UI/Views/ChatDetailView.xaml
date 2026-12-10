@@ -114,8 +114,7 @@
                         <AdaptiveTrigger MinWindowWidth="0"/>
                     </VisualState.StateTriggers>
                     <VisualState.Setters>
-                        <Setter Target="ContactVideoCallButton.Visibility" Value="Collapsed"/>
-                        <Setter Target="ContactAudioCallButton.Visibility" Value="Collapsed"/>
+                        <!-- Contact voice/video: code-behind (hides on Notes to Self). -->
                         <Setter Target="GroupVideoCallButton.Visibility" Value="Collapsed"/>
                     </VisualState.Setters>
                 </VisualState>
@@ -124,8 +123,6 @@
                         <AdaptiveTrigger MinWindowWidth="400"/>
                     </VisualState.StateTriggers>
                     <VisualState.Setters>
-                        <Setter Target="ContactVideoCallButton.Visibility" Value="Visible"/>
-                        <Setter Target="ContactAudioCallButton.Visibility" Value="Visible"/>
                         <Setter Target="GroupVideoCallButton.Visibility" Value="Visible"/>
                     </VisualState.Setters>
                 </VisualState>
@@ -216,7 +213,10 @@
             </Grid.RowDefinitions>
             
             <!-- Tiled Background Layer -->
-            <controls:TiledBackground Grid.RowSpan="4"/>
+            <controls:ChatBackgroundSurface Grid.RowSpan="4"
+                                            BackgroundKind="{Binding ActiveChat.BackgroundKind, FallbackValue=0}"
+                                            CustomPath="{Binding ActiveChat.BackgroundPath}"
+                                            SolidColorHex="{Binding ActiveChat.BackgroundSolidColorHex}"/>
 
             <!-- Chat Header with DropShadowPanel (Imgur-style; black cast below) -->
             <toolkit:DropShadowPanel Grid.Row="0"
@@ -239,6 +239,7 @@
                     <Button x:Name="BackButton" Grid.Column="0" Click="BackButton_Click"
                             Style="{StaticResource WhatsAppIconButtonStyle}"
                             Width="40" Height="40" VerticalAlignment="Center" Margin="0,0,4,0"
+                            Visibility="Collapsed"
                             Foreground="{ThemeResource ChatDetailHeaderTitleBrush}">
                         <TextBlock Text="&#xE72B;" FontFamily="{StaticResource IconFont}" FontSize="18"/>
                     </Button>
@@ -398,7 +399,7 @@
                                             <FontIcon FontFamily="{StaticResource IconFont}" Glyph="&#xE74F;"/>
                                         </MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
-                                    <MenuFlyoutItem x:Uid="ChatDetail_ExportChat" Text="Export chat" IsEnabled="False"
+                                    <MenuFlyoutItem x:Uid="ChatDetail_ExportChat" Text="Export chat" Command="{Binding ExportChatCommand}"
                                                     Style="{StaticResource ModernMenuFlyoutItemStyle}"/>
                                     <MenuFlyoutItem Tag="widgetPin"
                                                     x:Uid="ChatDetail_PinToStart"
@@ -511,7 +512,7 @@
                                             <FontIcon FontFamily="{StaticResource IconFont}" Glyph="&#xE74F;"/>
                                         </MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
-                                    <MenuFlyoutItem x:Uid="ChatDetail_ExportChat" Text="Export chat" IsEnabled="False"
+                                    <MenuFlyoutItem x:Uid="ChatDetail_ExportChat" Text="Export chat" Command="{Binding ExportChatCommand}"
                                                     Style="{StaticResource ModernMenuFlyoutItemStyle}"/>
                                     <MenuFlyoutItem Tag="widgetPin"
                                                     x:Uid="ChatDetail_PinToStart"
@@ -649,6 +650,36 @@
                            Foreground="{ThemeResource ChatDetailAccentBrush}"/>
             </Button>
 
+            <!-- View-once voice toggle: same dock as scroll-to-bottom, above it while recording. -->
+            <Button x:Name="ViewOnceVoiceButton"
+                    Grid.Row="2"
+                    Canvas.ZIndex="3"
+                    Width="40" Height="40"
+                    Margin="0,0,12,12"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Bottom"
+                    Style="{StaticResource ScrollToBottomButtonStyle}"
+                    Command="{Binding ToggleViewOnceVoiceCommand}"
+                    ToolTipService.ToolTip="View once"
+                    Visibility="{Binding IsRecording, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Grid Width="36" Height="36">
+                    <Ellipse Stroke="{ThemeResource ChatDetailMutedTextBrush}"
+                             StrokeThickness="2"
+                             Fill="Transparent"
+                             Visibility="{Binding IsViewOnceVoice, Converter={StaticResource InvertedBooleanToVisibilityConverter}}"/>
+                    <Ellipse Stroke="{ThemeResource ChatDetailAccentBrush}"
+                             StrokeThickness="2"
+                             Fill="{ThemeResource WhatsAppItemSelectedBrush}"
+                             Visibility="{Binding IsViewOnceVoice, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    <TextBlock Text="&#xEA0A;"
+                               FontFamily="{StaticResource UnisonIconFont}"
+                               FontSize="24"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               Foreground="{ThemeResource ChatDetailHeaderTitleBrush}"/>
+                </Grid>
+            </Button>
+
             <!-- Hidden player for voice bubbles; SMTC driven via MediaPlayer (Imgur-style). -->
             <MediaPlayerElement x:Name="AudioPlayer" Grid.Row="2"
                                 Width="1" Height="1" Opacity="0"
@@ -668,7 +699,7 @@
                     Background="#99000000"
                     Opacity="0"
                     Tapped="AttachMenuScrim_Tapped"
-                    Visibility="Collapsed"/>
+                               x:Load="{x:Bind ViewModel.IsAttachMenuOpen, Mode=OneWay}"/>
 
             <!--
                 Sits over the conversation while the reply bar is open. A tap here
@@ -860,53 +891,85 @@
                     </Button>
                 </Grid>
 
-                <!-- Recording overlay: red mic + elapsed | trash + send -->
-                <Grid x:Name="RecordingOverlay" Padding="12"
+                <!-- Recording: mic + elapsed | pause | trash + send (view-once docks above the bar) -->
+                <Grid x:Name="RecordingOverlay"
+                      MinHeight="64"
+                      Padding="12"
                       Visibility="{Binding IsRecording, Converter={StaticResource BooleanToVisibilityConverter}}">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
 
-                    <TextBlock x:Name="RecordingMicIcon"
-                               Text="&#xE720;" FontFamily="{StaticResource IconFont}" FontSize="22"
-                               Foreground="Red" VerticalAlignment="Center" Margin="4,0,0,0"
-                               RenderTransformOrigin="0.5,0.5">
-                        <TextBlock.RenderTransform>
-                            <TranslateTransform x:Name="RecordingMicTranslate"/>
-                        </TextBlock.RenderTransform>
-                    </TextBlock>
+                        <TextBlock x:Name="RecordingMicIcon"
+                                   Text="&#xE720;" FontFamily="{StaticResource IconFont}" FontSize="22"
+                                   Foreground="Red" VerticalAlignment="Center" Margin="4,0,0,0"
+                                   RenderTransformOrigin="0.5,0.5">
+                            <TextBlock.RenderTransform>
+                                <TranslateTransform x:Name="RecordingMicTranslate"/>
+                            </TextBlock.RenderTransform>
+                        </TextBlock>
 
-                    <TextBlock x:Name="RecordingElapsedText"
-                               Grid.Column="1"
-                               Text="{Binding RecordingElapsedText}"
-                               FontSize="16"
-                               FontFamily="{StaticResource MainFont}"
-                               Foreground="{ThemeResource ChatDetailHeaderTitleBrush}"
-                               VerticalAlignment="Center"
-                               Margin="12,0,8,0"/>
+                        <TextBlock x:Name="RecordingElapsedText"
+                                   Grid.Column="1"
+                                   Text="{Binding RecordingElapsedText}"
+                                   FontSize="16"
+                                   FontFamily="{StaticResource MainFont}"
+                                   Foreground="{ThemeResource ChatDetailHeaderTitleBrush}"
+                                   VerticalAlignment="Center"
+                                   Margin="12,0,8,0"/>
 
-                    <Button x:Name="CancelRecordingButton"
-                            Grid.Column="2"
-                            Style="{StaticResource WhatsAppIconButtonStyle}"
-                            Width="40" Height="40"
-                            Click="CancelRecordingButton_Click"
-                            ToolTipService.ToolTip="Cancel">
-                        <TextBlock x:Name="RecordingTrashIcon"
-                                   Text="&#xE74D;" FontFamily="{StaticResource IconFont}" FontSize="20"
-                                   Foreground="{ThemeResource ChatDetailMutedTextBrush}"/>
-                    </Button>
+                        <Button Grid.Column="2"
+                                Style="{StaticResource ScrollToBottomButtonStyle}"
+                                Height="40"
+                                MinWidth="40"
+                                Padding="12,0"
+                                Width="140"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                VerticalContentAlignment="Center"
+                                Command="{Binding ToggleRecordingPauseCommand}"
+                                ToolTipService.ToolTip="{Binding RecordingPauseLabel}"
+                                AutomationProperties.Name="{Binding RecordingPauseLabel}">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding RecordingPauseGlyph}"
+                                           FontFamily="{StaticResource IconFont}"
+                                           FontSize="15"
+                                           VerticalAlignment="Center"
+                                           Foreground="{ThemeResource ChatDetailHeaderTitleBrush}"/>
+                                <TextBlock Text="{Binding RecordingPauseLabel}"
+                                           FontFamily="{StaticResource MainFont}"
+                                           FontSize="14"
+                                           Margin="8,0,0,0"
+                                           VerticalAlignment="Center"
+                                           Foreground="{ThemeResource ChatDetailHeaderTitleBrush}"/>
+                            </StackPanel>
+                        </Button>
 
-                    <Button Grid.Column="3"
-                            Style="{StaticResource WhatsAppIconButtonStyle}"
-                            Width="40" Height="40"
-                            Command="{Binding SendRecordingCommand}"
-                            ToolTipService.ToolTip="Send">
-                        <TextBlock Text="&#xE724;" FontFamily="{StaticResource IconFont}" FontSize="20"
-                                   Foreground="{ThemeResource ChatDetailAccentBrush}"/>
-                    </Button>
+                        <Button x:Name="CancelRecordingButton"
+                                Grid.Column="3"
+                                Style="{StaticResource WhatsAppIconButtonStyle}"
+                                Width="40" Height="40"
+                                VerticalAlignment="Center"
+                                Click="CancelRecordingButton_Click"
+                                ToolTipService.ToolTip="Cancel">
+                            <TextBlock x:Name="RecordingTrashIcon"
+                                       Text="&#xE74D;" FontFamily="{StaticResource IconFont}" FontSize="20"
+                                       Foreground="{ThemeResource ChatDetailMutedTextBrush}"/>
+                        </Button>
+
+                        <Button Grid.Column="4"
+                                Style="{StaticResource WhatsAppIconButtonStyle}"
+                                Width="40" Height="40"
+                                VerticalAlignment="Center"
+                                Command="{Binding SendRecordingCommand}"
+                                ToolTipService.ToolTip="Send">
+                            <TextBlock Text="&#xE724;" FontFamily="{StaticResource IconFont}" FontSize="20"
+                                       Foreground="{ThemeResource ChatDetailAccentBrush}"/>
+                        </Button>
                 </Grid>
 
                 </Grid>
@@ -917,8 +980,8 @@
                     and out on the transform below, which is why it is offset off-screen to start.
                 -->
                 <Grid x:Name="AttachMenuBar"
-                      Visibility="Collapsed"
-                      Background="{ThemeResource ChatDetailInputBarBackgroundBrush}">
+                      Background="{ThemeResource ChatDetailInputBarBackgroundBrush}"
+                  x:Load="{x:Bind ViewModel.IsAttachMenuOpen, Mode=OneWay}">
                     <!-- What the bar slides on. Parked off the bottom edge until it is raised. -->
                     <Grid.RenderTransform>
                         <TranslateTransform x:Name="AttachMenuTranslate" Y="1000"/>
@@ -1036,7 +1099,7 @@
 
                 <controls:ChatStickerBox x:Name="StickerBox"
                                          Grid.Row="3"
-                                         Visibility="{Binding IsStickerBoxOpen, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                         x:Load="{x:Bind ViewModel.IsStickerBoxOpen, Mode=OneWay}"/>
             </Grid><!-- composer area -->
 
             <!-- Announce-only group lock (replaces composer). Channels hide the whole footer. -->
@@ -1084,7 +1147,7 @@
 
             <Grid x:Name="ChatDetailInfoPaneHost"
                   Grid.Column="1"
-                  Visibility="Collapsed">
+                  x:Load="{x:Bind ViewModel.IsChatDetailInfoOpen, Mode=OneWay}">
                 <Grid.RenderTransform>
                     <TranslateTransform x:Name="ChatDetailInfoSlideTransform" X="0"/>
                 </Grid.RenderTransform>
@@ -1125,18 +1188,13 @@
 
         <!-- Full-screen image viewer (Imgur-style chrome) -->
         <views:ImageViewerView x:Name="ImageViewerOverlay"
-                               Visibility="Collapsed"
-                               Canvas.ZIndex="100"/>
+                               Canvas.ZIndex="100"
+                               x:Load="{x:Bind ViewModel.IsImageViewerOpen, Mode=OneWay}"/>
 
         <!-- Full-screen video viewer (Imgur FullScreenMediaView layout) -->
         <views:VideoViewerView x:Name="VideoViewerOverlay"
-                               Visibility="Collapsed"
-                               Canvas.ZIndex="101"/>
+                               Canvas.ZIndex="101"
+                               x:Load="{x:Bind ViewModel.IsVideoViewerOpen, Mode=OneWay}"/>
 
-        <!-- Camera pick is created on demand — eager CameraPickView (CaptureElement) on every
-             chat open OOMs Creators / Mobile. -->
-        <ContentPresenter x:Name="CameraPickPresenter"
-                          Visibility="Collapsed"
-                          Canvas.ZIndex="102"/>
     </Grid>
 </UserControl>

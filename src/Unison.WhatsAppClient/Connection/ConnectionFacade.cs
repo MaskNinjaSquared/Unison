@@ -36,7 +36,9 @@ namespace Unison.WhatsAppClient.Connection
         private readonly IConnectionLifecycleHost _lifecycleHost;
         private readonly IConnectionEventSource _events;
         private readonly IConnectionSessionHost _session;
+        private readonly ICallService _calls;
         private int _handlingRelink;
+        private int _logoutBusy;
 
         public ConnectionFacade(
             ILocalSettings localSettings,
@@ -56,7 +58,8 @@ namespace Unison.WhatsAppClient.Connection
             IConnectionLifecycleHost lifecycleHost,
             IConnectionEventSource events,
             IConnectionSessionHost session,
-            IRuntimeDiagnostics diagnostics = null)
+            IRuntimeDiagnostics diagnostics = null,
+            ICallService calls = null)
         {
             _localSettings = localSettings ?? throw new ArgumentNullException(nameof(localSettings));
             _notificationService = notificationService ?? throw new ArgumentNullException(nameof(notificationService));
@@ -78,6 +81,7 @@ namespace Unison.WhatsAppClient.Connection
             _events = events ?? throw new ArgumentNullException(nameof(events));
             _session = session ?? throw new ArgumentNullException(nameof(session));
             _diagnostics = diagnostics;
+            _calls = calls;
 
             _events.OnQRCodeReceived += Client_OnQrCodeReceived;
             _events.OnQrExpired += Client_OnQrExpired;
@@ -195,21 +199,56 @@ namespace Unison.WhatsAppClient.Connection
                 "logout-requested",
                 "reason=" + (reason ?? "user-initiated"));
 
-            await _session.NotifyServerLogoutAsync(reason).ConfigureAwait(false);
-            await _session.ClearSessionAsync().ConfigureAwait(false);
-            if (_localContacts != null)
+            if (_calls != null && _calls.ActiveCall != null)
             {
                 try
                 {
-                    await _localContacts.ClearPublishedAppContactsAsync().ConfigureAwait(false);
+                    await _calls.EndActiveCallAsync().ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
-                    Debug.WriteLine("[ConnectionFacade] Clearing Windows People list failed: " + ex.Message);
+                    _diagnostics?.Write("connection", "logout-call-end-failed", ex.Message);
                 }
             }
 
-            await AutoRestoreDefaultAsync().ConfigureAwait(false);
+            var owner = new UserLogoutOwner(
+                TryBeginLogout,
+                EndLogout,
+                JournalLogout,
+                logoutReason => _session.NotifyServerLogoutAsync(logoutReason),
+                () => _session.ClearSessionAsync(),
+                ClearPublishedContactsBestEffortAsync,
+                AutoRestoreDefaultAsync);
+
+            await owner.RunAsync(reason).ConfigureAwait(false);
+        }
+
+        private bool TryBeginLogout() =>
+            Interlocked.Exchange(ref _logoutBusy, 1) == 0;
+
+        private void EndLogout() =>
+            Interlocked.Exchange(ref _logoutBusy, 0);
+
+        private void JournalLogout(string eventName, string detail)
+        {
+            _diagnostics?.Write("connection", eventName, detail);
+        }
+
+        private async Task ClearPublishedContactsBestEffortAsync()
+        {
+            if (_localContacts == null)
+            {
+                return;
+            }
+
+            try
+            {
+                await _localContacts.ClearPublishedAppContactsAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[ConnectionFacade] Clearing Windows People list failed: " + ex.Message);
+            }
         }
 
         /// <summary>

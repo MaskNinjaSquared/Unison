@@ -1,6 +1,6 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
-using Proto;
 using Unison.Core.Models;
 
 namespace Unison.Core.Contracts.WhatsApp
@@ -32,17 +32,29 @@ namespace Unison.Core.Contracts.WhatsApp
         bool IsInitialSyncSafeMode { get; }
 
         /// <summary>
+        /// True while FULL_HISTORY catch-up / silent lots are in flight (banner or continue
+        /// rounds). Live envelopes during that wave must not toast.
+        /// </summary>
+        bool IsHistoryCatchUpQuiet { get; }
+
+        /// <summary>
         /// True until the first sync for this account has landed and gone quiet. Already true
         /// right after login, before the first chunk arrives; false again only after a reset.
         /// </summary>
         bool IsAwaitingFirstHistorySync { get; }
 
         /// <summary>
-        /// True when startup and sync work should use smaller batches, longer quiet floors and
-        /// gentler list updates. Driven by memory pressure and how hot the sync is, not by
-        /// form factor alone.
+        /// PairingBootstrap owns the session: awaiting first history, a bootstrap apply in
+        /// flight, or a non-on-demand chunk seen that has not quiet-finalized yet.
+        /// PostInitCatchUp must not solicit FULL_HISTORY or unlock the list here.
         /// </summary>
-        bool PreferFrugalSyncBudget { get; }
+        bool IsPairingBootstrapActive { get; }
+
+        /// <summary>
+        /// True when a PairingBootstrap chunk was observed or is applying — catch-up finish
+        /// must leave list unlock to quiet-finalize.
+        /// </summary>
+        bool IsPairingBootstrapChunkSeenOrApplying { get; }
 
         /// <summary>How many conversations of the first sync are in, for the progress line.</summary>
         int InitialSyncProcessedConversations { get; }
@@ -54,7 +66,7 @@ namespace Unison.Core.Contracts.WhatsApp
         /// A chunk of history was applied. Null payload means "something changed, reload" -
         /// which is all any listener does with it anyway.
         /// </summary>
-        event EventHandler<HistorySync> HistorySyncReceived;
+        event EventHandler<HistorySyncNotice> HistorySyncReceived;
 
         /// <summary>How far the first sync after login has got, for the progress ring.</summary>
         event EventHandler<InitialSyncProgressEventArgs> InitialSyncProgress;
@@ -81,14 +93,8 @@ namespace Unison.Core.Contracts.WhatsApp
         Task ResetHistorySqliteAsync(string reason = null);
 
         /// <summary>
-        /// Applies LID↔PN from the chunk, writes previews + messages to SQLite, completes
-        /// resync/progress notify. Returns chat JIDs that got message rows (detail hydrate).
-        /// </summary>
-        Task<HistorySqliteChunkResult> PersistHistorySqliteChunkAsync(HistorySync sync);
-
-        /// <summary>
         /// Completes initial-sync progress / resync wait after SQLite applied a chunk
-        /// (forwards to the compatibility client). Prefer <see cref="PersistHistorySqliteChunkAsync"/>.
+        /// (forwards to the compatibility client).
         /// </summary>
         void NotifySqliteHistoryChunkApplied(string syncType, int conversationCount);
 
@@ -120,22 +126,30 @@ namespace Unison.Core.Contracts.WhatsApp
         bool IsChatPagePending(string jid);
 
         /// <summary>
+        /// Latches <paramref name="jid"/> for crash recovery of a session-open /
+        /// tip-only OnDemand ask. Durable until apply or consume.
+        /// </summary>
+        void ArmSessionOpenOnDemandPending(string jid);
+
+        /// <summary>Clears crash-latch entries after an OnDemand page lands.</summary>
+        void DisarmSessionOpenOnDemandPending(IReadOnlyList<string> jids);
+
+        /// <summary>How many JIDs are waiting for post-crash OnDemand (no clear).</summary>
+        int PeekSessionOpenOnDemandPendingCount();
+
+        /// <summary>Takes and clears the crash-latch list for reconnect consume.</summary>
+        IReadOnlyList<string> TakeSessionOpenOnDemandPending();
+
+        /// <summary>
         /// Wire <c>ack</c> for an outstanding history-on-demand request (chat or full).
         /// </summary>
         void HandleOnDemandAck(string ackClass, string ackId, string ackError);
 
         /// <summary>
-        /// Host path: apply a history chunk (people + SQLite via message façade helpers) then
-        /// raise <see cref="HistorySyncReceived"/>. Null <paramref name="sync"/> is a surface
-        /// reload signal only (no persist).
-        /// </summary>
-        Task ApplyHistorySyncAsync(HistorySync sync);
-
-        /// <summary>
         /// Host path: raise <see cref="HistorySyncReceived"/> only (null = reload surfaces).
-        /// Prefer <see cref="ApplyHistorySyncAsync"/> when a chunk must be persisted.
+        /// Chunk persist goes through the client history ingress, not this contract.
         /// </summary>
-        void NotifyHistorySyncReceived(HistorySync sync);
+        void NotifyHistorySyncReceived(HistorySyncNotice notice);
 
         /// <summary>Host path: local session wiped — reset history SQLite tables.</summary>
         void NotifySessionCleared();

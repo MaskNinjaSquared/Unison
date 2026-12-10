@@ -29,6 +29,12 @@ namespace Unison.Core.Contracts.WhatsApp
         void NotifyJidAliasResolved(string phoneJid, string lidJid, string source);
 
         /// <summary>
+        /// After a bulk <c>RegisterAliasMappings</c>, arm one alias follow-up for pairs that
+        /// deferred <see cref="NotifyJidAliasResolved"/> while the import scope was open.
+        /// </summary>
+        void FlushDeferredAliasFollowUp(string source);
+
+        /// <summary>
         /// Best known label for a JID: device address book first, then the push name the account
         /// broadcasts, then the bare number. <paramref name="context"/> only labels the call site
         /// in diagnostics.
@@ -157,7 +163,7 @@ namespace Unison.Core.Contracts.WhatsApp
         void TriggerBackgroundResolution();
 
         /// <summary>
-        /// Avatar-only retry after <see cref="IDeferredAvatarResolution"/> fired. Must not
+        /// Avatar-only retry after <c>IDeferredAvatarResolution</c> fired. Must not
         /// re-run name resolution — that loop kept Mobile CPU busy every ~20s after sync.
         /// </summary>
         void TriggerDeferredAvatarRetry();
@@ -299,5 +305,10 @@ namespace Unison.Core.Contracts.WhatsApp
         /// Persists <c>PublishContactsToWindowsEnabled</c> (default off).
         /// </summary>
         Task SetPublishContactsToWindowsAsync(bool enabled);
+
+        /// <summary>
+        /// Blocks <paramref name="jid"/> on the account (Baileys blocklist set). Confirm in the UI first.
+        /// </summary>
+        Task BlockContactAsync(string jid);
     }
 }

@@ -14,26 +14,11 @@ using System.Collections.Generic;
 using Unison.Baileys.Protocol;
 using Unison.Core.Contracts;
 using Unison.Core.Helpers;
+using Unison.Core.Models;
 using Unison.WhatsAppClient.Helpers;
 
 namespace Unison.WhatsAppClient.Messages
 {
-    /// <summary>What a <c>&lt;receipt&gt;</c> node says, once.</summary>
-    public sealed class ReceiptFacts
-    {
-        public string Status { get; set; }
-
-        /// <summary>The root id plus every <c>item</c> descendant; a receipt can ack a batch.</summary>
-        public ICollection<string> MessageIds { get; set; }
-
-        public string ChatJid { get; set; }
-
-        /// <summary>Canonical, and empty for direct chats.</summary>
-        public string Participant { get; set; }
-
-        public bool IsGroup { get; set; }
-    }
-
     public sealed class ReceiptReader
     {
         private readonly IJidResolver _jids;
@@ -94,8 +79,21 @@ namespace Unison.WhatsAppClient.Messages
                 ChatJid = chatJid,
                 IsGroup = !string.IsNullOrWhiteSpace(chatJid) &&
                           chatJid.EndsWith("@g.us", StringComparison.OrdinalIgnoreCase),
-                Participant = _jids.GetCanonicalJid(JidHelper.Normalize(AttrOrEmpty(node, "participant")))
+                Participant = _jids.GetCanonicalJid(JidHelper.Normalize(AttrOrEmpty(node, "participant"))),
+                ReceiptType = receiptType,
+                TimestampUtc = ReadUnixSeconds(AttrOrEmpty(node, "t"))
             };
+        }
+
+        private static DateTime? ReadUnixSeconds(string raw)
+        {
+            long seconds;
+            if (!long.TryParse(raw, out seconds) || seconds <= 0)
+            {
+                return null;
+            }
+
+            return DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime;
         }
 
         private static string MapStatus(string receiptType) =>

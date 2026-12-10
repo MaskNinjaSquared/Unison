@@ -81,6 +81,12 @@ namespace Unison.Socket.Messages.Content
                 return Simple(BuildText(text));
             }
 
+            var statusText = content as StatusTextContent;
+            if (statusText != null)
+            {
+                return Simple(BuildStatusText(statusText));
+            }
+
             var media = content as MediaContent;
             if (media != null)
             {
@@ -149,6 +155,24 @@ namespace Unison.Socket.Messages.Content
             };
         }
 
+        /// <summary>
+        /// A text Status is always an extended text: a conversation has nowhere to carry the
+        /// background, the text colour or the font the phone renders it with.
+        /// </summary>
+        private static global::Proto.Message BuildStatusText(StatusTextContent content)
+        {
+            return new global::Proto.Message
+            {
+                ExtendedTextMessage = new global::Proto.Message.Types.ExtendedTextMessage
+                {
+                    Text = content.Text ?? string.Empty,
+                    BackgroundArgb = content.BackgroundArgb,
+                    TextArgb = content.TextArgb,
+                    Font = (global::Proto.Message.Types.ExtendedTextMessage.Types.FontType)content.Font
+                }
+            };
+        }
+
         private async Task<global::Proto.Message> BuildMediaAsync(
             MediaContent content,
             CancellationToken cancellationToken)
@@ -171,12 +195,14 @@ namespace Unison.Socket.Messages.Content
             var context = BuildContextInfo(content);
             var message = Compose(content, upload, context);
 
-            // A view-once photo is an ordinary photo inside a wrapper the phone knows to burn
-            // after reading. The flag on the message itself is set as well: older clients read
-            // one and newer ones the other.
+            // View-once media is an ordinary payload inside a wrapper the phone burns after
+            // reading. The flag on the inner message is set as well: older clients read one
+            // and newer ones the other. Voice notes use the same V2 wrapper.
             return content.ViewOnce && (content.MediaType == MediaType.Image ||
                                         content.MediaType == MediaType.Video ||
-                                        content.MediaType == MediaType.Ptv)
+                                        content.MediaType == MediaType.Ptv ||
+                                        content.MediaType == MediaType.Ptt ||
+                                        content.MediaType == MediaType.Audio)
                 ? new global::Proto.Message
                 {
                     ViewOnceMessageV2 = new global::Proto.Message.Types.FutureProofMessage { Message = message }
@@ -258,6 +284,7 @@ namespace Unison.Socket.Messages.Content
                             Ptt = content.MediaType == MediaType.Ptt,
                             Waveform = ToByteString(content.Waveform),
                             StreamingSidecar = ToByteString(upload.StreamingSidecar),
+                            ViewOnce = content.ViewOnce,
                             ContextInfo = context
                         }
                     };

@@ -66,13 +66,12 @@ SocketBridge
 
 ## Unison.Baileys
 
-Shared leaf library. No project references.
+Shared library. Its only project reference is `Unison.Proto` (generated `WAProto.cs`, `Google.Protobuf` only). Core references neither.
 
 | Folder | Responsibility |
 |---|---|
 | `Protocol/` | `NoiseHandler`, `NoiseSessionState`, `BinaryNode`, encoder/decoder |
 | `Crypto/` | Curve25519, AES-GCM, HMAC, HKDF, XEdDSA |
-| `Proto/` | Generated `WAProto.cs` |
 | `Client/` | `AuthState`, `SignalHandler`, `IAuthPersistence`, `IKeyStore` |
 
 The socket **orchestrates**; Baileys **implements primitives**. Signal ratchet encrypt/decrypt stays in `SignalHandler`. The socket talks to it through `ISignalRepository` (UWP adapter).
@@ -149,6 +148,7 @@ Outgoing **audio is converted to OGG** before upload (UWP media processor).
 | Class | Purpose |
 |---|---|
 | `FetchProfilePictureUrlUseCase` | Contact or group picture URL; direct-contact requests include a persisted trusted-contact token when required |
+| `FetchNewsletterMetadataUseCase` | Channel (`@newsletter`) WMex `newsletterMetadata` — name + picture id/`direct_path` (not `w:profile:picture`) |
 | `UpdateProfileUseCase` | Status + own/group photo (JPEG already square). Display name is app-state, not this IQ. |
 | `SendPresenceUseCase` | Online, typing, `presenceSubscribe` |
 | `PrivacySettingsUseCase` | Privacy + disappearing default |
@@ -180,6 +180,13 @@ deliberate (an unmerged kind passes straight through rather than being lost); wh
 mergers themselves, for `MessagingHistorySet`, chats/contacts/messages upserts, receipts, and group
 updates. Until they exist, a first sync costs the host one dispatch per event rather than one batch,
 which is why `SocketBridge` still coalesces on its own side.
+
+Do not add a `MessagesUpsert` merger without moving the ack: `IncomingMessageHandler` acks the stanza
+before it emits the upsert, so the host persists after the server already dropped its copy. Today that
+gap is the time of one awaited dispatch; a merger would hold the upsert until the buffer flushes (up to
+the 30s timeout during offline replay), and a crash in that window loses the message. Receipts and chat
+flags are coalesced host-side instead
+(`KeyedLatestCoalescer` in `MessageFacade` / `ChatFacade`, see [UI work scheduling](Ui-Work-Scheduling.md)).
 
 QR travels on `ConnectionUpdate.Qr` (no separate QR event), matching rc14.
 

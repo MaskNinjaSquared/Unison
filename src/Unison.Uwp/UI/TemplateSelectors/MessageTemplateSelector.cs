@@ -10,17 +10,20 @@ namespace Unison.Uwp.UI.TemplateSelectors
         public DataTemplate SentTemplate { get; set; }
         public DataTemplate ReceivedTemplate { get; set; }
         public DataTemplate GroupJoinTemplate { get; set; }
+        public DataTemplate CallEventTemplate { get; set; }
 
         protected override DataTemplate SelectTemplateCore(object item, DependencyObject container)
         {
             bool? fromMe = null;
             bool isGroupJoin = false;
+            bool isCallEvent = false;
 
             var vm = item as ChatMessageViewModel;
             if (vm != null)
             {
                 fromMe = vm.IsFromMe;
                 isGroupJoin = vm.IsGroupJoin;
+                isCallEvent = vm.IsCallEvent;
             }
             else
             {
@@ -29,7 +32,13 @@ namespace Unison.Uwp.UI.TemplateSelectors
                 {
                     fromMe = message.IsFromMe;
                     isGroupJoin = message.IsGroupJoin;
+                    isCallEvent = message.IsCallEvent;
                 }
+            }
+
+            if (isCallEvent && CallEventTemplate != null)
+            {
+                return CallEventTemplate;
             }
 
             if (isGroupJoin && GroupJoinTemplate != null)

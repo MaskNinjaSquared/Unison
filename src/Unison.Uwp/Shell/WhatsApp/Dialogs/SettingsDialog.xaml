@@ -3,6 +3,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:Unison.Uwp.UI.Controls"
+    xmlns:helpers="using:Unison.Uwp.UI.Helpers"
     xmlns:triggers="using:Unison.Uwp.UI.Triggers"
     xmlns:Interactivity="using:Microsoft.Xaml.Interactivity"
     xmlns:Core="using:Microsoft.Xaml.Interactions.Core"
@@ -191,7 +192,7 @@
                         <StackPanel Grid.Column="1"
                                     Margin="12,0,0,0"
                                     VerticalAlignment="Center">
-                            <TextBlock Text="{Binding ProfileDisplayName}"
+                            <TextBlock helpers:EmojiTextBlock.Text="{Binding ProfileDisplayName}"
                                        Foreground="{ThemeResource WhatsAppTextHighBrush}"
                                        FontSize="14"
                                        TextTrimming="CharacterEllipsis"
@@ -296,6 +297,52 @@
                                     <controls:SettingBox.Control>
                                         <ToggleSwitch OnContent="" OffContent="" MinWidth="0" Margin="0"
                                                       IsOn="{Binding NotificationsEnabled, Mode=TwoWay}"/>
+                                    </controls:SettingBox.Control>
+                                </controls:SettingBox>
+
+                                <controls:SettingBox LocalizationUid="Settings_CallNotifications"
+                                                     Margin="0,0,0,8"
+                                                     Header="Call notifications"
+                                                     Text="Toasts for incoming calls and missed-call Live Tile updates.">
+                                    <controls:SettingBox.Control>
+                                        <ToggleSwitch OnContent="" OffContent="" MinWidth="0" Margin="0"
+                                                      IsOn="{Binding CallNotificationsEnabled, Mode=TwoWay}"/>
+                                    </controls:SettingBox.Control>
+                                </controls:SettingBox>
+
+                                <controls:SettingBox LocalizationUid="Settings_LockScreenNotifications"
+                                                     Margin="0,0,0,8"
+                                                     Header="Lock screen"
+                                                     Text="Which chats update the large Live Tile / lock screen preview.">
+                                    <controls:SettingBox.Control>
+                                        <ComboBox x:Name="LockScreenScopeComboBox"
+                                                  MinWidth="160"
+                                                  Margin="0,0,4,0"
+                                                  SelectedIndex="{Binding SelectedLockScreenNotificationScopeIndex, Mode=OneWay}">
+                                            <Interactivity:Interaction.Behaviors>
+                                                <Core:EventTriggerBehavior EventName="SelectionChanged">
+                                                    <Core:InvokeCommandAction
+                                                        Command="{Binding ChangeLockScreenNotificationScopeCommand}"
+                                                        CommandParameter="{Binding SelectedIndex, ElementName=LockScreenScopeComboBox}"/>
+                                                </Core:EventTriggerBehavior>
+                                            </Interactivity:Interaction.Behaviors>
+                                            <ComboBoxItem x:Uid="Settings_LockScreenScope_All" Content="All"/>
+                                            <ComboBoxItem x:Uid="Settings_LockScreenScope_Groups" Content="Groups"/>
+                                            <ComboBoxItem x:Uid="Settings_LockScreenScope_Direct" Content="Contacts"/>
+                                            <ComboBoxItem x:Uid="Settings_LockScreenScope_Favorites" Content="Favorites"/>
+                                        </ComboBox>
+                                    </controls:SettingBox.Control>
+                                </controls:SettingBox>
+
+                                <controls:SettingBox LocalizationUid="Settings_NotificationFilter"
+                                                     Margin="0,0,0,8"
+                                                     Header="Filter notifications"
+                                                     Text="Which chats may raise toasts and count toward the badge.">
+                                    <controls:SettingBox.Control>
+                                        <Button x:Uid="Settings_NotificationFilterChoose"
+                                                Content="Choose"
+                                                Margin="0,0,4,0"
+                                                Command="{Binding ChooseNotificationFilterCommand}"/>
                                     </controls:SettingBox.Control>
                                 </controls:SettingBox>
 
@@ -425,6 +472,16 @@
                                     <controls:SettingBox.Control>
                                         <ToggleSwitch OnContent="" OffContent="" MinWidth="0" Margin="0"
                                                       IsOn="{Binding ShowSyncStatus, Mode=TwoWay}"/>
+                                    </controls:SettingBox.Control>
+                                </controls:SettingBox>
+
+                                <controls:SettingBox LocalizationUid="Settings_IconitoMode"
+                                                     Margin="0,0,0,8"
+                                                     Header="Iconito Mode"
+                                                     Text="Open and read chats without sending read receipts to WhatsApp.">
+                                    <controls:SettingBox.Control>
+                                        <ToggleSwitch OnContent="" OffContent="" MinWidth="0" Margin="0"
+                                                      IsOn="{Binding IconitoMode, Mode=TwoWay}"/>
                                     </controls:SettingBox.Control>
                                 </controls:SettingBox>
 

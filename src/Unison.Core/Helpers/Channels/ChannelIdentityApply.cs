@@ -1,5 +1,5 @@
 // =============================================================================
-// ChannelIdentityApply — name (and later picture) onto a @newsletter ChatItem.
+// ChannelIdentityApply — name + picture hint onto a @newsletter ChatItem.
 // Uses existing ChatItem.Name / AvatarUrl / AvatarPictureId columns — same idea
 // as Status author enrichment from Person, without a separate channel store.
 // =============================================================================
@@ -42,6 +42,25 @@ namespace Unison.Core.Helpers
             }
 
             chat.Name = next;
+            return true;
+        }
+
+        /// <summary>
+        /// Writes <see cref="ChatItem.ChannelFollowerCount"/> when the server sent a positive count.
+        /// </summary>
+        public static bool TryApplyFollowerCount(ChatItem chat, int subscribersCount)
+        {
+            if (chat == null || !chat.IsChannel || subscribersCount <= 0)
+            {
+                return false;
+            }
+
+            if (chat.ChannelFollowerCount == subscribersCount)
+            {
+                return false;
+            }
+
+            chat.ChannelFollowerCount = subscribersCount;
             return true;
         }
 

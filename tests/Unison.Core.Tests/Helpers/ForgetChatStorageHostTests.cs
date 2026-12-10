@@ -6,7 +6,8 @@ using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Models;
 using Unison.Core.State;
 using Unison.WhatsAppClient.Helpers;
-using Xunit;
+using Xunit;
+using Unison.WhatsAppClient.Abstractions;
 
 namespace Unison.Core.Tests.Helpers
 {
@@ -175,12 +176,9 @@ namespace Unison.Core.Tests.Helpers
                 string beforeMessageId = null) =>
                 Task.FromResult<IReadOnlyList<HistoryMessage>>(Array.Empty<HistoryMessage>());
 
-            public Task<IReadOnlyList<HistoryMessage>> GetPinnedForChatAsync(
-                string chatJid,
-                int maxCount = 3) =>
-                Task.FromResult<IReadOnlyList<HistoryMessage>>(Array.Empty<HistoryMessage>());
-
-            public Task<IReadOnlyList<HistoryMessage>> GetPendingOutgoingAsync(string chatJid) =>
+            public Task<IReadOnlyList<HistoryMessage>> GetTimelineExtrasForChatKeysAsync(
+                IReadOnlyList<string> chatJids,
+                int maxPinned = 3) =>
                 Task.FromResult<IReadOnlyList<HistoryMessage>>(Array.Empty<HistoryMessage>());
 
             public Task<IReadOnlyList<HistoryMessage>> GetMediaForChatAsync(
@@ -194,6 +192,12 @@ namespace Unison.Core.Tests.Helpers
 
             public Task<IReadOnlyList<HistoryMessageReaction>> GetReactionsForMessageAsync(
                 string chatJid,
+                string messageId) =>
+                Task.FromResult<IReadOnlyList<HistoryMessageReaction>>(
+                    Array.Empty<HistoryMessageReaction>());
+
+            public Task<IReadOnlyList<HistoryMessageReaction>> GetReactionsForMessageAsync(
+                IReadOnlyList<string> chatJids,
                 string messageId) =>
                 Task.FromResult<IReadOnlyList<HistoryMessageReaction>>(
                     Array.Empty<HistoryMessageReaction>());
@@ -213,6 +217,10 @@ namespace Unison.Core.Tests.Helpers
 
             public Task MarkInboundReadAsync(IReadOnlyList<string> chatJids) =>
                 Task.CompletedTask;
+
+            public Task<int> PromoteOutgoingSendStatesAsync(
+                IReadOnlyList<KeyValuePair<string, MessageSendState>> states) =>
+                Task.FromResult(0);
         }
 
         private sealed class SpyMessageStore : IMessageStore

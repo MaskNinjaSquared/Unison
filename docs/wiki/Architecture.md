@@ -8,7 +8,7 @@ Unison is split so that **WhatsApp protocol and session** live in a portable lib
 2. **Session ≠ host.** `WhatsAppSession` is the small composition root (`makeWASocket` over `makeSocket`). Feature modules attach to its dispatcher. Reconnect policy lives in the UWP host.
 3. **Facades own policy.** Screens subscribe to `IConnectionService`, `IMessageService`, `IContactService`, and the other WhatsApp contracts — not to raw client events.
 4. **Core has no XAML.** `Unison.Core` is netstandard2.0. WinRT types stay in `Unison.Uwp` behind interfaces.
-5. **Background has no Core.** The out-of-process task references only `Unison.Baileys`, so it can decode frames and show toasts without pulling in ViewModels.
+5. **Background has no Core.** The out-of-process task references only `Unison.Baileys` (plus the generated `Unison.Proto`), so it can decode frames and show toasts without pulling in ViewModels.
 6. **Tray has no socket.** `Unison.Desktop.Tray` (desktop package only) is a full trust notification-area icon. It references no Unison project, never hosts the WhatsApp socket and lives only while the app does; the socket stays `SocketBridge` → `WhatsAppSession` in the UWP process. See [Desktop tray](Desktop-Tray).
 
 ## Project graph
@@ -186,6 +186,7 @@ device link. A pairing the user completes is registered, and does replace it.
 - Protocol internals → [Socket stack](Socket-Stack)
 - Facades, DI, ViewModels → [Application layer](Application-Layer)
 - How to write new code → [Coding standards](Coding-Standards)
+- UI waits and storm coalescing → [UI work scheduling](Ui-Work-Scheduling)
 - Suspended socket and toasts → [Background broker](Background-Broker)
 - Shell, chat UI, i18n → [UI and shell](UI-and-Shell)
 - Remaining work → [Migration](Migration)

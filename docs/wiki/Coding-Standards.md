@@ -10,11 +10,12 @@ Agents: read this before adding a view, service, façade, or socket use case.
 
 | Project | May reference | Must not |
 |---|---|---|
-| `Unison.Core` | `Unison.Baileys` | XAML, WinRT, `Unison.Uwp`, `Unison.WhatsAppClient` |
+| `Unison.Core` | No project references | XAML, WinRT, `Unison.Proto`, `Unison.Baileys`, `Unison.Socket`, `Unison.Uwp`, `Unison.WhatsAppClient` |
 | `Unison.WhatsAppClient` | `Unison.Core`, `Unison.Socket` | XAML, WinRT, `Unison.Uwp` |
 | `Unison.Socket` | `Unison.Baileys` | WinRT, SQLite, Core ViewModels |
-| `Unison.Baileys` | NuGet only | Other Unison projects |
-| `Unison.Background` | `Unison.Baileys` | Core, Socket, Application, XAML |
+| `Unison.Baileys` | `Unison.Proto` | Other Unison projects |
+| `Unison.Proto` | `Google.Protobuf` only (generated `WAProto.cs`) | Every Unison project |
+| `Unison.Background` | `Unison.Baileys`, `Unison.Proto` | Core, Socket, Application, XAML |
 | `Unison.Uwp` | All of the above | Protocol logic that belongs in Socket |
 
 - Contracts and ViewModels live in **Core** (presentation helpers only under `Helpers/`).
@@ -47,6 +48,7 @@ Agents: read this before adding a view, service, façade, or socket use case.
 | `ImageViewerView` | `ImageViewerViewModel` |
 | `VideoViewerView` | `VideoViewerViewModel` |
 | `NewChatDialog` | `NewChatDialogViewModel` |
+| `NewConversationView` (overlay) | `NewConversationViewModel` |
 
 - ViewModels inherit `Observable` (`Set` / `OnPropertyChanged` / `RaiseProperties`) unless a dedicated INPC type already exists (`ChatMessageViewModel`).
 - Commands are `RelayCommand` / `RelayCommand<T>` (`ICommand`). Bind `Command` in XAML.
@@ -85,7 +87,11 @@ Whoever mutates `ChatDetailViewModel.Messages` is the ViewModel — merge, dedup
 
 **Forbidden in code-behind:** calling Socket/Baileys, building send payloads, parsing protocol nodes, `WhatsAppService.Instance`, business policy (when to refresh names, when to mark read).
 
+**Shell coordination (allowed):** child pages may resolve `ShellViewModel` from `App.Services` for pane/back/share routing (not as a substitute for their own `DataContext` VM). Share handoff into an open chat goes through `ShellViewModel.ApplyShareToChatDetailAsync`, not `ChatDetailPart.ViewModel` from the host page.
+
 Prefer Behaviors over `Click=` handlers.
+
+**x:Load:** heavy collapsed trees (detail hosts, viewers, docks, overlays) use `x:Load` + an `Ensure*` accessor (`DeferredXaml` / `FindName`). Do not touch the generated `x:Name` field until realized.
 
 ### Page vs control
 
@@ -151,7 +157,7 @@ Composition root: `App.ConfigureServices` in `Unison.Uwp/App.xaml.cs`.
 
 **Required:**
 
-- New service → interface in `Unison.Core/Contracts` (WhatsApp domain → `Contracts/WhatsApp/`).
+- New service → interface in `Unison.Core/Contracts` (WhatsApp façade a ViewModel consumes → `Contracts/WhatsApp/`). Host ports, `*Host` / `*Socket` interfaces and dispatch helpers only the client and UWP use go in `Unison.WhatsAppClient/Abstractions` — `Core/Contracts/WhatsApp` keeps only what Core itself references.
 - Implementation in UWP `Services/` (WhatsApp → `Services/WhatsApp/<Area>/` as a **Facade**).
 - Register in `ConfigureServices`. Constructor-inject everywhere else.
 - After adding a façade that listens to client events, resolve it once at startup (see Profile/History) so it does not miss the first events.
@@ -160,7 +166,7 @@ Composition root: `App.ConfigureServices` in `Unison.Uwp/App.xaml.cs`.
 
 - New `Foo.Instance` / service locator except `App.Services` and `App.GetWhatsAppService()` at the existing composition edges.
 - Registering leftover `MessageService` / `ContactService` / `ConnectionService` / `ProfileService` under `Services/WhatsApp/` (not façades). Those files were deleted; do not recreate them.
-- `WhatsAppService.Instance` in new code. Resolve the façade that owns the subject (`IConnectionService`, `IMessageService`, …).
+- A static `WhatsAppService.Instance` (removed). Resolve the façade that owns the subject (`IConnectionService`, `IMessageService`, …).
 
 Existing singletons (`SocketBrokerCoordinator.Instance`, `RuntimeDiagnosticsService.Instance`, `LiveTilesService.Instance`) are **legacy**. New code takes the interface (`ISocketBrokerService`, `IRuntimeDiagnostics`, `ILiveTilesService`). Do not add more `.Instance` services.
 
@@ -186,6 +192,8 @@ Do not grow the compatibility client for UI features. Add the member on the faç
 
 Core rules lifted out of the client live in `Unison.Core/Helpers/<Domain>/`, with the same folder names as `Services/WhatsApp/` (`Chats`, `Contacts`, `Groups`, `Messages`, `History`, `Connection`, `Status`, plus `Diagnostics`). The namespace stays `Unison.Core.Helpers`: the folders are for finding a rule, not module boundaries, because the rules call across domains. Generic helpers (`RelayCommand`, `Observable`, `JidHelper`, `UnixTime`, …) stay at the root.
 
+Background work that touches the UI waits through `IUiWorkHolds.BeginRun(...).WaitAsync(kind)`. Do not add a new `while (gate) await Task.Delay(...)` loop; per-key update storms go through `KeyedLatestCoalescer`. Spec: [UI work scheduling](Ui-Work-Scheduling).
+
 Text normalization: `ChatPreviewNormalizer.Normalize` is the **chat-list preview** (one line, 50-char cap). Message bodies and media captions — anything persisted or shown in a bubble — use `NormalizeBody`, which keeps the text whole and keeps line breaks.
 
 ---
@@ -196,6 +204,8 @@ Text normalization: `ChatPreviewNormalizer.Normalize` is the **chat-list preview
 - Page **types** only in `ShellThemeStrategy` / `NavigatorService`. Core never names a view type.
 - **Settings:** `INavigator.OpenSettings()` (explicit). Unison: `Shell/Unison/Views/SettingsView`. WhatsApp: `Shell/WhatsApp/Dialogs/SettingsDialog` (section UI in code-behind).
 - Other shell sections: `NavigateInShell(NavigationDestination.Chats|Archived|Status|Debug)`.
+- **Full-screen pages** (cover sidebar / pivot / detail): `INavigator.NavigateFullScreen(destination)` / `CloseFullScreen()`. Each shell attaches its frame with `AttachFullScreenFrame` (MainView: `FullScreenFrame` over the SplitView; Legacy: `ContentFrame`). `ShellThemeStrategy.ResolveFullScreenPage` decides which destinations are full-screen: every shell maps `StatusComposer`; Legacy also maps `Settings` and `Debug`, so `OpenSettings` / `NavigateInShell(Debug)` land there too. Pages implement `IFullScreenShellPage` to get system Back first.
+- **Virtual / overlay back** (not a Frame page): register with `INavigator.PushLocalBack(Func<bool>)` (LIFO; dispose to unregister). Shell (`MainView` / Legacy `ShellView`) calls `TryHandleLocalBack` **before** full-screen / master-detail / shell Frame back so hardware and title-bar Back cannot skip New Conversation, share/favorites pickers, or nested create chrome. Do **not** subscribe overlays to `SystemNavigationManager.BackRequested` — that races the shell. Stack helper: `LocalBackStack` in Core.
 - Auth boundaries: `NavigateAndClear` (Boot / Start / Login / AppShell). No back stack into login.
 - Master-detail stays on `ChatsView` / `StatusView` (not a Frame push list → detail). Route pages such as `ArchivedChatsView` are separate shell pages with matching XAML (`x:Class`), not derived `Page` types loading a base `.xaml`.
 - Settings keys and defaults: `LocalSettingsConstants`. Do not invent a parallel key string; Background toasts that share a key must keep the **same literal**.
@@ -267,4 +277,5 @@ When touching these files, move a slice **toward** the spec (VM + façade), do n
 - [Application layer](Application-Layer) — façades, DI order, ViewModels
 - [UI and shell](UI-and-Shell) — navigation, themes, chat surface
 - [Socket stack](Socket-Stack) — use cases and handler split
+- [UI work scheduling](Ui-Work-Scheduling) — UI waits and storm coalescing
 - [Migration](Migration) — remaining work

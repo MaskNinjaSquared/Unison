@@ -18,10 +18,17 @@ namespace Unison.Core.ViewModels
         private const string StickerGlyphOpen = "\uE765";
 
         /// <summary>
-        /// Gap between category adds on Low/Unsupported so WrapGrid can realize one section
-        /// before the next (Lumia hitch when dumping the full catalog in one hop).
+        /// Gap between category adds so the grid can realize one section before the next
+        /// (hitch when dumping the full catalog in one hop). Same on every device.
         /// </summary>
         private const int EmojiCategoryStreamGapMs = 40;
+
+        /// <summary>
+        /// Tray + ProgressRing must paint before the first glyphs realize: opening fast with a
+        /// short ring beats a frozen tap. Task.Yield alone does not guarantee a rendered frame.
+        /// Same on every device.
+        /// </summary>
+        private const int EmojiOpenPaintDelayMs = 150;
 
         private IEmojiRecentStore _emojiRecents;
         private bool _isStickerBoxOpen;
@@ -211,7 +218,11 @@ namespace Unison.Core.ViewModels
             _emojiRecents.RecordFromSentText(sentText);
         }
 
-        private async Task EnsureEmojiCategoriesAsync(bool force)
+        /// <param name="requireStickerBox">
+        /// Composer tray loads require the sticker box open. Reaction full-picker passes
+        /// false so catalog warm is not cancelled when the tray is closed.
+        /// </param>
+        private async Task EnsureEmojiCategoriesAsync(bool force, bool requireStickerBox = true)
         {
             if (!force && !_emojiCategoriesDirty && EmojiCategories.Count > 0)
             {
@@ -226,7 +237,20 @@ namespace Unison.Core.ViewModels
 
             int generation = ++_emojiLoadGeneration;
             _emojiLoadInFlight = true;
-            IsEmojiCatalogLoading = true;
+
+            bool StillWanted() =>
+                generation == _emojiLoadGeneration &&
+                (!requireStickerBox || IsStickerBoxOpen);
+
+            await _dispatcher.RunAsync(() =>
+            {
+                if (generation != _emojiLoadGeneration)
+                {
+                    return;
+                }
+
+                IsEmojiCatalogLoading = true;
+            }).ConfigureAwait(false);
 
             try
             {
@@ -240,20 +264,18 @@ namespace Unison.Core.ViewModels
                     EmojiCategories.Clear();
                 }).ConfigureAwait(false);
 
-                // Let the tray + ProgressRing paint before the first WrapGrid realizes.
-                await Task.Yield();
-                if (generation != _emojiLoadGeneration || !IsStickerBoxOpen)
+                await Task.Delay(EmojiOpenPaintDelayMs).ConfigureAwait(false);
+                if (!StillWanted())
                 {
                     return;
                 }
 
                 IReadOnlyList<EmojiCategory> planned = BuildEmojiCategoryPlan();
-                bool frugal = IsFrugalEmojiDevice();
                 bool firstPainted = false;
 
                 for (int i = 0; i < planned.Count; i++)
                 {
-                    if (generation != _emojiLoadGeneration || !IsStickerBoxOpen)
+                    if (!StillWanted())
                     {
                         return;
                     }
@@ -261,7 +283,7 @@ namespace Unison.Core.ViewModels
                     EmojiCategory section = planned[i];
                     await _dispatcher.RunAsync(() =>
                     {
-                        if (generation != _emojiLoadGeneration || !IsStickerBoxOpen)
+                        if (!StillWanted())
                         {
                             return;
                         }
@@ -279,14 +301,7 @@ namespace Unison.Core.ViewModels
                         break;
                     }
 
-                    if (frugal)
-                    {
-                        await Task.Delay(EmojiCategoryStreamGapMs).ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        await Task.Yield();
-                    }
+                    await Task.Delay(EmojiCategoryStreamGapMs).ConfigureAwait(false);
                 }
 
                 if (generation == _emojiLoadGeneration)
@@ -299,15 +314,18 @@ namespace Unison.Core.ViewModels
                 if (generation == _emojiLoadGeneration)
                 {
                     _emojiLoadInFlight = false;
-                    if (IsEmojiCatalogLoading)
+                    await _dispatcher.RunAsync(() =>
                     {
-                        IsEmojiCatalogLoading = false;
-                    }
+                        if (generation == _emojiLoadGeneration && IsEmojiCatalogLoading)
+                        {
+                            IsEmojiCatalogLoading = false;
+                        }
+                    }).ConfigureAwait(false);
 
                     // A search/recents change arrived while we streamed — run again.
-                    if (_emojiCategoriesDirty && IsStickerBoxOpen)
+                    if (_emojiCategoriesDirty && StillWanted())
                     {
-                        _ = EnsureEmojiCategoriesAsync(force: true);
+                        _ = EnsureEmojiCategoriesAsync(force: true, requireStickerBox);
                     }
                 }
             }
@@ -322,8 +340,8 @@ namespace Unison.Core.ViewModels
                 full.Add(new EmojiCategory(
                     EmojiCatalog.RecentsId,
                     "Recents",
-                    "\uE81C",
-                    false,
+                    "\uEA09",
+                    true,
                     recents));
             }
 
@@ -337,17 +355,6 @@ namespace Unison.Core.ViewModels
             }
 
             return EmojiCatalog.Filter(full, _emojiSearchQuery);
-        }
-
-        private bool IsFrugalEmojiDevice()
-        {
-            if (_systemInfo == null)
-            {
-                return false;
-            }
-
-            DeviceCategory category = _systemInfo.GetDeviceCategory();
-            return category != DeviceCategory.High;
         }
     }
 }

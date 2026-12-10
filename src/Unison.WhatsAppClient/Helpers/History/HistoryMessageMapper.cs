@@ -34,7 +34,8 @@ namespace Unison.WhatsAppClient.Helpers
             {
                 Id = row.MessageId,
                 RemoteJid = row.ChatJid,
-                Content = row.IsRevoked ? string.Empty : NormalizeStoredBody(row.Body, row.Kind),
+                // Soft delete keeps Body for "view original"; bubble text stays hidden via IsRevoked.
+                Content = NormalizeStoredBody(row.Body, row.Kind),
                 Timestamp = AsUtc(row.TimestampUtc) ?? DateTime.UtcNow,
                 IsFromMe = row.IsFromMe,
                 IsRead = row.IsRead,
@@ -42,6 +43,9 @@ namespace Unison.WhatsAppClient.Helpers
                 SenderName = row.SenderName,
                 Kind = row.IsRevoked ? ChatMessageKind.Text : kind,
                 Status = ToStatusString(row.SendState, row.IsFromMe),
+                LocalMediaBatchId = row.LocalMediaBatchId,
+                LocalMediaBatchIndex = row.LocalMediaBatchIndex,
+                LocalMediaBatchCount = row.LocalMediaBatchCount,
                 IsRevoked = row.IsRevoked,
                 IsForwarded = row.IsForwarded,
                 IsPinned = row.IsPinned,
@@ -220,6 +224,10 @@ namespace Unison.WhatsAppClient.Helpers
                 case ChatPreviewKind.GroupJoin:
                     message.GroupJoinJid = row.MediaUrl;
                     message.GroupJoinPhone = row.MediaDirectPath;
+                    break;
+
+                case ChatPreviewKind.CallEvent:
+                    // Body holds the system line; no media columns.
                     break;
             }
         }

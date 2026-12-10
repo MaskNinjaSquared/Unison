@@ -31,8 +31,12 @@ namespace Unison.Core.ViewModels
             (StartRecordingCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (CancelRecordingCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (SendRecordingCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (ToggleRecordingPauseCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (ToggleViewOnceVoiceCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (ToggleStickerBoxCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (InsertEmojiCommand as RelayCommand<string>)?.RaiseCanExecuteChanged();
+            (OpenChatBackgroundPickerCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (ReplySelectedMessageCommand as RelayCommand)?.RaiseCanExecuteChanged();
         }
 
         private void RaiseSendMessageCanExecuteChanged() =>
@@ -42,6 +46,7 @@ namespace Unison.Core.ViewModels
         {
             (PinToStartCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (DeleteChatCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (ExportChatCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (ArchiveChatCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (UnarchiveChatCommand as RelayCommand)?.RaiseCanExecuteChanged();
             RaiseMuteCommandsCanExecuteChanged();
@@ -116,7 +121,6 @@ namespace Unison.Core.ViewModels
 
         /// <summary>
         /// Feeds a camera JPEG into the same image-send preview used by gallery attach.
-        /// Called by the chat detail view after <see cref="CameraPickViewModel.PhotoCaptured"/>.
         /// </summary>
         public Task AcceptCapturedPhotoAsync(byte[] jpegBytes)
         {
@@ -136,6 +140,25 @@ namespace Unison.Core.ViewModels
                 });
         }
 
+        /// <summary>Opens the Shell camera overlay and sends the JPEG through the image preview.</summary>
+        private async Task AttachCameraAsync()
+        {
+            if (_cameraPick == null || _activeChat == null || _isSending || IsRecording)
+            {
+                return;
+            }
+
+            // Stay on the UI sync context: ShowImageSendPreviewAsync is a ContentDialog
+            // (RPC_E_WRONG_THREAD if we ConfigureAwait(false) across PickJpegAsync).
+            byte[] jpeg = await _cameraPick.PickJpegAsync().ConfigureAwait(true);
+            if (jpeg == null || jpeg.Length == 0)
+            {
+                return;
+            }
+
+            await AcceptCapturedPhotoAsync(jpeg).ConfigureAwait(true);
+        }
+
         /// <summary>
         /// Picks a file of one kind and sends it, with the guards and the failure reporting that
         /// every attachment shares.
@@ -151,7 +174,7 @@ namespace Unison.Core.ViewModels
             Func<string, PickedChatMedia, Task> send,
             string kind)
         {
-            if (_activeChat == null || _isSending || _isRecording) return;
+            if (_activeChat == null || _isSending || IsRecording) return;
 
             string targetJid = _activeChat.JID;
             try
@@ -181,7 +204,7 @@ namespace Unison.Core.ViewModels
 
         private async Task AttachImagesAsync()
         {
-            if (_activeChat == null || _isSending || _isRecording)
+            if (_activeChat == null || _isSending || IsRecording)
             {
                 return;
             }
@@ -349,7 +372,7 @@ namespace Unison.Core.ViewModels
                     totalBytes / 1024);
             string seedCaption = string.IsNullOrWhiteSpace(MessageText) ? null : MessageText.Trim();
             ImageSendPreviewResult preview = await _dialogs.ShowImageSendPreviewAsync(
-                picked[0].Bytes,
+                picked.Select(image => image.Bytes).ToList(),
                 info,
                 seedCaption);
             if (preview == null || !preview.Confirmed || _activeChat == null)
@@ -449,7 +472,7 @@ namespace Unison.Core.ViewModels
         /// </summary>
         private async Task PasteClipboardAsync()
         {
-            if (_copy == null || _activeChat == null || _isSending || _isRecording)
+            if (_copy == null || _activeChat == null || _isSending || IsRecording)
             {
                 return;
             }
@@ -540,7 +563,7 @@ namespace Unison.Core.ViewModels
 
         private async Task StartRecordingAsync()
         {
-            if (_activeChat == null || _isSending || _isRecording) return;
+            if (_activeChat == null || _isSending || IsRecording) return;
 
             // Collapse the growing composer back to one line before the recording overlay
             // takes over (audio flow may change later; for now clear is enough).
@@ -577,7 +600,7 @@ namespace Unison.Core.ViewModels
             await Task.Delay(VoiceNoteCueTiming.StartRecordingDelayMs);
             if (generation != _recordingCueGeneration ||
                 _isSending ||
-                _isRecording ||
+                IsRecording ||
                 _activeChat == null ||
                 !string.Equals(_activeChat.JID, chatJid, StringComparison.Ordinal))
             {
@@ -590,7 +613,8 @@ namespace Unison.Core.ViewModels
                 _recordingSession = await _audioRecording.StartAsync();
                 _recordingChatJid = chatJid;
                 RecordingElapsedText = "0:00";
-                IsRecording = true;
+                IsViewOnceVoice = false;
+                VoiceRecordingState = VoiceRecordingState.Playing;
                 StartElapsedLoop();
             }
             catch (Exception ex)
@@ -635,9 +659,10 @@ namespace Unison.Core.ViewModels
                 return;
             }
 
+            bool viewOnce = IsViewOnceVoice;
             _recordingSession = null;
             _recordingChatJid = null;
-            IsRecording = false;
+            VoiceRecordingState = VoiceRecordingState.Pristine;
             RecordingElapsedText = "0:00";
 
             if (string.IsNullOrWhiteSpace(targetJid))
@@ -658,7 +683,8 @@ namespace Unison.Core.ViewModels
                     recording.Bytes,
                     recording.MimeType ?? "audio/ogg; codecs=opus",
                     recording.DurationSeconds,
-                    recording.IsVoiceNote);
+                    recording.IsVoiceNote,
+                    viewOnce);
                 MessageSent?.Invoke(this, EventArgs.Empty);
                 _uiSounds?.PlayMessageSent();
                 LogSend("voice-send-ok");
@@ -793,6 +819,34 @@ namespace Unison.Core.ViewModels
             _uiSounds?.PlayVoiceNoteStop();
         }
 
+        private async Task ToggleRecordingPauseAsync()
+        {
+            var session = _recordingSession ?? _audioRecording?.Current;
+            if (session == null || !session.IsActive)
+            {
+                return;
+            }
+
+            try
+            {
+                if (session.IsPaused)
+                {
+                    await session.ResumeAsync().ConfigureAwait(true);
+                    VoiceRecordingState = VoiceRecordingState.Playing;
+                }
+                else
+                {
+                    await session.PauseAsync().ConfigureAwait(true);
+                    VoiceRecordingState = VoiceRecordingState.Paused;
+                }
+            }
+            catch (Exception ex)
+            {
+                LogSendError("record-pause-fail", ex);
+                _uiSounds?.PlayVoiceNoteError();
+            }
+        }
+
         private async Task CancelRecordingCoreAsync()
         {
             _recordingCueGeneration++;
@@ -825,11 +879,7 @@ namespace Unison.Core.ViewModels
         {
             return _dispatcher.RunAsync(() =>
             {
-                if (_isRecording)
-                {
-                    IsRecording = false;
-                }
-
+                VoiceRecordingState = VoiceRecordingState.Pristine;
                 RecordingElapsedText = "0:00";
             });
         }
@@ -850,7 +900,7 @@ namespace Unison.Core.ViewModels
                         string text = FormatElapsed(session.Elapsed);
                         await _dispatcher.RunAsync(() =>
                         {
-                            if (_recordingSession == session && _isRecording)
+                            if (_recordingSession == session && IsRecording)
                             {
                                 RecordingElapsedText = text;
                             }

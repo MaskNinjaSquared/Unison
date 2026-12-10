@@ -706,6 +706,13 @@ namespace Unison.Core.ViewModels
                 return;
             }
 
+            if (e.PropertyName == nameof(ChatItem.GroupDescription))
+            {
+                OnPropertyChanged(nameof(StatusOrDescription));
+                OnPropertyChanged(nameof(HasStatusOrDescription));
+                return;
+            }
+
             if (e.PropertyName == nameof(ChatItem.Name) ||
                 e.PropertyName == nameof(ChatItem.Kind) ||
                 e.PropertyName == nameof(ChatItem.JID))
@@ -713,7 +720,13 @@ namespace Unison.Core.ViewModels
                 OnPropertyChanged(nameof(DisplayName));
                 OnPropertyChanged(nameof(PhoneValue));
                 OnPropertyChanged(nameof(HasPhone));
+                OnPropertyChanged(nameof(BlockContactLabel));
                 RaiseCanAddToAddressBook();
+            }
+            else if (e.PropertyName == nameof(ChatItem.LeftGroup))
+            {
+                OnPropertyChanged(nameof(CanLeaveGroup));
+                (LeaveGroupCommand as RelayCommand)?.RaiseCanExecuteChanged();
             }
             else if (e.PropertyName == nameof(ChatItem.AvatarUrl) ||
                      e.PropertyName == nameof(ChatItem.AvatarHighUrl))
@@ -729,6 +742,11 @@ namespace Unison.Core.ViewModels
                 OnPropertyChanged(nameof(Members));
                 OnPropertyChanged(nameof(HasMembers));
                 OnPropertyChanged(nameof(MentionLookup));
+            }
+            else if (e.PropertyName == nameof(ChatItem.ChannelFollowerCount))
+            {
+                OnPropertyChanged(nameof(HasMembersCount));
+                OnPropertyChanged(nameof(MembersCountText));
             }
             else if (e.PropertyName == nameof(ChatItem.MutedUntil) ||
                      e.PropertyName == nameof(ChatItem.IsMutedLocally))
@@ -796,6 +814,27 @@ namespace Unison.Core.ViewModels
         {
             if (!CanCallPhone)
             {
+                return;
+            }
+
+            string peerJid = LookupJid;
+            if (_calls != null && !string.IsNullOrWhiteSpace(peerJid))
+            {
+                try
+                {
+                    await _calls.StartOutgoingAudioCallAsync(peerJid).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    if (_dialogs != null)
+                    {
+                        await _dialogs.ShowMessageAsync(
+                            _strings?.Get("ChatDetail_CallFailedTitle", "Call failed") ?? "Call failed",
+                            ex.Message,
+                            _strings?.Get("Common_Ok", "OK") ?? "OK").ConfigureAwait(false);
+                    }
+                }
+
                 return;
             }
 

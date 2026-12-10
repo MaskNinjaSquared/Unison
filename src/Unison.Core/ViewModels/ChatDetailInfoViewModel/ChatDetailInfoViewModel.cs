@@ -42,10 +42,12 @@ namespace Unison.Core.ViewModels
         private readonly IStringResources _strings;
         private readonly IDialogService _dialogs;
         private readonly IUriLauncher _uriLauncher;
+        private readonly ICallService _calls;
         private readonly ISystemInfoProvider _systemInfo;
         private readonly ChatItem _source;
         private readonly GroupMember _member;
         private readonly bool _isGroup;
+        private readonly bool _isChannel;
         private readonly bool _isGroupMember;
         private int _rebuildBusy;
         private bool _rebuildAgain;
@@ -58,6 +60,7 @@ namespace Unison.Core.ViewModels
         private bool _isMembersRosterLoading;
         private Task _membersRosterEnsureTask;
         private CancellationTokenSource _membersRosterCts;
+        private string _createdByYouText;
 
         /// <summary>Tiles materialized per page. Groups hold hundreds of media rows.</summary>
         private const int MediaPageSize = 30;
@@ -95,14 +98,17 @@ namespace Unison.Core.ViewModels
             ParticipantResolutionContext participants = null,
             IUriLauncher uriLauncher = null,
             IChatStateStore chatState = null,
-            ISystemInfoProvider systemInfo = null)
+            ISystemInfoProvider systemInfo = null,
+            bool isChannel = false,
+            ICallService calls = null)
         {
             _source = source ?? throw new ArgumentNullException(nameof(source));
             _participants = participants;
             _jids = participants?.Jids;
             _member = member;
             _isGroupMember = member != null;
-            _isGroup = isGroup && !_isGroupMember;
+            _isChannel = isChannel && !_isGroupMember;
+            _isGroup = isGroup && !_isGroupMember && !_isChannel;
             _shortcutService = shortcutService;
             _chatStore = chatStore;
             _chatService = chatService;
@@ -118,6 +124,7 @@ namespace Unison.Core.ViewModels
             _dialogs = dialogs;
             _uriLauncher = uriLauncher;
             _systemInfo = systemInfo;
+            _calls = calls;
 
             _source.PropertyChanged += Source_PropertyChanged;
             if (_member != null)
@@ -188,6 +195,14 @@ namespace Unison.Core.ViewModels
                 () => _ = CallPhoneAsync(),
                 () => CanCallPhone);
 
+            LeaveGroupCommand = new RelayCommand(
+                () => _ = LeaveGroupAsync(),
+                () => CanLeaveGroup);
+
+            BlockContactCommand = new RelayCommand(
+                () => _ = BlockContactAsync(),
+                () => CanBlockContact);
+
             RefreshDerived();
             if (_isGroupMember)
             {
@@ -198,6 +213,7 @@ namespace Unison.Core.ViewModels
                 if (_isGroup)
                 {
                     _ = _groups.RefreshGroupSendPermissionsAsync(_source.JID);
+                    _ = LoadCreatedByYouCaptionAsync();
                 }
 
                 _ = _groups.EnsureHighQualityGroupAvatarAsync(_source);
@@ -246,9 +262,72 @@ namespace Unison.Core.ViewModels
 
         public bool IsGroup => _isGroup;
 
+        public bool IsChannel => _isChannel;
+
         public bool IsGroupMember => _isGroupMember;
 
-        public bool IsUser => !_isGroup && !_isGroupMember;
+        public bool IsUser => !_isGroup && !_isGroupMember && !_isChannel;
+
+        private static readonly ChatDetailInfoPivotKind[] GroupPivots =
+        {
+            ChatDetailInfoPivotKind.Profile,
+            ChatDetailInfoPivotKind.Members,
+            ChatDetailInfoPivotKind.Media,
+            ChatDetailInfoPivotKind.Files
+        };
+
+        private static readonly ChatDetailInfoPivotKind[] ChannelPivots =
+        {
+            ChatDetailInfoPivotKind.Profile
+        };
+
+        /// <summary>
+        /// Pivot tabs this pane should show. Channels keep only the profile tab; groups get the full set.
+        /// </summary>
+        public IReadOnlyList<ChatDetailInfoPivotKind> VisiblePivots =>
+            _isChannel ? ChannelPivots : GroupPivots;
+
+        /// <summary>Caption when this account created the group; empty otherwise.</summary>
+        public string CreatedByYouText
+        {
+            get => _createdByYouText ?? string.Empty;
+            private set
+            {
+                if (string.Equals(_createdByYouText, value, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                _createdByYouText = value;
+                OnPropertyChanged(nameof(CreatedByYouText));
+                OnPropertyChanged(nameof(HasCreatedByYouText));
+            }
+        }
+
+        public bool HasCreatedByYouText => !string.IsNullOrWhiteSpace(CreatedByYouText);
+
+        public bool CanLeaveGroup =>
+            _isGroup &&
+            !_isGroupMember &&
+            _groups != null &&
+            _source != null &&
+            !_source.LeftGroup &&
+            !string.IsNullOrWhiteSpace(_source.JID);
+
+        public bool CanBlockContact =>
+            IsUser &&
+            _contacts != null &&
+            _source != null &&
+            !string.IsNullOrWhiteSpace(_source.JID) &&
+            !_contacts.IsSelf(_source.JID);
+
+        /// <summary>Label for the block row: Bloquear (Name) without a leading ~.</summary>
+        public string BlockContactLabel =>
+            BlockContactCaption.Format(
+                DisplayName,
+                PhoneValue,
+                Loc("ChatDetailInfo_BlockContactNamed", "Block ({0})"),
+                Loc("ChatDetailInfo_BlockContact", "Block"));
 
         public string AvatarUrl =>
             _isGroupMember
@@ -282,7 +361,7 @@ namespace Unison.Core.ViewModels
         {
             get
             {
-                if (_isGroup)
+                if (_isGroup || _isChannel)
                 {
                     return string.Empty;
                 }
@@ -315,19 +394,26 @@ namespace Unison.Core.ViewModels
 
         public bool HasPhone => !string.IsNullOrWhiteSpace(PhoneValue);
 
-        /// <summary>Non-group profiles with a phone — drives the dialer hyperlink.</summary>
+        /// <summary>Non-group, non-self profiles — VoIP when wired, else GSM tel:.</summary>
         public bool CanCallPhone =>
             !_isGroup &&
-            _uriLauncher != null &&
-            HasPhone;
+            !_isChannel &&
+            _source != null &&
+            !_source.IsPersonal &&
+            (_calls != null || (_uriLauncher != null && HasPhone));
 
         public bool CanAddToAddressBook =>
             !_isGroup &&
+            !_isChannel &&
             _contacts != null &&
             _contacts.CanAddToAddressBook(LookupJid, PhoneValue);
 
-        /// <summary>Contact about / group description — local-only placeholder until synced.</summary>
-        public string StatusOrDescription => string.Empty;
+        /// <summary>
+        /// Group description, fetched with the group metadata and stored per chat. Contact
+        /// "about" is a separate source and is not wired yet, so non-groups stay empty.
+        /// </summary>
+        public string StatusOrDescription =>
+            _isGroup && _source != null ? _source.GroupDescription : string.Empty;
 
         public bool HasStatusOrDescription => !string.IsNullOrWhiteSpace(StatusOrDescription);
 
@@ -350,12 +436,31 @@ namespace Unison.Core.ViewModels
 
         public bool IsMemberAdmin => _member != null && _member.IsAdmin;
 
-        public bool HasMembersCount => _source.GroupMemberCount > 0;
+        public bool HasMembersCount =>
+            _isChannel ? _source.ChannelFollowerCount > 0 : _source.GroupMemberCount > 0;
 
         public string MembersCountText
         {
             get
             {
+                if (_isChannel)
+                {
+                    int followers = _source.ChannelFollowerCount;
+                    if (followers <= 0)
+                    {
+                        return "—";
+                    }
+
+                    if (followers == 1)
+                    {
+                        return Loc("ChatDetailInfo_FollowerCountSingular", "1 follower");
+                    }
+
+                    return string.Format(
+                        Loc("ChatDetailInfo_FollowerCount", "{0} followers"),
+                        followers);
+                }
+
                 int count = _source.GroupMemberCount;
                 if (count <= 0)
                 {
@@ -404,6 +509,12 @@ namespace Unison.Core.ViewModels
 
         /// <summary>Confirm + open dialer for this profile phone (1:1 or group member).</summary>
         public ICommand CallPhoneCommand { get; }
+
+        /// <summary>Leaves the group after confirmation (not delete / kick).</summary>
+        public ICommand LeaveGroupCommand { get; }
+
+        /// <summary>Blocks the 1:1 contact after confirmation.</summary>
+        public ICommand BlockContactCommand { get; }
 
         public void Detach()
         {

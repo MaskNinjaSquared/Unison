@@ -208,6 +208,12 @@ namespace Unison.Core.Models
                 if (_unreadCount == value) return;
                 _unreadCount = value;
                 OnPropertyChanged();
+                if (_unreadCount <= 0 && _hasCitation)
+                {
+                    _hasCitation = false;
+                    OnPropertyChanged(nameof(HasCitation));
+                }
+
                 RaiseUnreadUiChanged();
             }
         }
@@ -216,6 +222,24 @@ namespace Unison.Core.Models
 
         /// <summary>True when there are unread messages (bind with BooleanToVisibilityConverter).</summary>
         public bool HasUnread => _unreadCount > 0;
+
+        private bool _hasCitation;
+
+        /// <summary>
+        /// Unread @ of this account or @all in the conversation (list badge beside the unread count).
+        /// Cleared when <see cref="UnreadCount"/> goes to zero.
+        /// </summary>
+        public bool HasCitation
+        {
+            get => _hasCitation;
+            set
+            {
+                bool next = value && _unreadCount > 0;
+                if (_hasCitation == next) return;
+                _hasCitation = next;
+                OnPropertyChanged();
+            }
+        }
 
         private bool _isFavorite;
 
@@ -301,6 +325,119 @@ namespace Unison.Core.Models
             {
                 if (_groupMemberCount == value) return;
                 _groupMemberCount = value;
+                OnPropertyChanged();
+            }
+        }
+
+        private string _groupDescription;
+        /// <summary>
+        /// Group description (<c>description/body</c> from a <c>w:g2</c> reply, or a live
+        /// description notification). Null = never learned; empty = the group has none.
+        /// </summary>
+        public string GroupDescription
+        {
+            get => _groupDescription;
+            set
+            {
+                if (string.Equals(_groupDescription, value, StringComparison.Ordinal)) return;
+                _groupDescription = value;
+                OnPropertyChanged();
+            }
+        }
+
+        private string _groupDescriptionId;
+        /// <summary>
+        /// Wire id of the current description. Needed to edit it later, and lets a repeated
+        /// notification be recognised as the one already stored.
+        /// </summary>
+        public string GroupDescriptionId
+        {
+            get => _groupDescriptionId;
+            set
+            {
+                if (string.Equals(_groupDescriptionId, value, StringComparison.Ordinal)) return;
+                _groupDescriptionId = value;
+                OnPropertyChanged();
+            }
+        }
+
+        private ChatBackgroundKind _backgroundKind = ChatBackgroundKind.Default;
+        /// <summary>Per-chat wallpaper kind; Default follows theme underfill + stock image.</summary>
+        public ChatBackgroundKind BackgroundKind
+        {
+            get => _backgroundKind;
+            set
+            {
+                if (_backgroundKind == value) return;
+                _backgroundKind = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(BackgroundImageUri));
+            }
+        }
+
+        private string _backgroundPath;
+        /// <summary>Relative LocalFolder path when <see cref="BackgroundKind"/> is Custom.</summary>
+        public string BackgroundPath
+        {
+            get => _backgroundPath;
+            set
+            {
+                if (string.Equals(_backgroundPath, value, StringComparison.Ordinal)) return;
+                _backgroundPath = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(BackgroundImageUri));
+            }
+        }
+
+        private string _backgroundSolidColorHex;
+        /// <summary>
+        /// Optional #AARRGGBB underfill for the Default family (doodles). Null = theme brush.
+        /// </summary>
+        public string BackgroundSolidColorHex
+        {
+            get => _backgroundSolidColorHex;
+            set
+            {
+                if (string.Equals(_backgroundSolidColorHex, value, StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
+                _backgroundSolidColorHex = value;
+                OnPropertyChanged();
+            }
+        }
+
+        /// <summary>
+        /// Appx or ms-appdata URI for the stretch image. Custom relative paths are prefixed
+        /// as <c>ms-appdata:///local/</c>; Default uses the stock colored wallpaper.
+        /// </summary>
+        public string BackgroundImageUri
+        {
+            get
+            {
+                if (BackgroundKind == ChatBackgroundKind.Custom &&
+                    !string.IsNullOrWhiteSpace(BackgroundPath))
+                {
+                    string path = BackgroundPath.Replace('\\', '/').TrimStart('/');
+                    return "ms-appdata:///local/" + path;
+                }
+
+                return ChatBackgroundCatalog.ResolveImageUri(BackgroundKind, null);
+            }
+        }
+
+        private int _channelFollowerCount;
+        /// <summary>
+        /// Channel <c>subscribers_count</c> from newsletter metadata. 0 = not yet known.
+        /// </summary>
+        public int ChannelFollowerCount
+        {
+            get => _channelFollowerCount;
+            set
+            {
+                if (_channelFollowerCount == value) return;
+                _channelFollowerCount = value;
                 OnPropertyChanged();
             }
         }
@@ -821,6 +958,48 @@ namespace Unison.Core.Models
             }
         }
 
+        private bool _canJoin;
+        /// <summary>
+        /// Community linked subgroup this account has not joined — hub “can join” section only.
+        /// </summary>
+        public bool CanJoin
+        {
+            get => _canJoin;
+            set
+            {
+                if (_canJoin == value) return;
+                _canJoin = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(IsComposerLocked));
+            }
+        }
+
+        private string _groupCreatorJid;
+        /// <summary>Creator JID from community <c>sub_groups</c> / metadata (preview dialog).</summary>
+        public string GroupCreatorJid
+        {
+            get => _groupCreatorJid;
+            set
+            {
+                if (string.Equals(_groupCreatorJid, value, StringComparison.Ordinal)) return;
+                _groupCreatorJid = value;
+                OnPropertyChanged();
+            }
+        }
+
+        private long _groupCreationUnixSeconds;
+        /// <summary>Unix creation from community <c>sub_groups</c> (preview dialog).</summary>
+        public long GroupCreationUnixSeconds
+        {
+            get => _groupCreationUnixSeconds;
+            set
+            {
+                if (_groupCreationUnixSeconds == value) return;
+                _groupCreationUnixSeconds = value;
+                OnPropertyChanged();
+            }
+        }
+
         private bool _isCommunityAnnounce;
         /// <summary>
         /// Community default announce channel (<c>default_sub_group</c> in w:g2).
@@ -905,11 +1084,23 @@ namespace Unison.Core.Models
         private readonly ObservableCollection<ChatItem> _communityMembers =
             new ObservableCollection<ChatItem>();
 
+        private readonly ObservableCollection<ChatItem> _communityJoinableMembers =
+            new ObservableCollection<ChatItem>();
+
         /// <summary>
         /// Runtime-only linked groups under this community hub. Not persisted.
         /// </summary>
         [Newtonsoft.Json.JsonIgnore]
         public ObservableCollection<ChatItem> CommunityMembers => _communityMembers;
+
+        /// <summary>
+        /// Runtime-only linked subgroups this account can still join. Not persisted.
+        /// </summary>
+        [Newtonsoft.Json.JsonIgnore]
+        public ObservableCollection<ChatItem> CommunityJoinableMembers => _communityJoinableMembers;
+
+        [Newtonsoft.Json.JsonIgnore]
+        public bool HasCommunityJoinableMembers => _communityJoinableMembers.Count > 0;
 
         /// <summary>Number of linked groups currently attached to this hub.</summary>
         [Newtonsoft.Json.JsonIgnore]
@@ -974,17 +1165,40 @@ namespace Unison.Core.Models
             OnPropertyChanged(nameof(CommunityGroupCount));
         }
 
+        /// <summary>Replaces hub can-join rows from a community linked-groups fetch.</summary>
+        public void ReplaceCommunityJoinableGroups(IReadOnlyList<ChatItem> groups)
+        {
+            _communityJoinableMembers.Clear();
+            if (groups != null)
+            {
+                for (int i = 0; i < groups.Count; i++)
+                {
+                    ChatItem group = groups[i];
+                    if (group != null)
+                    {
+                        _communityJoinableMembers.Add(group);
+                    }
+                }
+            }
+
+            OnPropertyChanged(nameof(CommunityJoinableMembers));
+            OnPropertyChanged(nameof(HasCommunityJoinableMembers));
+        }
+
         /// <summary>Clears runtime members when this row is no longer a hub in the list.</summary>
         public void ClearCommunityGroups()
         {
-            if (_communityMembers.Count == 0)
+            if (_communityMembers.Count == 0 && _communityJoinableMembers.Count == 0)
             {
                 return;
             }
 
             _communityMembers.Clear();
+            _communityJoinableMembers.Clear();
             OnPropertyChanged(nameof(CommunityMembers));
             OnPropertyChanged(nameof(CommunityGroupCount));
+            OnPropertyChanged(nameof(CommunityJoinableMembers));
+            OnPropertyChanged(nameof(HasCommunityJoinableMembers));
         }
 
         private GroupParticipantRole _myGroupRole = GroupParticipantRole.Member;
@@ -1003,6 +1217,38 @@ namespace Unison.Core.Models
                 OnPropertyChanged(nameof(IsGroupLockedForMessages));
             }
         }
+
+        /// <summary>
+        /// A metadata reply set <see cref="MyGroupRole"/> this session. A stored roster row read on
+        /// open may predate a promotion or demotion, so it must not override that answer.
+        /// </summary>
+        [Newtonsoft.Json.JsonIgnore]
+        public bool IsMyGroupRoleFromServer { get; set; }
+
+        private ChannelViewerRole _channelRole = ChannelViewerRole.Unknown;
+        /// <summary>
+        /// This account's role on the channel (WMex <c>viewer_metadata.role</c>).
+        /// Ignored for anything that is not a channel.
+        /// </summary>
+        public ChannelViewerRole ChannelRole
+        {
+            get => _channelRole;
+            set
+            {
+                if (_channelRole == value) return;
+                _channelRole = value;
+                Raise(
+                    nameof(ChannelRole),
+                    nameof(CanPostToChannel),
+                    nameof(IsComposerLocked));
+            }
+        }
+
+        /// <summary>Channel owner or admin — the only roles WhatsApp lets post.</summary>
+        [Newtonsoft.Json.JsonIgnore]
+        public bool CanPostToChannel =>
+            IsChannel &&
+            (_channelRole == ChannelViewerRole.Owner || _channelRole == ChannelViewerRole.Admin);
 
         /// <summary>True when <see cref="MyGroupRole"/> is Admin or SuperAdmin.</summary>
         [Newtonsoft.Json.JsonIgnore]
@@ -1026,12 +1272,15 @@ namespace Unison.Core.Models
         public bool IsNoLongerGroupParticipant => IsGroup && _leftGroup;
 
         /// <summary>
-        /// Composer must stay closed: channel, announce-only group, or a group this
-        /// account is no longer in.
+        /// Composer must stay closed: channel this account only follows, announce-only group,
+        /// or a group this account is no longer in.
         /// </summary>
         [Newtonsoft.Json.JsonIgnore]
         public bool IsComposerLocked =>
-            IsChannel || IsGroupLockedForMessages || IsNoLongerGroupParticipant;
+            (IsChannel && !CanPostToChannel) ||
+            IsGroupLockedForMessages ||
+            IsNoLongerGroupParticipant ||
+            CanJoin;
 
         public string Initial => !string.IsNullOrEmpty(Name) ? Name.Substring(0, 1).ToUpper() : "?";
 
@@ -1076,6 +1325,7 @@ namespace Unison.Core.Models
                 nameof(IsDirect),
                 nameof(IsCommunity),
                 nameof(IsChannel),
+                nameof(CanPostToChannel),
                 nameof(IsGroupLockedForMessages),
                 nameof(IsNoLongerGroupParticipant),
                 nameof(IsComposerLocked));

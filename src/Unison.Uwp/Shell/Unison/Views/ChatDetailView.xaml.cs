@@ -53,6 +53,46 @@ namespace Unison.Uwp.Shell.Unison.Views
         private bool _chatDetailInfoPaneShown;
 
         /// <summary>
+        /// x:Load gate for the info host. Stays true after <see cref="ChatDetailViewModel.IsChatDetailInfoOpen"/>
+        /// flips false so the close slide can finish and the docked column can collapse.
+        /// </summary>
+        public static readonly DependencyProperty IsChatDetailInfoHostLoadedProperty =
+            DependencyProperty.Register(
+                nameof(IsChatDetailInfoHostLoaded),
+                typeof(bool),
+                typeof(ChatDetailView),
+                new PropertyMetadata(false));
+
+        public bool IsChatDetailInfoHostLoaded
+        {
+            get { return (bool)GetValue(IsChatDetailInfoHostLoadedProperty); }
+            private set { SetValue(IsChatDetailInfoHostLoadedProperty, value); }
+        }
+
+        private bool _chatBackgroundPickerPaneShown;
+
+        /// <summary>
+        /// x:Load gate for the conversation-theme pane. Same docked/fullscreen column rules
+        /// as ChatDetailInfo; unload waits until close finishes.
+        /// </summary>
+        public static readonly DependencyProperty IsChatBackgroundPickerHostLoadedProperty =
+            DependencyProperty.Register(
+                nameof(IsChatBackgroundPickerHostLoaded),
+                typeof(bool),
+                typeof(ChatDetailView),
+                new PropertyMetadata(false));
+
+        public bool IsChatBackgroundPickerHostLoaded
+        {
+            get { return (bool)GetValue(IsChatBackgroundPickerHostLoadedProperty); }
+            private set { SetValue(IsChatBackgroundPickerHostLoadedProperty, value); }
+        }
+
+        private Point? _pendingMicFlyOrigin;
+        private bool _micFlyRunning;
+        private IDisposable _backgroundPickerBack;
+
+        /// <summary>
         /// DI ViewModel owns composer, pin, audio prepare, presence watch, and timeline VMs.
         /// List chrome / MediaElement / Storyboards stay in code-behind.
         /// Loaded → InitializeAsync; Unloaded → UninitializeAsync.
@@ -108,8 +148,6 @@ namespace Unison.Uwp.Shell.Unison.Views
         private ChatMessageViewModel _displayedPinnedMessage;
         private List<ChatMessageViewModel> _activePinnedMessages = new List<ChatMessageViewModel>();
         private int _displayedPinnedIndex;
-        /// <summary>Lazy camera overlay — not in XAML so Creators/Mobile chat open skips CaptureElement.</summary>
-        private UiViews.CameraPickView _cameraPickOverlay;
         private DispatcherTimer _dateSeparatorTimer;
         private DateTime _dateSeparatorTimerDay;
         private bool _cancelRecordingAnimating;
@@ -132,8 +170,87 @@ namespace Unison.Uwp.Shell.Unison.Views
         /// </summary>
         private bool _attachMenuOpen;
 
+        private UiViews.ImageViewerView _imageViewerCache;
+        private UiViews.VideoViewerView _videoViewerCache;
+        private FrameworkElement _attachMenuBarCache;
+        private FrameworkElement _reactionDockCache;
+        private FrameworkElement _infoPaneCache;
+
+        private async Task YieldForDeferredLoadAsync()
+        {
+            await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () => { });
+        }
+
+        private UiViews.ImageViewerView EnsureImageViewer()
+        {
+            if (ViewModel != null)
+            {
+                ViewModel.IsImageViewerOpen = true;
+            }
+
+            Bindings.Update();
+            if (_imageViewerCache != null)
+            {
+                return _imageViewerCache;
+            }
+
+            _imageViewerCache = ImageViewerOverlay
+                ?? FindName("ImageViewerOverlay") as UiViews.ImageViewerView;
+            return _imageViewerCache;
+        }
+
+        private void UnloadImageViewerIfNeeded()
+        {
+            if (ViewModel == null)
+            {
+                return;
+            }
+
+            ViewModel.IsImageViewerOpen = false;
+            _imageViewerCache = null;
+            Bindings.Update();
+        }
+
+        private UiViews.VideoViewerView EnsureVideoViewer()
+        {
+            if (ViewModel != null)
+            {
+                ViewModel.IsVideoViewerOpen = true;
+            }
+
+            Bindings.Update();
+            if (_videoViewerCache != null)
+            {
+                return _videoViewerCache;
+            }
+
+            _videoViewerCache = VideoViewerOverlay
+                ?? FindName("VideoViewerOverlay") as UiViews.VideoViewerView;
+            return _videoViewerCache;
+        }
+
+        private void UnloadVideoViewerIfNeeded()
+        {
+            if (ViewModel == null)
+            {
+                return;
+            }
+
+            ViewModel.IsVideoViewerOpen = false;
+            _videoViewerCache = null;
+            Bindings.Update();
+        }
+
+
+        private bool _reactionEmojiDockOpen;
+        private Storyboard _reactionEmojiDockStoryboard;
+        private ChatMessage _reactionPickTarget;
+
         /// <summary>The slide in flight, kept so a fast second tap can cut the first one short.</summary>
         private Storyboard _attachMenuStoryboard;
+
+        private ShellViewModel _shellForBack;
+        private bool _shellBackHooked;
 
         public ChatDetailView()
         {
@@ -157,6 +274,10 @@ namespace Unison.Uwp.Shell.Unison.Views
             this.Loaded += ChatDetailView_Loaded;
             this.Unloaded += ChatDetailView_Unloaded;
             this.SizeChanged += ChatDetailView_SizeChanged;
+            if (MicButton != null)
+            {
+                MicButton.Click += MicButton_ClickCaptureFlyOrigin;
+            }
         }
 
         private void ChatDetailView_Loaded(object sender, RoutedEventArgs e)
@@ -178,6 +299,7 @@ namespace Unison.Uwp.Shell.Unison.Views
             HookLayoutStateChanges();
             StartDateSeparatorTimer();
             ViewModel?.AttachAudioPlaybackUi(AudioPlayer);
+            AttachShellBackVisibility();
         }
 
         /// <summary>
@@ -197,7 +319,6 @@ namespace Unison.Uwp.Shell.Unison.Views
             ViewModel.MessageSent += ViewModel_MessageSent;
             ViewModel.MessagePinnedChanged += ViewModel_MessagePinnedChanged;
             ViewModel.PresenceAnimationRequested += ViewModel_PresenceAnimationRequested;
-            ViewModel.CameraPickRequested += ViewModel_CameraPickRequested;
             ViewModel.PropertyChanged += ViewModel_PropertyChanged;
         }
 
@@ -213,7 +334,6 @@ namespace Unison.Uwp.Shell.Unison.Views
             ViewModel.MessageSent -= ViewModel_MessageSent;
             ViewModel.MessagePinnedChanged -= ViewModel_MessagePinnedChanged;
             ViewModel.PresenceAnimationRequested -= ViewModel_PresenceAnimationRequested;
-            ViewModel.CameraPickRequested -= ViewModel_CameraPickRequested;
             ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
         }
 
@@ -279,6 +399,7 @@ namespace Unison.Uwp.Shell.Unison.Views
             if (e.NewState != null && e.NewState.Name != "Minimal")
             {
                 SetAttachMenuOpen(false);
+                SetReactionEmojiDockOpen(false);
             }
         }
 
@@ -289,6 +410,7 @@ namespace Unison.Uwp.Shell.Unison.Views
         {
             e.Handled = true;
             SetAttachMenuOpen(false);
+            SetReactionEmojiDockOpen(false);
         }
 
         private void ReplyScrim_Tapped(object sender, TappedRoutedEventArgs e)
@@ -315,13 +437,49 @@ namespace Unison.Uwp.Shell.Unison.Views
         /// </remarks>
         private void SetAttachMenuOpen(bool open)
         {
-            if (_attachMenuOpen == open || AttachMenuBar == null)
+            if (_attachMenuOpen == open)
             {
                 return;
             }
 
+            // x:Load: raise the gate before touching AttachMenuBar / AttachMenuScrim.
+            // Do not drop IsAttachMenuOpen on close until the slide completes — unloading mid
+            // animation nulls the named fields the storyboard still targets.
+            if (open)
+            {
+                if (ViewModel != null)
+                {
+                    ViewModel.IsAttachMenuOpen = true;
+                }
+
+                Bindings.Update();
+                FrameworkElement attachBar = AttachMenuBar
+                    ?? FindName("AttachMenuBar") as FrameworkElement;
+                if (attachBar == null)
+                {
+                    return;
+                }
+
+                SetReactionEmojiDockOpen(false);
+            }
+            else if (AttachMenuBar == null)
+            {
+                _attachMenuOpen = false;
+                if (ViewModel != null)
+                {
+                    ViewModel.IsAttachMenuOpen = false;
+                }
+
+                Bindings.Update();
+                UpdateScrollToBottomButton();
+                return;
+            }
+
             _attachMenuOpen = open;
-            VisualStateManager.GoToState(this, open ? "AttachMenuOpen" : "AttachMenuClosed", true);
+            if (!_reactionEmojiDockOpen)
+            {
+                VisualStateManager.GoToState(this, open ? "AttachMenuOpen" : "AttachMenuClosed", true);
+            }
 
             if (_attachMenuStoryboard != null)
             {
@@ -391,7 +549,186 @@ namespace Unison.Uwp.Shell.Unison.Views
                 return;
             }
 
-            AttachMenuBar.Visibility = Visibility.Collapsed;
+            if (AttachMenuBar != null)
+            {
+                AttachMenuBar.Visibility = Visibility.Collapsed;
+            }
+
+            if (ViewModel != null)
+            {
+                ViewModel.IsAttachMenuOpen = false;
+            }
+
+            Bindings.Update();
+        }
+
+        private void ReactionEmojiCloseButton_Click(object sender, RoutedEventArgs e) =>
+            SetReactionEmojiDockOpen(false);
+
+        private async void ReactionEmojiPanel_GlyphPicked(object sender, string glyph)
+        {
+            ChatMessage target = _reactionPickTarget;
+            SetReactionEmojiDockOpen(false);
+            if (ViewModel == null || target == null || string.IsNullOrWhiteSpace(glyph))
+            {
+                return;
+            }
+
+            await ViewModel.ReactToMessageAsync(target, glyph);
+        }
+
+        private void OpenReactionEmojiDock(ChatMessage message)
+        {
+            if (message == null || ViewModel == null)
+            {
+                return;
+            }
+
+            _reactionPickTarget = message;
+            _ = ViewModel.EnsureEmojiCatalogForReactionPickerAsync();
+            SetReactionEmojiDockOpen(true);
+        }
+
+        /// <summary>
+        /// Bottom dock for the reaction full emoji picker — same slide/scrim pattern as attach.
+        /// </summary>
+        private void SetReactionEmojiDockOpen(bool open)
+        {
+            if (_reactionEmojiDockOpen == open)
+            {
+                return;
+            }
+
+            if (open)
+            {
+                if (ViewModel != null)
+                {
+                    ViewModel.IsReactionDockOpen = true;
+                }
+
+                Bindings.Update();
+                FrameworkElement dock = ReactionEmojiDock
+                    ?? FindName("ReactionEmojiDock") as FrameworkElement;
+                if (dock == null)
+                {
+                    return;
+                }
+
+                if (_attachMenuOpen)
+                {
+                    _attachMenuOpen = false;
+                    if (_attachMenuStoryboard != null)
+                    {
+                        _attachMenuStoryboard.Stop();
+                        _attachMenuStoryboard = null;
+                    }
+
+                    if (AttachMenuBar != null)
+                    {
+                        AttachMenuBar.Visibility = Visibility.Collapsed;
+                    }
+
+                    if (ViewModel != null)
+                    {
+                        ViewModel.IsAttachMenuOpen = false;
+                    }
+
+                    Bindings.Update();
+                }
+
+                ViewModel?.CloseStickerBox();
+            }
+            else if (ReactionEmojiDock == null)
+            {
+                _reactionEmojiDockOpen = false;
+                _reactionPickTarget = null;
+                if (ViewModel != null)
+                {
+                    ViewModel.IsReactionDockOpen = false;
+                }
+
+                Bindings.Update();
+                UpdateScrollToBottomButton();
+                return;
+            }
+
+            _reactionEmojiDockOpen = open;
+            if (!_attachMenuOpen)
+            {
+                VisualStateManager.GoToState(
+                    this,
+                    open ? "AttachMenuOpen" : "AttachMenuClosed",
+                    true);
+            }
+
+            if (_reactionEmojiDockStoryboard != null)
+            {
+                _reactionEmojiDockStoryboard.Stop();
+                _reactionEmojiDockStoryboard = null;
+            }
+
+            if (open)
+            {
+                ReactionEmojiDock.Visibility = Visibility.Visible;
+                ReactionEmojiDock.UpdateLayout();
+            }
+            else
+            {
+                _reactionPickTarget = null;
+            }
+
+            double distance = ReactionEmojiDock.ActualHeight;
+            if (distance <= 0)
+            {
+                distance = 380;
+            }
+
+            _reactionEmojiDockStoryboard = BuildReactionEmojiDockSlide(open, distance);
+            _reactionEmojiDockStoryboard.Begin();
+            UpdateScrollToBottomButton();
+        }
+
+        private Storyboard BuildReactionEmojiDockSlide(bool open, double distance)
+        {
+            var slide = new DoubleAnimation
+            {
+                From = open ? distance : 0,
+                To = open ? 0 : distance,
+                Duration = new Duration(TimeSpan.FromMilliseconds(220)),
+                EasingFunction = new CubicEase { EasingMode = open ? EasingMode.EaseOut : EasingMode.EaseIn }
+            };
+            Storyboard.SetTarget(slide, ReactionEmojiDock);
+            Storyboard.SetTargetProperty(slide, "(UIElement.RenderTransform).(TranslateTransform.Y)");
+
+            var storyboard = new Storyboard();
+            storyboard.Children.Add(slide);
+
+            if (!open)
+            {
+                storyboard.Completed += ReactionEmojiDockHide_Completed;
+            }
+
+            return storyboard;
+        }
+
+        private void ReactionEmojiDockHide_Completed(object sender, object e)
+        {
+            if (_reactionEmojiDockOpen)
+            {
+                return;
+            }
+
+            if (ReactionEmojiDock != null)
+            {
+                ReactionEmojiDock.Visibility = Visibility.Collapsed;
+            }
+
+            if (ViewModel != null)
+            {
+                ViewModel.IsReactionDockOpen = false;
+            }
+
+            Bindings.Update();
         }
 
         private void ChatDetailView_Unloaded(object sender, RoutedEventArgs e)
@@ -403,6 +740,7 @@ namespace Unison.Uwp.Shell.Unison.Views
                 _serviceEventsAttached = false;
             }
 
+            DetachShellBackVisibility();
             _chatLoadCts?.Cancel();
             _chatLoadCts?.Dispose();
             _chatLoadCts = null;
@@ -442,9 +780,15 @@ namespace Unison.Uwp.Shell.Unison.Views
                 ApplyChatDetailInfoPane();
             }
 
+            if (ViewModel?.IsChatBackgroundPickerOpen == true)
+            {
+                ApplyChatBackgroundPickerPane();
+            }
+
             ApplyAttachTileSize(e.NewSize.Width);
             ApplyAttachMenuHeightCap(e.NewSize.Height);
             UpdateScrollToBottomButton();
+            SyncContactCallButtonsVisibility();
         }
 
         /// <summary>Largest a tile gets: the size Whatsapp drew them at on Windows Phone 8.</summary>
@@ -519,6 +863,12 @@ namespace Unison.Uwp.Shell.Unison.Views
                 ApplyChatDetailInfoPane();
             }
 
+            if (e.PropertyName == nameof(ChatDetailViewModel.IsChatBackgroundPickerOpen))
+            {
+                ApplyChatBackgroundPickerPane();
+                SyncBackgroundPickerBackRegistration();
+            }
+
             if (e.PropertyName == nameof(ChatDetailViewModel.IsRecording) ||
                 e.PropertyName == nameof(ChatDetailViewModel.IsGroupLockedForMessages) ||
                 e.PropertyName == nameof(ChatDetailViewModel.IsNoLongerGroupParticipant))
@@ -526,20 +876,93 @@ namespace Unison.Uwp.Shell.Unison.Views
                 UpdateScrollToBottomButton();
             }
 
+            if (e.PropertyName == nameof(ChatDetailViewModel.IsRecording) &&
+                ViewModel != null &&
+                ViewModel.IsRecording)
+            {
+                _ = PlayStartRecordingMicFlyAsync();
+            }
+        }
+
+        private void MicButton_ClickCaptureFlyOrigin(object sender, RoutedEventArgs e)
+        {
+            _pendingMicFlyOrigin = RecordingMicFlyAnimator.CaptureOriginCenter(MicButton, ChatDetailGrid);
+        }
+
+        private async Task PlayStartRecordingMicFlyAsync()
+        {
+            if (_micFlyRunning || !_pendingMicFlyOrigin.HasValue)
+            {
+                return;
+            }
+
+            _micFlyRunning = true;
+            Point origin = _pendingMicFlyOrigin.Value;
+            _pendingMicFlyOrigin = null;
+            try
+            {
+                await Task.Delay(16).ConfigureAwait(true);
+                RecordingOverlay?.UpdateLayout();
+                FontFamily iconFont = null;
+                try
+                {
+                    iconFont = Application.Current.Resources["IconFont"] as FontFamily;
+                }
+                catch
+                {
+                }
+
+                await RecordingMicFlyAnimator.PlayAsync(
+                    ChatDetailGrid,
+                    origin,
+                    RecordingMicIcon,
+                    iconFont,
+                    new SolidColorBrush(Colors.Red)).ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[ChatDetailView] Mic fly: " + ex.Message);
+                if (RecordingMicIcon != null)
+                {
+                    RecordingMicIcon.Opacity = 1;
+                }
+            }
+            finally
+            {
+                _micFlyRunning = false;
+            }
         }
 
         /// <summary>
         /// Minimal: info covers the chat, which stays laid out underneath. Extended+: fixed 400px column.
         /// Opening slides the pane in from the right; SizeChanged only reflows columns.
+        /// Do not bind x:Load to <see cref="ChatDetailViewModel.IsChatDetailInfoOpen"/> — that
+        /// unloads the host before the docked column can collapse (empty 400px gap).
         /// </summary>
         private void ApplyChatDetailInfoPane()
         {
-            if (ChatDetailInfoPaneHost == null || ChatColumn == null || InfoColumn == null)
+            if (ChatColumn == null || InfoColumn == null)
             {
                 return;
             }
 
             bool open = ViewModel?.IsChatDetailInfoOpen == true;
+            if (open)
+            {
+                EnsureChatDetailInfoHostLoaded();
+            }
+
+            if (ChatDetailInfoPaneHost == null)
+            {
+                if (!open)
+                {
+                    _chatDetailInfoPaneShown = false;
+                    ApplyChatDetailInfoColumns(IsAnySidePaneOpen());
+                }
+
+                return;
+            }
+
             var info = ViewModel?.ChatDetailInfo;
             bool member = info != null && info.IsGroupMember;
 
@@ -573,6 +996,8 @@ namespace Unison.Uwp.Shell.Unison.Views
             if (_chatDetailInfoPaneShown)
             {
                 _chatDetailInfoPaneShown = false;
+                // Reclaim the docked column immediately unless another side pane (theme) is open.
+                ApplyChatDetailInfoColumns(IsAnySidePaneOpen());
                 if (ShouldUseFullScreenChatInfo())
                 {
                     StopChatDetailInfoSlide();
@@ -584,8 +1009,19 @@ namespace Unison.Uwp.Shell.Unison.Views
                 return;
             }
 
-            ChatDetailInfoPaneHost.Visibility = Visibility.Collapsed;
-            ApplyChatDetailInfoColumns(open: false);
+            CompleteChatDetailInfoClose();
+        }
+
+        private void EnsureChatDetailInfoHostLoaded()
+        {
+            if (!IsChatDetailInfoHostLoaded)
+            {
+                IsChatDetailInfoHostLoaded = true;
+                Bindings.Update();
+            }
+
+            _infoPaneCache = ChatDetailInfoPaneHost
+                ?? FindName("ChatDetailInfoPaneHost") as FrameworkElement;
         }
 
         private void CompleteChatDetailInfoClose()
@@ -595,7 +1031,14 @@ namespace Unison.Uwp.Shell.Unison.Views
                 return;
             }
 
-            ChatDetailInfoPaneHost.Visibility = Visibility.Collapsed;
+            _chatDetailInfoPaneShown = false;
+            ApplyChatDetailInfoColumns(IsAnySidePaneOpen());
+
+            if (ChatDetailInfoPaneHost != null)
+            {
+                ChatDetailInfoPaneHost.Visibility = Visibility.Collapsed;
+            }
+
             if (ChatDetailInfoPanel != null)
             {
                 ChatDetailInfoPanel.Visibility = Visibility.Collapsed;
@@ -606,11 +1049,23 @@ namespace Unison.Uwp.Shell.Unison.Views
                 ChatDetailMemberInfoPanel.Visibility = Visibility.Collapsed;
             }
 
-            ApplyChatDetailInfoColumns(open: false);
             if (ChatDetailInfoSlideTransform != null)
             {
                 ChatDetailInfoSlideTransform.X = 0;
             }
+
+            if (IsChatDetailInfoHostLoaded)
+            {
+                IsChatDetailInfoHostLoaded = false;
+                _infoPaneCache = null;
+                Bindings.Update();
+            }
+        }
+
+        private bool IsAnySidePaneOpen()
+        {
+            return ViewModel?.IsChatDetailInfoOpen == true ||
+                   ViewModel?.IsChatBackgroundPickerOpen == true;
         }
 
         private void ApplyChatDetailInfoColumns(bool open)
@@ -621,6 +1076,7 @@ namespace Unison.Uwp.Shell.Unison.Views
                 : (cover ? "InfoFullScreen" : "InfoDocked");
             VisualStateManager.GoToState(this, state, false);
             PlaceChatDetailInfoHost(cover);
+            PlaceChatBackgroundPickerHost(cover);
 
             if (!open || cover)
             {
@@ -646,6 +1102,111 @@ namespace Unison.Uwp.Shell.Unison.Views
 
             Grid.SetColumn(ChatDetailInfoPaneHost, coverChat ? 0 : 1);
             Grid.SetColumnSpan(ChatDetailInfoPaneHost, coverChat ? 2 : 1);
+        }
+
+        private void PlaceChatBackgroundPickerHost(bool coverChat)
+        {
+            if (ChatBackgroundPickerPaneHost == null)
+            {
+                return;
+            }
+
+            Grid.SetColumn(ChatBackgroundPickerPaneHost, coverChat ? 0 : 1);
+            Grid.SetColumnSpan(ChatBackgroundPickerPaneHost, coverChat ? 2 : 1);
+            // Lateral divider only when docked beside the chat (not Minimal fullscreen cover).
+            bool dockedDivider = !coverChat && ViewModel?.IsChatBackgroundPickerOpen == true;
+            ChatBackgroundPickerPaneHost.BorderThickness = dockedDivider
+                ? new Thickness(1, 0, 0, 0)
+                : new Thickness(0);
+        }
+
+        /// <summary>
+        /// Conversation theme pane: same docked 400 / fullscreen cover rules as ChatDetailInfo.
+        /// </summary>
+        private void ApplyChatBackgroundPickerPane()
+        {
+            if (ChatColumn == null || InfoColumn == null)
+            {
+                return;
+            }
+
+            bool open = ViewModel?.IsChatBackgroundPickerOpen == true;
+            if (open)
+            {
+                EnsureChatBackgroundPickerHostLoaded();
+            }
+
+            if (ChatBackgroundPickerPaneHost == null)
+            {
+                if (!open)
+                {
+                    _chatBackgroundPickerPaneShown = false;
+                    ApplyChatDetailInfoColumns(IsAnySidePaneOpen());
+                }
+
+                return;
+            }
+
+            if (open)
+            {
+                ApplyChatDetailInfoColumns(open: true);
+                if (!_chatBackgroundPickerPaneShown)
+                {
+                    _chatBackgroundPickerPaneShown = true;
+                    ChatBackgroundPickerPaneHost.Visibility = Visibility.Visible;
+                }
+
+                return;
+            }
+
+            if (_chatBackgroundPickerPaneShown)
+            {
+                _chatBackgroundPickerPaneShown = false;
+                ApplyChatDetailInfoColumns(IsAnySidePaneOpen());
+                CompleteChatBackgroundPickerClose();
+                return;
+            }
+
+            CompleteChatBackgroundPickerClose();
+        }
+
+        private void EnsureChatBackgroundPickerHostLoaded()
+        {
+            if (!IsChatBackgroundPickerHostLoaded)
+            {
+                IsChatBackgroundPickerHostLoaded = true;
+                Bindings.Update();
+            }
+
+            _ = ChatBackgroundPickerPaneHost
+                ?? FindName("ChatBackgroundPickerPaneHost") as FrameworkElement;
+        }
+
+        private void CompleteChatBackgroundPickerClose()
+        {
+            if (ViewModel?.IsChatBackgroundPickerOpen == true)
+            {
+                return;
+            }
+
+            _chatBackgroundPickerPaneShown = false;
+            ApplyChatDetailInfoColumns(IsAnySidePaneOpen());
+
+            if (ChatBackgroundPickerPaneHost != null)
+            {
+                ChatBackgroundPickerPaneHost.Visibility = Visibility.Collapsed;
+            }
+
+            if (ChatBackgroundPickerSlideTransform != null)
+            {
+                ChatBackgroundPickerSlideTransform.X = 0;
+            }
+
+            if (IsChatBackgroundPickerHostLoaded)
+            {
+                IsChatBackgroundPickerHostLoaded = false;
+                Bindings.Update();
+            }
         }
 
         private void StopChatDetailInfoSlide()
@@ -781,7 +1342,7 @@ namespace Unison.Uwp.Shell.Unison.Views
         /// <summary>Closes fullscreen media or the info pane; returns true if consumed.</summary>
         public bool TryConsumeBack()
         {
-            if (TryCloseCameraPick() || TryCloseVideoViewer() || TryCloseImageViewer())
+            if (TryCloseVideoViewer() || TryCloseImageViewer())
             {
                 return true;
             }
@@ -789,6 +1350,12 @@ namespace Unison.Uwp.Shell.Unison.Views
             if (_attachMenuOpen)
             {
                 SetAttachMenuOpen(false);
+                return true;
+            }
+
+            if (_reactionEmojiDockOpen)
+            {
+                SetReactionEmojiDockOpen(false);
                 return true;
             }
 
@@ -802,6 +1369,18 @@ namespace Unison.Uwp.Shell.Unison.Views
                 return true;
             }
 
+            if (ViewModel?.IsSolidColorPickerOpen == true)
+            {
+                ViewModel.CloseSolidColorPicker();
+                return true;
+            }
+
+            if (ViewModel?.IsChatBackgroundPickerOpen == true)
+            {
+                ViewModel.CloseChatBackgroundPicker();
+                return true;
+            }
+
             if (ViewModel?.IsChatDetailInfoOpen == true)
             {
                 ViewModel.CloseChatDetailInfo();
@@ -809,6 +1388,45 @@ namespace Unison.Uwp.Shell.Unison.Views
             }
 
             return false;
+        }
+
+        private void SyncBackgroundPickerBackRegistration()
+        {
+            if (ViewModel?.IsChatBackgroundPickerOpen == true)
+            {
+                if (_backgroundPickerBack != null)
+                {
+                    return;
+                }
+
+                INavigator navigator = App.Services?.GetService<INavigator>();
+                if (navigator == null)
+                {
+                    return;
+                }
+
+                _backgroundPickerBack = navigator.PushLocalBack(() =>
+                {
+                    if (ViewModel?.IsSolidColorPickerOpen == true)
+                    {
+                        ViewModel.CloseSolidColorPicker();
+                        return true;
+                    }
+
+                    if (ViewModel?.IsChatBackgroundPickerOpen == true)
+                    {
+                        ViewModel.CloseChatBackgroundPicker();
+                        return true;
+                    }
+
+                    return false;
+                });
+            }
+            else
+            {
+                _backgroundPickerBack?.Dispose();
+                _backgroundPickerBack = null;
+            }
         }
 
         private void MessageListView_Loaded(object sender, RoutedEventArgs e)
@@ -1033,7 +1651,7 @@ namespace Unison.Uwp.Shell.Unison.Views
             _isLoadingMoreFromScroll = true;
             try
             {
-                string requestedJid = Jids.GetCanonicalJid(_activeChat.JID);
+                string requestedJid = Jids.PeekCanonicalJid(_activeChat.JID);
                 Debug.WriteLine($"[ChatDetailView] Loading more messages for {requestedJid}. Current: {_messages.Count}");
                 WriteTimelineDiagnostics(
                     "load-more-start",
@@ -1049,7 +1667,7 @@ namespace Unison.Uwp.Shell.Unison.Views
                     "; reachedStart=" + (result?.ReachedStart ?? false) +
                     "; detached=" + ViewModel.IsDetachedFromEnd);
                 if (_activeChat == null ||
-                    !string.Equals(Jids.GetCanonicalJid(_activeChat.JID), requestedJid, StringComparison.OrdinalIgnoreCase))
+                    !string.Equals(Jids.PeekCanonicalJid(_activeChat.JID), requestedJid, StringComparison.OrdinalIgnoreCase))
                 {
                     return;
                 }
@@ -1178,7 +1796,9 @@ namespace Unison.Uwp.Shell.Unison.Views
                 }
                 else if (string.Equals(tag, "headerVideoCall", StringComparison.Ordinal) && menuItem != null)
                 {
-                    menuItem.Visibility = compactHeader ? Visibility.Visible : Visibility.Collapsed;
+                    menuItem.Visibility = compactHeader && canVoiceCall
+                        ? Visibility.Visible
+                        : Visibility.Collapsed;
                 }
                 else if (string.Equals(tag, "archiveChat", StringComparison.Ordinal) && menuItem != null)
                 {
@@ -1204,24 +1824,90 @@ namespace Unison.Uwp.Shell.Unison.Views
             }
         }
 
-        private void UpdateEmptyBackButtonVisibility()
+        private void AttachShellBackVisibility()
         {
-            if (EmptyBackButton == null)
+            if (_shellBackHooked)
             {
                 return;
             }
 
-            bool narrow = false;
             try
             {
-                var shell = App.Services?.GetService<ShellViewModel>();
-                narrow = shell != null && shell.IsNarrowWindow;
+                _shellForBack = App.Services?.GetService<ShellViewModel>();
+            }
+            catch
+            {
+                _shellForBack = null;
+            }
+
+            if (_shellForBack == null)
+            {
+                UpdateChatBackButtonsVisibility();
+                return;
+            }
+
+            _shellForBack.PropertyChanged += Shell_PropertyChangedForBack;
+            _shellBackHooked = true;
+            UpdateChatBackButtonsVisibility();
+        }
+
+        private void DetachShellBackVisibility()
+        {
+            if (!_shellBackHooked)
+            {
+                return;
+            }
+
+            if (_shellForBack != null)
+            {
+                _shellForBack.PropertyChanged -= Shell_PropertyChangedForBack;
+            }
+
+            _shellForBack = null;
+            _shellBackHooked = false;
+        }
+
+        private void Shell_PropertyChangedForBack(object sender, PropertyChangedEventArgs e)
+        {
+            if (string.IsNullOrEmpty(e.PropertyName) ||
+                e.PropertyName == nameof(ShellViewModel.ShowChatDetailBackButton) ||
+                e.PropertyName == nameof(ShellViewModel.IsNarrowWindow))
+            {
+                UpdateChatBackButtonsVisibility();
+            }
+        }
+
+        /// <summary>
+        /// Header + empty-state back: only when <see cref="ShellViewModel.ShowChatDetailBackButton"/>
+        /// (narrow / handset). Wide dual-pane keeps the list visible — no arrow.
+        /// </summary>
+        private void UpdateChatBackButtonsVisibility()
+        {
+            bool show = false;
+            try
+            {
+                var shell = _shellForBack ?? App.Services?.GetService<ShellViewModel>();
+                show = shell != null && shell.ShowChatDetailBackButton;
             }
             catch
             {
             }
 
-            EmptyBackButton.Visibility = narrow ? Visibility.Visible : Visibility.Collapsed;
+            bool hasChat = ActiveChatGrid != null &&
+                           ActiveChatGrid.Visibility == Visibility.Visible;
+            if (BackButton != null)
+            {
+                BackButton.Visibility = show && hasChat
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+            }
+
+            if (EmptyBackButton != null)
+            {
+                EmptyBackButton.Visibility = show && !hasChat
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+            }
         }
 
         /// <summary>Invoked from <see cref="Templates.MessageTemplates"/> when a loaded image is tapped.</summary>
@@ -1310,7 +1996,7 @@ namespace Unison.Uwp.Shell.Unison.Views
 
         private void OpenImageViewer(ChatMessageViewModel messageVm)
         {
-            if (ImageViewerOverlay == null || App.Services == null)
+            if (App.Services == null)
             {
                 return;
             }
@@ -1324,11 +2010,17 @@ namespace Unison.Uwp.Shell.Unison.Views
                 return;
             }
 
+            UiViews.ImageViewerView overlay = EnsureImageViewer();
+            if (overlay == null)
+            {
+                return;
+            }
+
             var viewerVm = new ImageViewerViewModel(messageVm, share, files, _strings);
-            ImageViewerOverlay.CloseRequested -= ImageViewerOverlay_CloseRequested;
-            ImageViewerOverlay.ViewModel = viewerVm;
-            ImageViewerOverlay.CloseRequested += ImageViewerOverlay_CloseRequested;
-            ImageViewerOverlay.Visibility = Visibility.Visible;
+            overlay.CloseRequested -= ImageViewerOverlay_CloseRequested;
+            overlay.ViewModel = viewerVm;
+            overlay.CloseRequested += ImageViewerOverlay_CloseRequested;
+            overlay.Visibility = Visibility.Visible;
         }
 
         private void ImageViewerOverlay_CloseRequested(object sender, EventArgs e)
@@ -1338,88 +2030,16 @@ namespace Unison.Uwp.Shell.Unison.Views
 
         private bool TryCloseImageViewer()
         {
-            if (ImageViewerOverlay == null || ImageViewerOverlay.Visibility != Visibility.Visible)
+            UiViews.ImageViewerView overlay = _imageViewerCache ?? ImageViewerOverlay;
+            if (overlay == null || overlay.Visibility != Visibility.Visible)
             {
                 return false;
             }
 
-            ImageViewerOverlay.CloseRequested -= ImageViewerOverlay_CloseRequested;
-            ImageViewerOverlay.ViewModel = null;
-            ImageViewerOverlay.Visibility = Visibility.Collapsed;
-            return true;
-        }
-
-        private void ViewModel_CameraPickRequested(object sender, EventArgs e)
-        {
-            OpenCameraPick();
-        }
-
-        private void OpenCameraPick()
-        {
-            if (CameraPickPresenter == null)
-            {
-                return;
-            }
-
-            SetAttachMenuOpen(false);
-            TryCloseVideoViewer();
-            TryCloseImageViewer();
-
-            UiViews.CameraPickView overlay = EnsureCameraPickOverlay();
-            var pickVm = new CameraPickViewModel();
-            overlay.CloseRequested -= CameraPickOverlay_CloseRequested;
-            overlay.PhotoCaptured -= CameraPickOverlay_PhotoCaptured;
-            overlay.ViewModel = pickVm;
-            overlay.CloseRequested += CameraPickOverlay_CloseRequested;
-            overlay.PhotoCaptured += CameraPickOverlay_PhotoCaptured;
-            CameraPickPresenter.Visibility = Visibility.Visible;
-        }
-
-        private UiViews.CameraPickView EnsureCameraPickOverlay()
-        {
-            if (_cameraPickOverlay != null)
-            {
-                return _cameraPickOverlay;
-            }
-
-            _cameraPickOverlay = new UiViews.CameraPickView();
-            CameraPickPresenter.Content = _cameraPickOverlay;
-            return _cameraPickOverlay;
-        }
-
-        private void CameraPickOverlay_CloseRequested(object sender, EventArgs e)
-        {
-            TryCloseCameraPick();
-        }
-
-        private async void CameraPickOverlay_PhotoCaptured(object sender, CameraPhotoCapturedEventArgs e)
-        {
-            TryCloseCameraPick();
-            if (ViewModel == null || e?.Bytes == null)
-            {
-                return;
-            }
-
-            await ViewModel.AcceptCapturedPhotoAsync(e.Bytes);
-        }
-
-        private bool TryCloseCameraPick()
-        {
-            if (CameraPickPresenter == null || CameraPickPresenter.Visibility != Visibility.Visible)
-            {
-                return false;
-            }
-
-            if (_cameraPickOverlay != null)
-            {
-                _cameraPickOverlay.CloseRequested -= CameraPickOverlay_CloseRequested;
-                _cameraPickOverlay.PhotoCaptured -= CameraPickOverlay_PhotoCaptured;
-                _cameraPickOverlay.ViewModel = null;
-                CameraPickPresenter.Content = null;
-                _cameraPickOverlay = null;
-            }
-
-            CameraPickPresenter.Visibility = Visibility.Collapsed;
+            overlay.CloseRequested -= ImageViewerOverlay_CloseRequested;
+            overlay.ViewModel = null;
+            overlay.Visibility = Visibility.Collapsed;
+            UnloadImageViewerIfNeeded();
             return true;
         }
 
@@ -1523,7 +2143,7 @@ namespace Unison.Uwp.Shell.Unison.Views
 
         private void OpenVideoViewer(ChatMessageViewModel messageVm)
         {
-            if (VideoViewerOverlay == null || messageVm == null)
+            if (messageVm == null)
             {
                 return;
             }
@@ -1531,12 +2151,18 @@ namespace Unison.Uwp.Shell.Unison.Views
             TryCloseImageViewer();
             ViewModel?.StopAudioPlayback();
 
+            UiViews.VideoViewerView overlay = EnsureVideoViewer();
+            if (overlay == null)
+            {
+                return;
+            }
+
             var viewerVm = new VideoViewerViewModel(messageVm, _strings);
-            VideoViewerOverlay.CloseRequested -= VideoViewerOverlay_CloseRequested;
-            VideoViewerOverlay.ResolveSmtcMetadata = ResolveVideoSmtcMetadata;
-            VideoViewerOverlay.ViewModel = viewerVm;
-            VideoViewerOverlay.CloseRequested += VideoViewerOverlay_CloseRequested;
-            VideoViewerOverlay.Visibility = Visibility.Visible;
+            overlay.CloseRequested -= VideoViewerOverlay_CloseRequested;
+            overlay.ResolveSmtcMetadata = ResolveVideoSmtcMetadata;
+            overlay.ViewModel = viewerVm;
+            overlay.CloseRequested += VideoViewerOverlay_CloseRequested;
+            overlay.Visibility = Visibility.Visible;
         }
 
         private void ResolveVideoOrAudioSmtcMetadata(ChatMessage message, out string title, out string artist)
@@ -1583,15 +2209,17 @@ namespace Unison.Uwp.Shell.Unison.Views
 
         private bool TryCloseVideoViewer()
         {
-            if (VideoViewerOverlay == null || VideoViewerOverlay.Visibility != Visibility.Visible)
+            UiViews.VideoViewerView overlay = _videoViewerCache ?? VideoViewerOverlay;
+            if (overlay == null || overlay.Visibility != Visibility.Visible)
             {
                 return false;
             }
 
-            VideoViewerOverlay.CloseRequested -= VideoViewerOverlay_CloseRequested;
-            VideoViewerOverlay.ResolveSmtcMetadata = null;
-            VideoViewerOverlay.ViewModel = null;
-            VideoViewerOverlay.Visibility = Visibility.Collapsed;
+            overlay.CloseRequested -= VideoViewerOverlay_CloseRequested;
+            overlay.ResolveSmtcMetadata = null;
+            overlay.ViewModel = null;
+            overlay.Visibility = Visibility.Collapsed;
+            UnloadVideoViewerIfNeeded();
             return true;
         }
 
@@ -1622,12 +2250,12 @@ namespace Unison.Uwp.Shell.Unison.Views
             var contacts = Contacts;
             if (chat != null)
             {
-                string canonicalJid = Jids.GetCanonicalJid(chat.JID);
+                string canonicalJid = Jids.PeekCanonicalJid(chat.JID);
                 if (!string.IsNullOrWhiteSpace(canonicalJid) &&
                     !string.Equals(canonicalJid, chat.JID, StringComparison.OrdinalIgnoreCase))
                 {
                     var canonicalChat = ChatState?.Chats.FirstOrDefault(c =>
-                        string.Equals(Jids.GetCanonicalJid(c.JID), canonicalJid, StringComparison.OrdinalIgnoreCase));
+                        string.Equals(Jids.PeekCanonicalJid(c.JID), canonicalJid, StringComparison.OrdinalIgnoreCase));
                     if (canonicalChat != null)
                     {
                         chat = canonicalChat;
@@ -1642,8 +2270,8 @@ namespace Unison.Uwp.Shell.Unison.Views
                 // List rebuilds often replace ChatItem instances; only rebind the reference.
                 if (_activeChat != null &&
                     string.Equals(
-                        Jids.GetCanonicalJid(_activeChat.JID),
-                        Jids.GetCanonicalJid(chat.JID),
+                        Jids.PeekCanonicalJid(_activeChat.JID),
+                        Jids.PeekCanonicalJid(chat.JID),
                         StringComparison.OrdinalIgnoreCase))
                 {
                     if (!ReferenceEquals(_activeChat, chat))
@@ -1661,7 +2289,8 @@ namespace Unison.Uwp.Shell.Unison.Views
                             ApplyHeaderAvatar(chat);
                             ApplyHeaderActions(
                                 isGroup: chat.IsGroup || (chat.JID ?? string.Empty).EndsWith("@g.us", StringComparison.OrdinalIgnoreCase),
-                                visible: true);
+                                visible: true,
+                                showContactCalls: !chat.IsPersonal);
                         }
                     }
 
@@ -1671,7 +2300,6 @@ namespace Unison.Uwp.Shell.Unison.Views
 
             // After the same-chat return: the list re-reports the open chat after every reorder,
             // and that must not close a picture the user is looking at.
-            TryCloseCameraPick();
             TryCloseVideoViewer();
             TryCloseImageViewer();
 
@@ -1697,6 +2325,7 @@ namespace Unison.Uwp.Shell.Unison.Views
 
             // Bind only — roster/avatar enrich runs after NarrowDetail + ProgressBar paint.
             ViewModel?.BindActiveChatForOpen(chat);
+            ApplyChannelOpenChrome(chat);
 
             // A menu belongs to the conversation it was opened over, so a different one arriving
             // takes it down with everything else that was on screen.
@@ -1711,7 +2340,7 @@ namespace Unison.Uwp.Shell.Unison.Views
                 ClearTimelineMessages();
                 ActiveChatGrid.Visibility = Visibility.Collapsed;
                 EmptyStateGrid.Visibility = Visibility.Visible;
-                UpdateEmptyBackButtonVisibility();
+                UpdateChatBackButtonsVisibility();
                 PinnedMessageButton.Visibility = Visibility.Collapsed;
                 _displayedPinnedMessage = null;
                 _activePinnedMessages.Clear();
@@ -1736,10 +2365,7 @@ namespace Unison.Uwp.Shell.Unison.Views
             _activeChat.PropertyChanged += ActiveChat_PropertyChanged;
             ActiveChatGrid.Visibility = Visibility.Visible;
             EmptyStateGrid.Visibility = Visibility.Collapsed;
-            if (EmptyBackButton != null)
-            {
-                EmptyBackButton.Visibility = Visibility.Collapsed;
-            }
+            UpdateChatBackButtonsVisibility();
 
             ChatStatusText.Text = "";
             ChatStatusText.Opacity = 0;
@@ -1839,7 +2465,7 @@ namespace Unison.Uwp.Shell.Unison.Views
                     return;
                 }
 
-                string requestedJid = Jids.GetCanonicalJid(chat.JID);
+                string requestedJid = Jids.PeekCanonicalJid(chat.JID);
                 Debug.WriteLine($"[ChatDetailView] Loading messages for {requestedJid}");
 
                 List<ChatMessage> messages;
@@ -1856,7 +2482,7 @@ namespace Unison.Uwp.Shell.Unison.Views
                 }
 
                 if (token.IsCancellationRequested || _activeChat == null ||
-                    !string.Equals(Jids.GetCanonicalJid(_activeChat.JID), requestedJid, StringComparison.OrdinalIgnoreCase))
+                    !string.Equals(Jids.PeekCanonicalJid(_activeChat.JID), requestedJid, StringComparison.OrdinalIgnoreCase))
                 {
                     WriteChatOpenDiagnostics(
                         "aborted",
@@ -1902,11 +2528,14 @@ namespace Unison.Uwp.Shell.Unison.Views
                     ViewModel.SyncListStripFromTimeline(chat, requestedJid, visibleMessages);
                 }
 
+                // Prepare may have deferred receipts when ChatState had no tail yet.
+                _ = ViewModel.EnsurePendingMarkReadReceiptsAsync(chat);
+
                 if (chat.IsPersonal)
                 {
                     ViewModel.StopPresenceWatch();
                 }
-                else if (!_isWindowsMobile)
+                else
                 {
                     ViewModel.StartPresenceWatch(chat.JID);
                 }
@@ -1919,7 +2548,7 @@ namespace Unison.Uwp.Shell.Unison.Views
                 // ChangeView needs scroll enabled; lock is cleared in finally above.
                 if (!token.IsCancellationRequested &&
                     _activeChat != null &&
-                    string.Equals(Jids.GetCanonicalJid(_activeChat.JID), requestedJid, StringComparison.OrdinalIgnoreCase))
+                    string.Equals(Jids.PeekCanonicalJid(_activeChat.JID), requestedJid, StringComparison.OrdinalIgnoreCase))
                 {
                     ScrollToBottom();
                     _ = StickScrollToBottomOnOpenAsync(token);
@@ -1985,8 +2614,8 @@ namespace Unison.Uwp.Shell.Unison.Views
             }
 
             bool sameChat = string.Equals(
-                Jids.GetCanonicalJid(_activeChat.JID),
-                Jids.GetCanonicalJid(chat?.JID),
+                Jids.PeekCanonicalJid(_activeChat.JID),
+                Jids.PeekCanonicalJid(chat?.JID),
                 StringComparison.OrdinalIgnoreCase);
             return sameChat ? "same-chat-new-instance" : "chat-switched";
         }
@@ -2191,6 +2820,40 @@ namespace Unison.Uwp.Shell.Unison.Views
             }
         }
 
+        private void ApplyChannelOpenChrome(ChatItem chat)
+        {
+            if (MessageInput != null && ViewModel != null)
+            {
+                MessageInput.PlaceholderText = ViewModel.ComposerPlaceholderText;
+            }
+
+            bool isChannel = chat != null && chat.IsChannel;
+            Brush background = isChannel
+                ? (TryFindThemeBrush("ChatDetailChannelBackgroundBrush")
+                   ?? TryFindThemeBrush("ChatDetailBackgroundBrush"))
+                : TryFindThemeBrush("ChatDetailBackgroundBrush");
+            if (background != null && ActiveChatGrid != null)
+            {
+                ActiveChatGrid.Background = background;
+            }
+        }
+
+        private static Brush TryFindThemeBrush(string key)
+        {
+            try
+            {
+                if (Application.Current.Resources.ContainsKey(key))
+                {
+                    return Application.Current.Resources[key] as Brush;
+                }
+            }
+            catch
+            {
+            }
+
+            return null;
+        }
+
         private void ApplyHeaderAvatar(ChatItem chat)
         {
             if (chat == null || (HeaderAvatar == null && HeaderAnnouncementsAvatar == null))
@@ -2207,7 +2870,8 @@ namespace Unison.Uwp.Shell.Unison.Views
 
             if (HeaderAvatar != null)
             {
-                HeaderAvatar.IsGroup = isGroup;
+                HeaderAvatar.IsGroup = isGroup && !chat.IsChannel;
+                HeaderAvatar.IsChannel = chat.IsChannel;
                 HeaderAvatar.AvatarUrl = url;
                 HeaderAvatar.Visibility = announce ? Visibility.Collapsed : Visibility.Visible;
             }
@@ -2218,11 +2882,14 @@ namespace Unison.Uwp.Shell.Unison.Views
                 HeaderAnnouncementsAvatar.Visibility = announce ? Visibility.Visible : Visibility.Collapsed;
             }
 
-            ApplyHeaderActions(isGroup, visible: true);
+            ApplyHeaderActions(isGroup, visible: true, showContactCalls: !chat.IsPersonal);
         }
 
-        private void ApplyHeaderActions(bool isGroup, bool visible)
+        private bool _showContactCallButtons = true;
+
+        private void ApplyHeaderActions(bool isGroup, bool visible, bool showContactCalls = true)
         {
+            _showContactCallButtons = showContactCalls;
             if (ContactHeaderActions != null)
             {
                 ContactHeaderActions.Visibility = visible && !isGroup
@@ -2235,6 +2902,27 @@ namespace Unison.Uwp.Shell.Unison.Views
                 GroupHeaderActions.Visibility = visible && isGroup
                     ? Visibility.Visible
                     : Visibility.Collapsed;
+            }
+
+            SyncContactCallButtonsVisibility();
+        }
+
+        /// <summary>
+        /// Notes-to-self never shows voice/video. Re-applied after AdaptiveTrigger width flips.
+        /// </summary>
+        private void SyncContactCallButtonsVisibility()
+        {
+            Visibility callVisibility = _showContactCallButtons && !IsCompactHeaderCallLayout()
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            if (ContactVideoCallButton != null)
+            {
+                ContactVideoCallButton.Visibility = callVisibility;
+            }
+
+            if (ContactAudioCallButton != null)
+            {
+                ContactAudioCallButton.Visibility = callVisibility;
             }
         }
 
@@ -2287,7 +2975,7 @@ namespace Unison.Uwp.Shell.Unison.Views
             }
 
             string display = service != null
-                ? service.ResolveDisplayName(chat.JID, "header")
+                ? DirectChatHeaderName.Pick(service.ResolveDisplayName(chat.JID, "header"), chat.Name, chat.JID)
                 : chat.GetNameResolved(_strings);
             SetTitlePlain(display);
         }
@@ -2583,8 +3271,8 @@ namespace Unison.Uwp.Shell.Unison.Views
                 return;
             }
 
-            string activeCanonical = Jids.GetCanonicalJid(_activeChat.JID);
-            string updatedCanonical = Jids.GetCanonicalJid(updatedJid);
+            string activeCanonical = Jids.PeekCanonicalJid(_activeChat.JID);
+            string updatedCanonical = Jids.PeekCanonicalJid(updatedJid);
             if (!string.Equals(activeCanonical, updatedCanonical, StringComparison.OrdinalIgnoreCase))
             {
                 return;
@@ -2623,6 +3311,7 @@ namespace Unison.Uwp.Shell.Unison.Views
 
             bool sendBarVisible =
                 !_attachMenuOpen &&
+                !_reactionEmojiDockOpen &&
                 ViewModel?.IsRecording != true &&
                 ViewModel?.IsGroupLockedForMessages != true &&
                 ViewModel?.IsNoLongerGroupParticipant != true &&
@@ -2662,13 +3351,15 @@ namespace Unison.Uwp.Shell.Unison.Views
             }
 
             _isSyncingFromService = true;
-            string requestedJid = Jids.GetCanonicalJid(_activeChat.JID);
+            string requestedJid = Jids.PeekCanonicalJid(_activeChat.JID);
             try
             {
                 bool stickToBottom = IsFollowingTimelineEnd();
-                List<ChatMessage> serviceMessages = await MessagesFacade.LoadRecentMessagesForSyncAsync(requestedJid);
+                List<ChatMessage> serviceMessages = await MessagesFacade
+                    .LoadRecentMessagesForSyncAsync(requestedJid)
+                    .ConfigureAwait(false);
                 if (_activeChat == null ||
-                    !string.Equals(Jids.GetCanonicalJid(_activeChat.JID), requestedJid, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(Jids.PeekCanonicalJid(_activeChat.JID), requestedJid, StringComparison.OrdinalIgnoreCase) ||
                     serviceMessages == null || serviceMessages.Count == 0)
                 {
                     return;
@@ -2677,7 +3368,7 @@ namespace Unison.Uwp.Shell.Unison.Views
                 await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
                 {
                     if (_activeChat == null ||
-                        !string.Equals(Jids.GetCanonicalJid(_activeChat.JID), requestedJid, StringComparison.OrdinalIgnoreCase))
+                        !string.Equals(Jids.PeekCanonicalJid(_activeChat.JID), requestedJid, StringComparison.OrdinalIgnoreCase))
                     {
                         return;
                     }
@@ -2685,7 +3376,27 @@ namespace Unison.Uwp.Shell.Unison.Views
                     try
                     {
                         bool followingEnd = stickToBottom || IsFollowingTimelineEnd();
-                        bool changed = ViewModel.MergeTimelineFromService(serviceMessages, requestedJid, followingEnd);
+                        bool changed;
+                        if (HistoryListUiRefresh.ShouldReplaceTimelineOnHistorySync(
+                                _messages.Count,
+                                ViewModel.InitialUiMessageWindow))
+                        {
+                            var window = ChatDetailViewModel.TakeLastWindow(
+                                serviceMessages,
+                                ViewModel.InitialUiMessageWindow);
+                            ViewModel.StampGroupRemoteJid(window, requestedJid);
+                            ViewModel.ReplaceTimelineWindow(window);
+                            changed = true;
+                            followingEnd = true;
+                        }
+                        else
+                        {
+                            changed = ViewModel.MergeTimelineFromService(
+                                serviceMessages,
+                                requestedJid,
+                                followingEnd);
+                        }
+
                         UpdatePinnedBanner();
 
                         if (changed)
@@ -2824,7 +3535,7 @@ namespace Unison.Uwp.Shell.Unison.Views
                 _displayedPinnedIndex = 0;
                 PinnedMessageButton.Visibility = Visibility.Collapsed;
                 PinnedMessageTitleText.Text = LocalizedStrings.Get("ChatDetail_Pinned.Text");
-                PinnedMessagePreviewText.Text = string.Empty;
+                EmojiRichRuns.SetTextBlock(PinnedMessagePreviewText, string.Empty);
                 return;
             }
 
@@ -2851,9 +3562,17 @@ namespace Unison.Uwp.Shell.Unison.Views
             _displayedPinnedMessage = _activePinnedMessages[_displayedPinnedIndex];
             string preview = _displayedPinnedMessage.Caption;
             if (string.IsNullOrWhiteSpace(preview)) preview = _displayedPinnedMessage.Content;
-            PinnedMessagePreviewText.Text = string.IsNullOrWhiteSpace(preview)
-                ? "[Mídia]"
-                : preview.Replace("\r", " ").Replace("\n", " ");
+            // Mentions resolve to display names and emoji get the packaged face, but links stay
+            // inert: the banner is a Button whose tap jumps to the pinned message, and a live
+            // Hyperlink inside it would swallow that gesture.
+            EmojiRichRuns.SetTextBlock(
+                PinnedMessagePreviewText,
+                string.IsNullOrWhiteSpace(preview)
+                    ? "[Mídia]"
+                    : CommentRichService.FormatMentionsPlain(
+                        preview.Replace("\r", " ").Replace("\n", " "),
+                        _displayedPinnedMessage.MentionedJids,
+                        _displayedPinnedMessage.MentionLookup));
             PinnedMessageTitleText.Text = _activePinnedMessages.Count > 1
                 ? LocalizedStrings.Format("ChatDetail_PinnedIndex", _displayedPinnedIndex + 1, _activePinnedMessages.Count)
                 : LocalizedStrings.Get("ChatDetail_Pinned.Text");
@@ -3102,64 +3821,93 @@ namespace Unison.Uwp.Shell.Unison.Views
                 vm = ViewModel.CreateMessageVm(message);
             }
 
-            var flyout = new MenuFlyout();
-            MessageBubbleContextActions.Add(flyout, vm);
+            // One Flyout only: reaction bar + actions. A second MenuFlyout dismisses reactions.
+            Flyout surface = null;
+            Action dismiss = () =>
+            {
+                try
+                {
+                    surface?.Hide();
+                }
+                catch
+                {
+                }
+            };
+
+            var actions = new StackPanel();
+            MessageBubbleContextActions.AddButtons(actions, vm, dismiss);
+            MessageBubbleContextActions.AddSeparator(actions);
             if (message.IsPinned)
             {
-                AddPinAction(
-                    flyout,
+                AddPinActionButton(
+                    actions,
                     vm,
                     LocalizedStrings.Get("ChatDetail_UnpinMessage", "Unpin message"),
                     false,
-                    0);
+                    0,
+                    dismiss);
             }
             else
             {
-                AddPinAction(
-                    flyout,
+                AddPinActionButton(
+                    actions,
                     vm,
                     LocalizedStrings.Get("ChatDetail_PinFor24Hours", "Pin for 24 hours"),
                     true,
-                    86400);
-                AddPinAction(
-                    flyout,
+                    86400,
+                    dismiss);
+                AddPinActionButton(
+                    actions,
                     vm,
                     LocalizedStrings.Get("ChatDetail_PinFor7Days", "Pin for 7 days"),
                     true,
-                    604800);
-                AddPinAction(
-                    flyout,
+                    604800,
+                    dismiss);
+                AddPinActionButton(
+                    actions,
                     vm,
                     LocalizedStrings.Get("ChatDetail_PinFor30Days", "Pin for 30 days"),
                     true,
-                    2592000);
+                    2592000,
+                    dismiss);
             }
-            // The one-argument FlyoutBase.ShowAt overload requires Windows 10 1809.
-            // Windows 10 Mobile 15063 supports the original MenuFlyout overload.
-            flyout.ShowAt(anchor, new Windows.Foundation.Point(
-                Math.Max(0, anchor.ActualWidth / 2),
-                Math.Max(0, anchor.ActualHeight / 2)));
+
+            Border chrome = MessageBubbleContextActions.WrapActionsHost(actions);
+            surface = MessageReactionContextChrome.Show(
+                anchor,
+                message,
+                ViewModel,
+                chrome,
+                openFullPicker: OpenReactionEmojiDock);
         }
 
-        private void AddPinAction(MenuFlyout flyout, ChatMessageViewModel vm, string label, bool pin, uint durationSeconds)
+        private void AddPinActionButton(
+            Panel panel,
+            ChatMessageViewModel vm,
+            string label,
+            bool pin,
+            uint durationSeconds,
+            Action dismiss)
         {
-            var item = new MenuFlyoutItem { Text = label };
-            item.Click += async (s, e) =>
-            {
-                if (vm?.Model == null)
+            panel.Children.Add(MessageBubbleContextActions.ActionButton(
+                label,
+                "\uE840",
+                async () =>
                 {
-                    return;
-                }
+                    dismiss?.Invoke();
+                    if (vm?.Model == null)
+                    {
+                        return;
+                    }
 
-                if (string.IsNullOrWhiteSpace(vm.Model.RemoteJid) && _activeChat != null)
-                {
-                    vm.Model.RemoteJid = _activeChat.JID;
-                }
+                    if (string.IsNullOrWhiteSpace(vm.Model.RemoteJid) && _activeChat != null)
+                    {
+                        vm.Model.RemoteJid = _activeChat.JID;
+                    }
 
-                await vm.SetPinnedAsync(pin, durationSeconds);
-                UpdatePinnedBanner();
-            };
-            flyout.Items.Add(item);
+                    await vm.SetPinnedAsync(pin, durationSeconds);
+                    UpdatePinnedBanner();
+                }));
         }
 
         /// <summary>Play / resume / pause — ViewModel + IChatAudioPlaybackService.</summary>
@@ -3414,11 +4162,19 @@ namespace Unison.Uwp.Shell.Unison.Views
                     (_activeChat.IsGroup ||
                      (!string.IsNullOrWhiteSpace(_activeChat.JID) &&
                       _activeChat.JID.IndexOf("@g.us", StringComparison.OrdinalIgnoreCase) >= 0));
+                bool isChannel = _activeChat != null &&
+                    (_activeChat.IsChannel ||
+                     (!string.IsNullOrWhiteSpace(_activeChat.JID) &&
+                      _activeChat.JID.IndexOf("@newsletter", StringComparison.OrdinalIgnoreCase) >= 0));
 
                 // Loop every ~90s while this chat stays open (cancel on leave / Unloaded).
                 while (!ct.IsCancellationRequested)
                 {
-                    if (isGroup)
+                    if (isChannel)
+                    {
+                        await AnimateChannelStatusSequenceAsync(statusText, ct);
+                    }
+                    else if (isGroup)
                     {
                         await AnimateGroupStatusSequenceAsync(statusText, ct);
                     }
@@ -3445,6 +4201,62 @@ namespace Unison.Uwp.Shell.Unison.Views
             catch (Exception ex)
             {
                 Debug.WriteLine("[ChatDetailView] Presence animation: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Channel: hint → "{0} followers" → fade out (then the outer loop waits ~90s).
+        /// </summary>
+        private async Task AnimateChannelStatusSequenceAsync(string statusText, CancellationToken ct)
+        {
+            try
+            {
+                if (ct.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                string hint = !string.IsNullOrWhiteSpace(statusText)
+                    ? statusText
+                    : (_strings != null
+                        ? _strings.Get("ChatDetail_SelectForChannelInfo", "tap here for channel info")
+                        : "tap here for channel info");
+
+                ChatStatusText.Text = hint;
+                AnimateSlideUp();
+                AnimateFadeIn(ChatStatusText);
+
+                await Task.Delay(5000, ct);
+                if (ct.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                AnimateFadeOut(ChatStatusText);
+                await Task.Delay(250, ct);
+                if (ct.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                string followers = ViewModel?.FormatChannelFollowersSummary(_activeChat);
+                if (!string.IsNullOrWhiteSpace(followers))
+                {
+                    ChatStatusText.Text = followers;
+                    AnimateFadeIn(ChatStatusText);
+
+                    await Task.Delay(6000, ct);
+                    if (ct.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    AnimateFadeOut(ChatStatusText);
+                    await Task.Delay(250, ct);
+                }
+            }
+            catch (OperationCanceledException)
+            {
             }
         }
 

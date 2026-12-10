@@ -22,14 +22,15 @@ namespace Unison.WhatsAppClient.Messages
     public sealed class IncomingMessagePump :
         IIncomingPumpDrainHost,
         IHandleDecryptedMessageHost,
-        IIncomingMessageEnqueueHost
+        IIncomingMessageEnqueueHost,
+        IIncomingPumpControl
     {
         private readonly IncomingMessageQueue<IncomingDecryptedNotifyRequest> _queue =
             new IncomingMessageQueue<IncomingDecryptedNotifyRequest>(
                 message => message.IsOffline,
                 message => message.MessageId);
 
-        private readonly Func<IMessageService> _resolveMessages;
+        private readonly Func<IMessageWireIngress> _resolveMessages;
         private readonly IRuntimeDiagnostics _diagnostics;
         private readonly Action _onMessageApplied;
 
@@ -37,7 +38,7 @@ namespace Unison.WhatsAppClient.Messages
         private long _appliedCount;
 
         public IncomingMessagePump(
-            Func<IMessageService> resolveMessages,
+            Func<IMessageWireIngress> resolveMessages,
             IRuntimeDiagnostics diagnostics = null,
             Action onMessageApplied = null)
         {
@@ -156,6 +157,9 @@ namespace Unison.WhatsAppClient.Messages
         int IIncomingPumpDrainHost.LiveTimeoutMilliseconds =>
             IncomingPumpDrainDispatch.DefaultLiveTimeoutMilliseconds;
 
+        int IIncomingPumpDrainHost.RouteSlowWarnMilliseconds =>
+            IncomingPumpDrainDispatch.DefaultRouteSlowWarnMilliseconds;
+
         bool IIncomingPumpDrainHost.TryTakeNext(int generation, DateTime utcNow)
         {
             IncomingDecryptedNotifyRequest next;
@@ -226,6 +230,17 @@ namespace Unison.WhatsAppClient.Messages
                 "; stage=" + stage +
                 "; timeoutMs=" + timeoutMs);
 
+        void IIncomingPumpDrainHost.LogRouteSlow(
+            string messageId,
+            string stage,
+            int elapsedMs) =>
+            _diagnostics?.Write(
+                "messages",
+                "route-slow",
+                "id=" + (messageId ?? "<none>") +
+                "; stage=" + stage +
+                "; elapsedMs=" + elapsedMs);
+
         void IIncomingPumpDrainHost.ObserveLateHandleFault(Task handleTask, string messageId)
         {
             if (handleTask == null)
@@ -293,7 +308,7 @@ namespace Unison.WhatsAppClient.Messages
         Task IHandleDecryptedMessageHost.NotifyIncomingDecryptedAsync(
             IncomingDecryptedNotifyRequest request)
         {
-            IMessageService messages = _resolveMessages();
+            IMessageWireIngress messages = _resolveMessages();
             if (messages == null)
             {
                 return Task.CompletedTask;

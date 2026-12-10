@@ -9,6 +9,8 @@ using System;
 using System.Threading.Tasks;
 using Unison.Baileys.Client;
 using Unison.Core.Contracts;
+using Unison.Core.Contracts.Tuning;
+using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Helpers;
 using Unison.Socket.Signal;
 using Unison.Uwp.Client;
@@ -20,13 +22,28 @@ namespace Unison.Uwp.Services.WhatsApp
     {
         private readonly IWhatsAppTransportFactory _transports;
         private readonly ISystemInfoProvider _systemInfo;
+        private readonly ProfilePictureQueryCache _pictureCache;
+        private readonly ISocketBootstrapTuning _bootstrap;
+        private readonly IRuntimeDiagnostics _diagnostics;
+        private readonly ICallService _calls;
+        private readonly IWaWebClientVersionService _waWebVersion;
 
         public UwpConnectionSocketSessionFactory(
             IWhatsAppTransportFactory transports,
-            ISystemInfoProvider systemInfo)
+            ISystemInfoProvider systemInfo,
+            ProfilePictureQueryCache pictureCache,
+            ISocketBootstrapTuning bootstrap,
+            IRuntimeDiagnostics diagnostics,
+            ICallService calls,
+            IWaWebClientVersionService waWebVersion)
         {
+            _calls = calls ?? throw new ArgumentNullException(nameof(calls));
             _transports = transports ?? throw new ArgumentNullException(nameof(transports));
             _systemInfo = systemInfo ?? throw new ArgumentNullException(nameof(systemInfo));
+            _pictureCache = pictureCache ?? throw new ArgumentNullException(nameof(pictureCache));
+            _bootstrap = bootstrap ?? throw new ArgumentNullException(nameof(bootstrap));
+            _diagnostics = diagnostics ?? throw new ArgumentNullException(nameof(diagnostics));
+            _waWebVersion = waWebVersion ?? throw new ArgumentNullException(nameof(waWebVersion));
         }
 
         public object CreateAndWire(ConnectionSocketSessionRequest request)
@@ -44,23 +61,39 @@ namespace Unison.Uwp.Services.WhatsApp
                     nameof(request));
             }
 
+            var auth = request.AuthState as AuthState;
+            if (auth == null)
+            {
+                throw new ArgumentException("AuthState must be a Baileys AuthState.", nameof(request));
+            }
+
             var bridge = new SocketBridge(
-                request.AuthState,
+                auth,
                 request.SharedKeyStore as FileKeyStore,
                 request.ReuseLoadedKeyState,
-                request.LidMappings as LidMappingStore);
+                request.LidMappings as LidMappingStore,
+                _pictureCache,
+                _bootstrap.InitialPreKeyUploadCount);
+
+            int[] waVersion = _waWebVersion.ResolveForConnect();
+            bridge.ApplyWaWebClientVersion(waVersion);
+            _diagnostics.Write(
+                "connection",
+                "wa-web-version-applied",
+                "version=" + string.Join(".", Array.ConvertAll(waVersion, v => v.ToString())));
 
             SocketBridgeRemoteHooks.Attach(
                 bridge,
                 owner.ChatsFacade,
-                owner.ContactsFacade,
-                owner.MessagesFacade,
-                owner.Groups,
+                owner.Contacts,
+                owner.Messages,
+                owner.GroupFacade,
+                _calls,
                 owner.ResolveSentMessageForRetryAsync);
 
             SocketEventHandlerWiring.Attach(bridge, owner);
 
-            RuntimeDiagnosticsService.Instance.Write(
+            _diagnostics.Write(
                 "connection",
                 "socket-rewrite-enabled",
                 "transport=" + bridge.TransportName);
@@ -105,7 +138,7 @@ namespace Unison.Uwp.Services.WhatsApp
             // Mobile must open StreamSocket first (broker / SocketActivity). Experiment on →
             // PreferStreamSocketOnMobile; factory journals so a MessageWebSocket-only mobile
             // path cannot ship silently.
-            RuntimeDiagnosticsService.Instance.Write(
+            _diagnostics.Write(
                 "transport",
                 "connect-attempt-plan",
                 "mobile=" + mobile +

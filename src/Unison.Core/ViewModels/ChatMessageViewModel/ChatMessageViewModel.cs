@@ -148,6 +148,10 @@ namespace Unison.Core.ViewModels
 
             CopyCommand = new RelayCommand(CopyText, () => !string.IsNullOrWhiteSpace(CopyableText));
             ReplyCommand = new RelayCommand(() => ReplyRequested?.Invoke(this, EventArgs.Empty));
+            CallBackCommand = new RelayCommand(() => CallBackRequested?.Invoke(this, EventArgs.Empty));
+            ViewDeletedContentCommand = new RelayCommand(
+                () => _ = ViewDeletedContentAsync(),
+                () => IsRevoked && _dialogs != null);
             ForwardCommand = new RelayCommand(
                 () =>
                 {
@@ -259,6 +263,7 @@ namespace Unison.Core.ViewModels
                 name == nameof(ChatMessage.Kind))
             {
                 (CopyCommand as RelayCommand)?.RaiseCanExecuteChanged();
+                RaiseCore(nameof(ReplyDockPreviewText));
             }
 
             if (name == nameof(ChatMessage.IsFromMe) ||
@@ -270,6 +275,7 @@ namespace Unison.Core.ViewModels
                 (DeleteCommand as RelayCommand)?.RaiseCanExecuteChanged();
                 (DeleteForMeCommand as RelayCommand)?.RaiseCanExecuteChanged();
                 (DeleteForEveryoneCommand as RelayCommand)?.RaiseCanExecuteChanged();
+                (ViewDeletedContentCommand as RelayCommand)?.RaiseCanExecuteChanged();
             }
 
             if (name == nameof(ChatMessage.MentionedJids))
@@ -282,6 +288,14 @@ namespace Unison.Core.ViewModels
                 RaiseCore(nameof(IsForwarded));
                 RaiseCore(nameof(ShowForwardedLabel));
                 RaiseCore(nameof(ForwardedLabelText));
+            }
+
+            if (name == nameof(ChatMessage.ViewCount) ||
+                name == nameof(ChatMessage.ShowViewCount) ||
+                name == nameof(ChatMessage.ViewCountText))
+            {
+                RaiseCore(nameof(ShowViewCount));
+                RaiseCore(nameof(ViewCountText));
             }
 
             if (name == nameof(ChatMessage.ShowQuotedAuthorLink))
@@ -320,11 +334,30 @@ namespace Unison.Core.ViewModels
             if (IsGroupJoinProperty(name))
             {
                 Raise(nameof(IsGroupJoin));
+                Raise(nameof(IsCallEvent));
+            }
+
+            if (IsCallEventProperty(name))
+            {
+                Raise(nameof(IsCallEvent));
+                Raise(nameof(IsCallVideo));
+                Raise(nameof(IsMissedCall));
+                Raise(nameof(CallTitle));
+                Raise(nameof(CallSubtitle));
+                Raise(nameof(HasCallSubtitle));
+                Raise(nameof(CallGlyph));
             }
 
             if (IsAudioProperty(name))
             {
                 RaiseAudioModelUiChanged();
+            }
+
+            if (name == nameof(ChatMessage.LocalMediaBatchId) ||
+                name == nameof(ChatMessage.LocalMediaBatchIndex) ||
+                name == nameof(ChatMessage.LocalMediaBatchCount))
+            {
+                RaiseCore(nameof(IsGalleryItem), nameof(GalleryPositionLabel));
             }
         }
 
@@ -423,6 +456,17 @@ namespace Unison.Core.ViewModels
             name == nameof(ChatMessage.GroupJoinPhone) ||
             name == nameof(ChatMessage.Kind);
 
+        private static bool IsCallEventProperty(string name) =>
+            name == nameof(ChatMessage.IsCallEvent) ||
+            name == nameof(ChatMessage.IsCallVideo) ||
+            name == nameof(ChatMessage.IsMissedCall) ||
+            name == nameof(ChatMessage.CallChromeKind) ||
+            name == nameof(ChatMessage.CallDurationSeconds) ||
+            name == nameof(ChatMessage.CallTitle) ||
+            name == nameof(ChatMessage.CallSubtitle) ||
+            name == nameof(ChatMessage.CallGlyph) ||
+            name == nameof(ChatMessage.Kind);
+
         private static bool IsAudioProperty(string name) =>
             name == nameof(ChatMessage.NeedsAudioDownload) ||
             name == nameof(ChatMessage.CanDownloadAudio) ||
@@ -468,6 +512,15 @@ namespace Unison.Core.ViewModels
         /// <summary>Reply to this bubble. The conversation opens the composer bar.</summary>
         public ICommand ReplyCommand { get; }
 
+        /// <summary>Call-back from a call-event bubble (host shows confirm dialog).</summary>
+        public ICommand CallBackCommand { get; }
+
+        /// <summary>
+        /// Eye on a revoked bubble: shows the retained original body, or explains that the
+        /// message arrived already deleted when nothing was ever stored.
+        /// </summary>
+        public ICommand ViewDeletedContentCommand { get; }
+
         /// <summary>Forward this bubble. The shell opens the people picker titled Forward.</summary>
         public ICommand ForwardCommand { get; }
 
@@ -481,6 +534,8 @@ namespace Unison.Core.ViewModels
         public ICommand DeleteForEveryoneCommand { get; }
 
         public event EventHandler ReplyRequested;
+
+        public event EventHandler CallBackRequested;
 
         public event EventHandler ForwardRequested;
 
@@ -585,6 +640,10 @@ namespace Unison.Core.ViewModels
 
         public string StatusCheckmarkUri => Model.StatusCheckmarkUri;
         public string StatusGlyph => Model.StatusGlyph;
+
+        public bool ShowViewCount => Model.ShowViewCount;
+
+        public string ViewCountText => Model.ViewCountText;
         public bool HasStatusCheckmark => Model.HasStatusCheckmark;
         public bool IsReadStatus => Model.IsReadStatus;
         public bool ShowReadStatusCheckmark => Model.ShowReadStatusCheckmark;
@@ -1028,6 +1087,17 @@ namespace Unison.Core.ViewModels
 
         public string ImageUri => Model.ImageUri;
 
+        public bool IsGalleryItem =>
+            Model.IsFromMe &&
+            !string.IsNullOrWhiteSpace(Model.LocalMediaBatchId) &&
+            Model.LocalMediaBatchCount > 1 &&
+            Model.LocalMediaBatchIndex >= 0 &&
+            Model.LocalMediaBatchIndex < Model.LocalMediaBatchCount;
+
+        public string GalleryPositionLabel => IsGalleryItem
+            ? (Model.LocalMediaBatchIndex + 1) + "/" + Model.LocalMediaBatchCount
+            : string.Empty;
+
         /// <summary>Local picture for a minimized reply chrome. Thumbnail when the full file is not here.</summary>
         public string PreviewImageUri
         {
@@ -1063,6 +1133,40 @@ namespace Unison.Core.ViewModels
         public bool ShowStickerError => Model.ShowStickerError;
         public bool ShowStickerLoading => Model.ShowStickerLoading;
         public string Caption => Model.Caption;
+
+        /// <summary>
+        /// Reply compose bar preview: caption, else a localized Photo/Video/Gif label, else content.
+        /// Keeps the dock readable when media has no caption (plain Caption binding looked empty).
+        /// </summary>
+        public string ReplyDockPreviewText
+        {
+            get
+            {
+                if (!string.IsNullOrWhiteSpace(Caption))
+                {
+                    return Caption;
+                }
+
+                if (IsImage || Kind == ChatMessageKind.Image)
+                {
+                    return _strings?.Get("ChatList_PreviewPhoto", "Photo") ?? "Photo";
+                }
+
+                if (IsVideo || Kind == ChatMessageKind.Video || Kind == ChatMessageKind.Gif)
+                {
+                    return Kind == ChatMessageKind.Gif
+                        ? (_strings?.Get("ChatList_PreviewGif", "GIF") ?? "GIF")
+                        : (_strings?.Get("ChatList_PreviewVideo", "Video") ?? "Video");
+                }
+
+                if (!string.IsNullOrWhiteSpace(Content))
+                {
+                    return Content;
+                }
+
+                return string.Empty;
+            }
+        }
 
         private string CopyableText
         {
@@ -1389,6 +1493,28 @@ namespace Unison.Core.ViewModels
         public bool IsContact => Model.IsContact;
 
         public bool IsGroupJoin => Model.IsGroupJoin;
+
+        public bool IsCallEvent => Model.IsCallEvent;
+
+        public bool IsCallVideo => Model.IsCallVideo;
+
+        public bool IsMissedCall => Model.IsMissedCall;
+
+        public string CallTitle =>
+            !string.IsNullOrWhiteSpace(Model.CallTitle)
+                ? Model.CallTitle
+                : (Model.Content ?? string.Empty);
+
+        public string CallSubtitle => Model.CallSubtitle ?? string.Empty;
+
+        public bool HasCallSubtitle => !string.IsNullOrWhiteSpace(Model.CallSubtitle);
+
+        public string CallGlyph =>
+            !string.IsNullOrEmpty(Model.CallGlyph)
+                ? Model.CallGlyph
+                : Unison.Core.Helpers.Calls.CallDirectionGlyphs.For(
+                    Model.IsFromMe ? CallDirection.Outgoing : CallDirection.Incoming,
+                    Model.IsCallVideo);
 
         public string ContactCardDisplayName
         {

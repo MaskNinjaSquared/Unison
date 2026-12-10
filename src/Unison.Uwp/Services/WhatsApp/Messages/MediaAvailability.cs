@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Threading.Tasks;
 using Proto;
@@ -31,6 +31,7 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
         private readonly MediaDerivationService _derivation;
         private readonly MediaDownloadGate _gate;
         private readonly IChatCatalogPersistence _catalog;
+        private readonly IMediaSocketDownload _baileysMedia;
 
         public MediaAvailability(
             IConnectionService connection,
@@ -42,7 +43,8 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
             IMediaCache cache,
             MediaDerivationService derivation,
             MediaDownloadGate gate,
-            IChatCatalogPersistence catalog)
+            IChatCatalogPersistence catalog,
+            IMediaSocketDownload baileysMedia = null)
         {
             _connection = connection ?? throw new ArgumentNullException(nameof(connection));
             _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
@@ -54,6 +56,7 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
             _cache = cache ?? throw new ArgumentNullException(nameof(cache));
             _derivation = derivation ?? throw new ArgumentNullException(nameof(derivation));
             _gate = gate ?? throw new ArgumentNullException(nameof(gate));
+            _baileysMedia = baileysMedia;
         }
 
         public async Task<string> EnsureAudioAsync(ChatMessage message)
@@ -213,12 +216,7 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
                     return await EnsureWebPDisplayUriAsync(message);
                 }
 
-                var bytes = await DownloadAsync(
-                    plan.Url,
-                    plan.DirectPath,
-                    plan.MediaKey,
-                    plan.MediaType,
-                    plan.ExpectedSha256);
+                byte[] bytes = await DownloadImageBytesAsync(message, plan, isSticker);
                 string uri = await SaveImageBytesForDisplayAsync(bytes, plan.FileBase, plan.MimeType);
                 if (string.IsNullOrWhiteSpace(uri))
                 {
@@ -240,8 +238,17 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
                 await RememberAsync(message);
                 return uri;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                Debug.WriteLine(string.Format(
+                    "[Media/ensure-image] failed id={0} hasKey={1} hasPath={2} hasUrl={3} jid={4}: {5}",
+                    message.Id ?? "?",
+                    plan.HasKey,
+                    !string.IsNullOrWhiteSpace(plan.DirectPath),
+                    !string.IsNullOrWhiteSpace(plan.Url),
+                    message.RemoteJid ?? "?",
+                    ex.Message));
+
                 if (isSticker)
                 {
                     message.IsStickerFailed = true;
@@ -254,6 +261,49 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
             {
                 _gate.Release();
             }
+        }
+
+        /// <summary>
+        /// Prefers Baileys <c>DownloadMediaUseCase</c> (CDN + phone retry for DM/group).
+        /// Channels skip phone retry. Falls back to plain HTTP when the media module is down.
+        /// </summary>
+        private async Task<byte[]> DownloadImageBytesAsync(
+            ChatMessage message,
+            MediaDownloadPlan plan,
+            bool isSticker)
+        {
+            bool newsletter = JidHelper.IsNewsletterJid(message.RemoteJid);
+            if (_baileysMedia != null)
+            {
+                try
+                {
+                    byte[] viaBaileys = await _baileysMedia.TryDownloadImageOrStickerAsync(
+                        message,
+                        isSticker,
+                        allowPhoneRetry: !newsletter);
+                    if (viaBaileys != null && viaBaileys.Length > 0)
+                    {
+                        return viaBaileys;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine(
+                        "[Media/ensure-image] Baileys download failed: " + ex.Message +
+                        (newsletter ? " (channel; no phone retry)" : " — falling back to plain HTTP"));
+                    if (newsletter)
+                    {
+                        throw;
+                    }
+                }
+            }
+
+            return await DownloadAsync(
+                plan.Url,
+                plan.DirectPath,
+                plan.MediaKey,
+                plan.MediaType,
+                plan.ExpectedSha256);
         }
 
         public async Task<string> EnsureVideoAsync(ChatMessage message)
@@ -624,7 +674,7 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
             string messageId,
             string chatJid)
         {
-            if (chatMessage == null || imageMessage == null || !_sessions.IsTransportReady)
+            if (chatMessage == null || imageMessage == null)
             {
                 return;
             }
@@ -635,30 +685,30 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
                 imageMessage.FileEncSha256 != null ? imageMessage.FileEncSha256.ToByteArray() : null,
                 messageId);
 
-            if (imageMessage.JpegThumbnail != null &&
-                imageMessage.JpegThumbnail.Length > 0 &&
-                string.IsNullOrWhiteSpace(chatMessage.ThumbnailUri))
-            {
-                try
-                {
-                    string thumbUri = await SaveCachedImageAsync(
-                        imageMessage.JpegThumbnail.ToByteArray(),
-                        mediaKeyId + "_thumb",
-                        "image/jpeg");
-                    if (!string.IsNullOrWhiteSpace(thumbUri))
-                    {
-                        chatMessage.ThumbnailUri = thumbUri;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    WhatsAppService.Log($"[WhatsAppService] Image jpegThumbnail save failed for {messageId}: {ex.Message}");
-                }
-            }
+            bool wroteThumb = await TrySaveImageJpegThumbnailAsync(
+                chatMessage,
+                imageMessage,
+                mediaKeyId,
+                messageId);
 
             if (!string.IsNullOrWhiteSpace(chatMessage.ImageUri))
             {
-                await EnsureWebPDisplayUriAsync(chatMessage);
+                if (_sessions.IsTransportReady)
+                {
+                    await EnsureWebPDisplayUriAsync(chatMessage);
+                }
+
+                return;
+            }
+
+            // Embedded thumb is enough for the bubble until the socket can download.
+            if (!_sessions.IsTransportReady)
+            {
+                if (wroteThumb)
+                {
+                    await RememberLiveAsync(chatJid, chatMessage);
+                }
+
                 return;
             }
 
@@ -696,22 +746,8 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
                     }
                 }
 
-                if (imageMessage.JpegThumbnail != null && imageMessage.JpegThumbnail.Length > 0)
-                {
-                    string thumbUri = await SaveCachedImageAsync(
-                        imageMessage.JpegThumbnail.ToByteArray(),
-                        mediaKeyId + "_thumb",
-                        "image/jpeg");
-                    if (!string.IsNullOrWhiteSpace(thumbUri))
-                    {
-                        chatMessage.ThumbnailUri = thumbUri;
-                        await RememberLiveAsync(chatJid, chatMessage);
-                    }
-                }
-                else
-                {
-                    await RememberLiveAsync(chatJid, chatMessage);
-                }
+                await TrySaveImageJpegThumbnailAsync(chatMessage, imageMessage, mediaKeyId, messageId);
+                await RememberLiveAsync(chatJid, chatMessage);
             }
             finally
             {
@@ -725,7 +761,7 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
             string messageId,
             string chatJid)
         {
-            if (chatMessage == null || stickerMessage == null || !_sessions.IsTransportReady)
+            if (chatMessage == null || stickerMessage == null)
             {
                 return;
             }
@@ -733,14 +769,11 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
             IncomingMediaMetadata.ApplySticker(chatMessage, stickerMessage);
             if (!string.IsNullOrWhiteSpace(chatMessage.ImageUri))
             {
-                await EnsureWebPDisplayUriAsync(chatMessage);
-                return;
-            }
+                if (_sessions.IsTransportReady)
+                {
+                    await EnsureWebPDisplayUriAsync(chatMessage);
+                }
 
-            if (stickerMessage.IsLottie)
-            {
-                chatMessage.IsStickerFailed = true;
-                await RememberLiveAsync(chatJid, chatMessage);
                 return;
             }
 
@@ -748,25 +781,36 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
                 stickerMessage.FileEncSha256 != null ? stickerMessage.FileEncSha256.ToByteArray() : null,
                 messageId);
 
-            if (stickerMessage.PngThumbnail != null && stickerMessage.PngThumbnail.Length > 0)
+            bool wroteThumb = await TrySaveStickerPngThumbnailAsync(
+                chatMessage,
+                stickerMessage,
+                mediaKeyId,
+                messageId);
+
+            // Lottie payloads are not rendered; keep a static PNG thumb when the envelope has one.
+            if (stickerMessage.IsLottie)
             {
-                try
+                if (string.IsNullOrWhiteSpace(chatMessage.ImageUri))
                 {
-                    string thumbUri = await SaveCachedImageAsync(
-                        stickerMessage.PngThumbnail.ToByteArray(),
-                        mediaKeyId + "_thumb",
-                        "image/png");
-                    if (!string.IsNullOrWhiteSpace(thumbUri))
-                    {
-                        chatMessage.ImageUri = thumbUri;
-                        chatMessage.IsStickerFailed = false;
-                        await RememberLiveAsync(chatJid, chatMessage);
-                    }
+                    chatMessage.IsStickerFailed = true;
                 }
-                catch (Exception ex)
+                else
                 {
-                    WhatsAppService.Log($"[WhatsAppService] Sticker thumbnail save failed for {messageId}: {ex.Message}");
+                    chatMessage.IsStickerFailed = false;
                 }
+
+                await RememberLiveAsync(chatJid, chatMessage);
+                return;
+            }
+
+            if (!_sessions.IsTransportReady)
+            {
+                if (wroteThumb)
+                {
+                    await RememberLiveAsync(chatJid, chatMessage);
+                }
+
+                return;
             }
 
             await _gate.WaitAsync();
@@ -815,6 +859,127 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
             finally
             {
                 _gate.Release();
+            }
+        }
+
+        public async Task HydrateVideoAsync(
+            ChatMessage chatMessage,
+            Message.Types.VideoMessage videoMessage,
+            string messageId,
+            string chatJid)
+        {
+            if (chatMessage == null || videoMessage == null)
+            {
+                return;
+            }
+
+            IncomingMediaMetadata.ApplyVideo(chatMessage, videoMessage);
+
+            if (!string.IsNullOrWhiteSpace(chatMessage.VideoPosterUri) ||
+                !string.IsNullOrWhiteSpace(chatMessage.VideoUri))
+            {
+                return;
+            }
+
+            if (videoMessage.JpegThumbnail == null || videoMessage.JpegThumbnail.Length == 0)
+            {
+                return;
+            }
+
+            string mediaKeyId = MediaCacheNaming.ResolveFileBase(
+                videoMessage.FileEncSha256 != null ? videoMessage.FileEncSha256.ToByteArray() : null,
+                messageId);
+
+            try
+            {
+                string thumbUri = await SaveCachedImageAsync(
+                    videoMessage.JpegThumbnail.ToByteArray(),
+                    mediaKeyId + "_thumb",
+                    "image/jpeg");
+                if (string.IsNullOrWhiteSpace(thumbUri))
+                {
+                    return;
+                }
+
+                chatMessage.VideoPosterUri = thumbUri;
+                await RememberLiveAsync(chatJid, chatMessage);
+            }
+            catch (Exception ex)
+            {
+                WhatsAppService.Log($"[WhatsAppService] Video jpegThumbnail save failed for {messageId}: {ex.Message}");
+            }
+        }
+
+        private async Task<bool> TrySaveImageJpegThumbnailAsync(
+            ChatMessage chatMessage,
+            Message.Types.ImageMessage imageMessage,
+            string mediaKeyId,
+            string messageId)
+        {
+            if (chatMessage == null ||
+                imageMessage == null ||
+                imageMessage.JpegThumbnail == null ||
+                imageMessage.JpegThumbnail.Length == 0 ||
+                !string.IsNullOrWhiteSpace(chatMessage.ThumbnailUri))
+            {
+                return false;
+            }
+
+            try
+            {
+                string thumbUri = await SaveCachedImageAsync(
+                    imageMessage.JpegThumbnail.ToByteArray(),
+                    mediaKeyId + "_thumb",
+                    "image/jpeg");
+                if (string.IsNullOrWhiteSpace(thumbUri))
+                {
+                    return false;
+                }
+
+                chatMessage.ThumbnailUri = thumbUri;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                WhatsAppService.Log($"[WhatsAppService] Image jpegThumbnail save failed for {messageId}: {ex.Message}");
+                return false;
+            }
+        }
+
+        private async Task<bool> TrySaveStickerPngThumbnailAsync(
+            ChatMessage chatMessage,
+            Message.Types.StickerMessage stickerMessage,
+            string mediaKeyId,
+            string messageId)
+        {
+            if (chatMessage == null ||
+                stickerMessage == null ||
+                stickerMessage.PngThumbnail == null ||
+                stickerMessage.PngThumbnail.Length == 0 ||
+                !string.IsNullOrWhiteSpace(chatMessage.ImageUri))
+            {
+                return false;
+            }
+
+            try
+            {
+                string thumbUri = await SaveCachedImageAsync(
+                    stickerMessage.PngThumbnail.ToByteArray(),
+                    mediaKeyId + "_thumb",
+                    "image/png");
+                if (string.IsNullOrWhiteSpace(thumbUri))
+                {
+                    return false;
+                }
+
+                chatMessage.ImageUri = thumbUri;
+                chatMessage.IsStickerFailed = false;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                WhatsAppService.Log($"[WhatsAppService] Sticker thumbnail save failed for {messageId}: {ex.Message}");
+                return false;
             }
         }
 

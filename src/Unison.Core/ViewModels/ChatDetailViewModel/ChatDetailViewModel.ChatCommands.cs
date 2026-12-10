@@ -42,6 +42,28 @@ namespace Unison.Core.ViewModels
         }
 
         /// <summary>
+        /// After the timeline hydrates, finish any mark-read receipts deferred from
+        /// <see cref="MarkChatOpenedAsync"/> (empty tail at Prepare).
+        /// </summary>
+        public async Task EnsurePendingMarkReadReceiptsAsync(ChatItem chat)
+        {
+            if (chat == null || _chatService == null)
+            {
+                return;
+            }
+
+            try
+            {
+                await _chatService.EnsurePendingMarkReadReceiptsAsync(chat);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine(
+                    "[ChatDetailViewModel] EnsurePendingMarkReadReceipts failed: " + ex.Message);
+            }
+        }
+
+        /// <summary>
         /// Full bind used for same-chat rebind (no pane flip). New opens use
         /// <see cref="BindActiveChatForOpen"/> then <see cref="EnrichActiveChatAfterPaint"/> after
         /// NarrowDetail + ProgressBar have painted.
@@ -122,23 +144,38 @@ namespace Unison.Core.ViewModels
                 _ = SyncLocalStateAsync(chat);
             }
 
-            // EnsureFresh: 2nd open of the same group reuses the warm 1:1 index / roster maps.
-            RebuildParticipantLookup();
-
+            // Groups only: EnsureFresh walks every 1:1 row for the shared direct index.
+            // Self / personal open paid that walk on the UI turn after SyncLocalState and
+            // stalled ~40s under active=none while alias follow-up promoted LidMapping misses.
             if (LooksLikeGroupChat(chat))
             {
+                // EnsureFresh: 2nd open of the same group reuses the warm 1:1 index / roster maps.
+                RebuildParticipantLookup();
+
+                // Before the w:g2 refresh below: the stored self row answers the composer lock
+                // until the server does, and loses to it once it has.
+                if (_groupService != null)
+                {
+                    _ = _groupService.RestoreMyGroupRoleAsync(chat);
+                }
+
                 // Strip after Yield only. Subject/meta IQ once here (not on ProgressBar arm) so
                 // a brand-new group still gets a name while the timeline loads.
                 _ = DeferGroupOpenEnrichmentAsync(chat.JID);
                 TryRefreshGroupSubjectOnce();
             }
 
+            if (chat.IsChannel && _channels != null)
+            {
+                _ = _channels.RefreshViewerRoleAsync(chat);
+            }
+
             bool isMobile = _systemInfo != null && _systemInfo.IsMobile();
             if (_contactService != null &&
                 MobileChatListAvatarGate.AllowRefreshOnChatOpen(isMobile, chatChanged, chat != null))
             {
-                // Force past the 7-day interval: Mobile revalidates on every open; Apply skips
-                // the CDN download when picture id/url matches what we already cached.
+                // Force = revalidate: past the 7-day interval and the IQ cache (60s cooldown per
+                // JID); Apply skips the CDN download when picture id/url matches what we cached.
                 _contactService.RequestAvatarRefresh(chat, force: true);
             }
         }
@@ -172,6 +209,7 @@ namespace Unison.Core.ViewModels
                 e.PropertyName == nameof(ChatItem.LeftGroup) ||
                 e.PropertyName == nameof(ChatItem.IsComposerLocked) ||
                 e.PropertyName == nameof(ChatItem.IsChannel) ||
+                e.PropertyName == nameof(ChatItem.ChannelRole) ||
                 e.PropertyName == nameof(ChatItem.Kind) ||
                 e.PropertyName == nameof(ChatItem.IsAnnounceOnly) ||
                 e.PropertyName == nameof(ChatItem.MyGroupRole) ||
@@ -189,6 +227,7 @@ namespace Unison.Core.ViewModels
                 {
                     CloseMentionMenu();
                     CloseStickerBox();
+                    DismissReply();
                 }
             }
 
@@ -408,9 +447,131 @@ namespace Unison.Core.ViewModels
             (MuteFor1WeekCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (MuteForeverCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (UnmuteLocalCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (ExportChatCommand as RelayCommand)?.RaiseCanExecuteChanged();
         }
 
-        /// <summary>
-        /// Finds a loaded bubble VM by protocol message id.
+        private bool CanExportChat()
+        {
+            return ActiveChat != null &&
+                   !string.IsNullOrWhiteSpace(ActiveChat.JID) &&
+                   _chatExport != null &&
+                   _dialogs != null;
+        }
+
+        private async Task ExportChatAsync()
+        {
+            ChatItem chat = ActiveChat;
+            if (chat == null || _chatExport == null || _dialogs == null)
+            {
+                return;
+            }
+
+            bool proceed = await _dialogs.ShowChatExportOptionsAsync().ConfigureAwait(true);
+            if (!proceed || ActiveChat == null ||
+                !string.Equals(ActiveChat.JID, chat.JID, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            string selfName = null;
+            try
+            {
+                Profile profile = _profile?.GetCurrentProfile();
+                selfName = profile?.Name;
+                if (string.IsNullOrWhiteSpace(selfName))
+                {
+                    selfName = profile?.Phone;
+                }
+            }
+            catch
+            {
+            }
+
+            string displayName = chat.GetNameResolved(_strings) ?? chat.Name ?? chat.JID;
+            string outputDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "UnisonChatExport");
+            ChatExportResult result;
+            try
+            {
+                ChatExportRequest request = new ChatExportRequest
+                {
+                    ChatJid = chat.JID,
+                    ChatDisplayName = displayName,
+                    SelfDisplayName = selfName,
+                    IncludeMedia = false,
+                    OutputDirectory = outputDir
+                };
+                result = await Task.Run(
+                    () => _chatExport.HandleAsync(request)).ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("[ChatDetailViewModel] ExportChat failed: " + ex.Message);
+                await _dialogs.ShowMessageAsync(
+                    _strings?.Get("ChatExport_FailedTitle", "Export failed") ?? "Export failed",
+                    ex.Message,
+                    _strings?.Get("Common_OK", "OK") ?? "OK").ConfigureAwait(true);
+                return;
+            }
+
+            if (result == null || string.IsNullOrWhiteSpace(result.ZipPath))
+            {
+                return;
+            }
+
+            string info = FormatExportInfo(result);
+            ChatExportReadyChoice choice = await _dialogs
+                .ShowChatExportReadyAsync(result.FileName, info)
+                .ConfigureAwait(true);
+
+            if (choice == ChatExportReadyChoice.Share && _share != null)
+            {
+                try
+                {
+                    await _share.ShareLocalFileAsync(result.FileName, result.ZipPath).ConfigureAwait(true);
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine("[ChatDetailViewModel] Export share failed: " + ex.Message);
+                }
+            }
+            else if (choice == ChatExportReadyChoice.Save && _filePicker != null)
+            {
+                try
+                {
+                    await _filePicker.PickSaveLocalFileAsync(
+                        result.ZipPath,
+                        result.FileName,
+                        "application/zip").ConfigureAwait(true);
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine("[ChatDetailViewModel] Export save failed: " + ex.Message);
+                }
+            }
+        }
+
+        private static string FormatExportInfo(ChatExportResult result)
+        {
+            if (result == null)
+            {
+                return string.Empty;
+            }
+
+            string size;
+            if (result.ByteLength >= 1024 * 1024)
+            {
+                size = (result.ByteLength / (1024.0 * 1024.0)).ToString("0.0") + " MB";
+            }
+            else if (result.ByteLength >= 1024)
+            {
+                size = (result.ByteLength / 1024.0).ToString("0") + " KB";
+            }
+            else
+            {
+                size = result.ByteLength + " B";
+            }
+
+            return result.MessageCount + " messages · " + size;
+        }
     }
 }

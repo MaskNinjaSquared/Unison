@@ -1,6 +1,8 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
+using Unison.Core.Contracts;
 using Unison.Core.Helpers;
 using Unison.Uwp.Services;
 using Unison.WhatsAppClient.Helpers;
@@ -23,7 +25,7 @@ namespace Unison.Uwp.Services.WhatsApp
     {
         /// <summary>Breathing room the UI gets before enrichment starts, even on a fast device.</summary>
         private TimeSpan StartupQuietFloor =>
-            TimeSpan.FromMilliseconds(CurrentSyncPacing.StartupQuietFloorMs);
+            PhaseTuning.StartupQuietFloor(IsFirstSyncListHoldInProgress);
 
         /// <summary>
         /// Holds off enrichment until the list stops moving, up to <paramref name="budget"/>.
@@ -38,23 +40,23 @@ namespace Unison.Uwp.Services.WhatsApp
         {
             // Do not paint "Finishing startup…" over an open conversation.
             Action begin = string.IsNullOrWhiteSpace(_activeChat.Jid)
-                ? (Action)(() => RaiseSyncStatus(SyncPhaseStatus.Format(SyncPhaseStatus.Settling)))
+                ? (Action)(() => _syncStatus.Raise(SyncPhaseStatus.Format(SyncPhaseStatus.Settling)))
                 : null;
 
             return StartupQuietGate.WaitUntilQuietAsync(
                 budget,
                 StartupQuietFloor,
                 token,
-                () => _initialSync.IsActive || ShouldDeferReconnectReplayWork(),
+                () => _initialSync.IsActive || _syncWork.IsReplayDrainActive,
                 begin,
-                () => RaiseSyncStatus(null),
-                (waitedMs, budgetMs) => RuntimeDiagnosticsService.Instance.Write(
+                () => _syncStatus.Raise(null),
+                (waitedMs, budgetMs) => _diagnostics.Write(
                     "startup-phase",
                     "quiet-wait",
                     "reason=" + (reason ?? string.Empty) +
                     "; waitedMs=" + waitedMs +
                     "; budgetMs=" + budgetMs +
-                    "; frugal=" + UseFrugalSyncBudget +
+                    "; frugal=" + _productPolicy.PreferFrugal +
                     "; memory=" + _appMemory.UsageLevel));
         }
 
@@ -74,15 +76,15 @@ namespace Unison.Uwp.Services.WhatsApp
                 () => _appMemory.IsLow,
                 attempt =>
                 {
-                    RaiseSyncStatus(SyncPhaseStatus.Format(SyncPhaseStatus.LowMemory));
-                    RuntimeDiagnosticsService.Instance.Write(
+                    _syncStatus.Raise(SyncPhaseStatus.Format(SyncPhaseStatus.LowMemory));
+                    _diagnostics.Write(
                         "startup-phase",
                         "memory-retry",
                         "reason=" + (reason ?? string.Empty) +
                         "; attempt=" + attempt +
                         "; level=" + _appMemory.UsageLevel);
                 },
-                () => RuntimeDiagnosticsService.Instance.Write(
+                () => _diagnostics.Write(
                     "startup-phase",
                     "memory-abandoned",
                     "reason=" + (reason ?? string.Empty) +
@@ -95,7 +97,13 @@ namespace Unison.Uwp.Services.WhatsApp
         /// </summary>
         private IDisposable TraceStartupPhase(string phase)
         {
-            return new StartupPhaseTrace(phase, _appMemory, RuntimeDiagnosticsService.Instance);
+            IAppVisibility visibility =
+                Unison.Uwp.App.Services?.GetService<IAppVisibility>();
+            return new StartupPhaseTrace(
+                phase,
+                _appMemory,
+                _diagnostics,
+                visibility);
         }
     }
 }

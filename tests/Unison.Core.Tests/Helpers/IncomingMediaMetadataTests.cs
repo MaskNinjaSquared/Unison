@@ -178,5 +178,28 @@ namespace Unison.Core.Tests.Helpers
             IncomingMediaMetadata.ApplyImage(null, new Message.Types.ImageMessage());
             IncomingMediaMetadata.ApplyImage(new ChatMessage(), null);
         }
+
+        [Fact]
+        public void Apply_video_marks_gif_playback()
+        {
+            var target = new ChatMessage();
+            IncomingMediaMetadata.ApplyVideo(
+                target,
+                new Message.Types.VideoMessage
+                {
+                    GifPlayback = true,
+                    Mimetype = "video/mp4",
+                    Seconds = 3,
+                    Url = "https://mmg.example/gif",
+                    DirectPath = "/v/t62/gif",
+                    MediaKey = KeyBytes,
+                    FileEncSha256 = KeyBytes
+                });
+
+            Assert.Equal(ChatMessageKind.Gif, target.Kind);
+            Assert.True(target.IsAnimated);
+            Assert.Equal(3u, target.VideoDurationSeconds);
+            Assert.True(target.NeedsVideoDownload);
+        }
     }
 }

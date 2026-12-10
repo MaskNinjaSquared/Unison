@@ -26,8 +26,29 @@ namespace Unison.Core.Constants
         /// <summary>Toast notifications for incoming messages (foreground).</summary>
         public const string NotificationsEnabled = "NotificationsEnabled";
 
+        /// <summary>Toast (and missed Live Tile) for WhatsApp call alerts on the companion.</summary>
+        public const string CallNotificationsEnabled = "CallNotificationsEnabled";
+
+        /// <summary>
+        /// Live Tile / lock-screen audience (<see cref="LockScreenNotificationScope"/> as int).
+        /// Default <see cref="LockScreenNotificationScope.All"/>.
+        /// </summary>
+        public const string LockScreenNotificationScope = "LockScreenNotificationScope";
+
+        /// <summary>
+        /// Toast allow-list as semicolon tokens: groups;direct;favorites.
+        /// Default all three (see <see cref="Helpers.Notifications.NotificationFilterCodec.DefaultSerialized"/>).
+        /// </summary>
+        public const string NotificationFilter = "NotificationFilter";
+
         /// <summary>Chat-list line that reports synchronization. On by default.</summary>
         public const string ShowSyncStatus = "ShowSyncStatus";
+
+        /// <summary>
+        /// When true, opening a chat clears the local unread badge without sending read receipts
+        /// or an app-state mark-read patch (stealth companion). Off by default so opens notify.
+        /// </summary>
+        public const string IconitoMode = "IconitoMode";
 
         /// <summary>
         /// Toast sound for 1:1 messages (<see cref="NotificationSound"/> as int).
@@ -82,6 +103,13 @@ namespace Unison.Core.Constants
         public const string MessageStoreForceHistoryRepair = "MessageStoreForceHistoryRepair";
 
         /// <summary>
+        /// Pipe-separated canonical JIDs with an in-flight session-open / tip-only
+        /// HISTORY_SYNC_ON_DEMAND. Survives crash so the next connect can re-ask.
+        /// Empty by default.
+        /// </summary>
+        public const string SessionOpenOnDemandPendingJids = "SessionOpenOnDemandPendingJids";
+
+        /// <summary>
         /// Selected UI language (<see cref="AppLanguage"/> stored as int).
         /// Default <see cref="AppLanguage.System"/> (follow OS, else English resources).
         /// </summary>
@@ -124,6 +152,12 @@ namespace Unison.Core.Constants
         /// </summary>
         public const string RecentEmojis = "RecentEmojis";
 
+        /// <summary>
+        /// WhatsApp Web client version triplet as <c>primary,secondary,tertiary</c>
+        /// (Baileys <c>baileys-version.json</c>). Empty until first resolve/fetch; not a UI setting.
+        /// </summary>
+        public const string WaWebClientVersion = "WaWebClientVersion";
+
         public static IReadOnlyDictionary<string, object> Defaults { get; } =
             new Dictionary<string, object>
             {
@@ -137,8 +171,13 @@ namespace Unison.Core.Constants
                 { ReconnectToastActive, false },
                 { SuppressReconnectToast, false },
                 { NotificationsEnabled, true },
+                { CallNotificationsEnabled, true },
+                { LockScreenNotificationScope, (int)Models.LockScreenNotificationScope.All },
+                { NotificationFilter, "groups;direct;favorites" },
                 { ShowSyncStatus, true },
+                { IconitoMode, false },
                 { MessageNotificationSound, (int)NotificationSound.SystemDefault },
+
                 { GroupNotificationSound, (int)NotificationSound.SystemDefault },
                 { LiveTilesEnabled, true },
                 { StartTileMark, (int)Models.StartTileMark.Unison },
@@ -151,12 +190,14 @@ namespace Unison.Core.Constants
                 { PendingShellAppliedToast, false },
                 { MessageStoreSyncId, "" },
                 { MessageStoreForceHistoryRepair, false },
+                { SessionOpenOnDemandPendingJids, "" },
                 { ChatListPaneWidth, ChatPaneLayoutConstants.DefaultListWidth },
                 { PublishContactsToWindowsEnabled, false },
                 { PublishWindowsUserDataAccountId, "" },
                 { PublishWindowsContactListId, "" },
                 { PublishWindowsAnnotationListId, "" },
-                { RecentEmojis, "" }
+                { RecentEmojis, "" },
+                { WaWebClientVersion, "" }
             };
     }
 }

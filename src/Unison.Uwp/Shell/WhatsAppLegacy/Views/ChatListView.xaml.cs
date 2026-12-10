@@ -151,11 +151,7 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
 
             if (ListCommandBar != null)
             {
-                if (channelsOnly)
-                {
-                    ListCommandBar.SecondaryCommands.Clear();
-                }
-
+                // Keep Profile / Debug / Settings on every list scope (Chats, Channels, Archived).
                 CenterPrimaryCommands(ListCommandBar);
             }
         }
@@ -318,7 +314,47 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             ViewModel.BeforeLocalConversationsCleared += ViewModel_BeforeLocalConversationsCleared;
             ViewModel.SelectionRestored += ViewModel_SelectionRestored;
             ViewModel.PropertyChanged += ViewModel_PropertyChanged;
+
+            if (ViewModel.DefersLoadingOverlayForFirstPaint)
+            {
+                _ = AttachAfterFirstPaintAsync();
+                return;
+            }
+
             ViewModel.Attach();
+        }
+
+        private async System.Threading.Tasks.Task AttachAfterFirstPaintAsync()
+        {
+            try
+            {
+                await SurfacePaintSchedule.YieldForSurfacePaintAsync(Dispatcher);
+                if (!_hooked || ViewModel == null)
+                {
+                    return;
+                }
+
+                ViewModel.RevealLoadingOverlayAfterFirstPaint();
+                await SurfacePaintSchedule.YieldForSurfacePaintAsync(Dispatcher);
+                if (!_hooked || ViewModel == null)
+                {
+                    return;
+                }
+
+                ViewModel.Attach();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[LegacyChatListView] AttachAfterFirstPaintAsync: " + ex.Message);
+                try
+                {
+                    ViewModel?.RevealLoadingOverlayAfterFirstPaint();
+                    ViewModel?.Attach();
+                }
+                catch
+                {
+                }
+            }
         }
 
         private void ChatListView_Unloaded(object sender, RoutedEventArgs e)
@@ -458,6 +494,32 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             ViewModel.SelectCommunityGroup(group);
             // Keep hub open and this row selected (do not clear SelectedItem).
             ChatSelected?.Invoke(this, new ChatSelectedEventArgs(group));
+        }
+
+        private void CommunityJoinableList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressSelectionChanged || ViewModel == null)
+            {
+                return;
+            }
+
+            var list = sender as ListView;
+            var group = list?.SelectedItem as ChatItem;
+            if (group == null)
+            {
+                return;
+            }
+
+            ViewModel.SelectCommunityGroup(group);
+            try
+            {
+                _suppressSelectionChanged = true;
+                list.SelectedItem = null;
+            }
+            finally
+            {
+                _suppressSelectionChanged = false;
+            }
         }
 
         private void ViewModel_SelectionRestored(object sender, ChatItem chat)
@@ -624,9 +686,19 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
 
         private void ChatList_Unloaded(object sender, RoutedEventArgs e)
         {
+            // Clear before teardown finishes — child Unloaded runs ahead of page Detach.
+            try
+            {
+                ViewModel?.PrepareListUnload();
+            }
+            catch
+            {
+            }
+
             TraceListUi(
                 "listview-unloaded",
-                "visibleVm=" + (ViewModel?.VisibleChats?.Count ?? 0),
+                "visibleVm=" + (ViewModel?.VisibleChats?.Count ?? 0) +
+                "; memoryBytes=" + Windows.System.MemoryManager.AppMemoryUsage,
                 flush: true);
         }
 

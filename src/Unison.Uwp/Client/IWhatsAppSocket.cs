@@ -141,7 +141,77 @@ namespace Unison.Uwp.Client
         Task<BinaryNode> QueryParticipatingGroupsAsync(
             System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
 
-        Task<ProfilePictureResult> GetProfilePictureUrlResultAsync(string jid, string type = "preview");
+        /// <summary>Baileys <c>groupLeave</c> — this account leaves; not a kick.</summary>
+        Task LeaveGroupAsync(string groupJid);
+
+        /// <summary>Baileys <c>communityFetchLinkedGroups</c>.</summary>
+        Task<System.Collections.Generic.IReadOnlyList<Unison.Core.Models.CommunityLinkedGroupSnapshot>>
+            FetchCommunityLinkedGroupsAsync(
+                string communityOrGroupJid,
+                System.Threading.CancellationToken cancellationToken =
+                    default(System.Threading.CancellationToken));
+
+        /// <summary>Join a group by JID and/or invite code.</summary>
+        Task<bool> JoinGroupAsync(
+            string groupJid,
+            string inviteCode = null,
+            System.Threading.CancellationToken cancellationToken =
+                default(System.Threading.CancellationToken));
+
+        /// <summary>Baileys <c>groupCreate</c>. Returns the new group's JID.</summary>
+        Task<string> CreateGroupAsync(
+            string subject,
+            System.Collections.Generic.IReadOnlyList<string> participantJids);
+
+        /// <summary>Baileys <c>communityCreate</c>. Returns the parent's JID.</summary>
+        Task<string> CreateCommunityAsync(string subject, string description);
+
+        /// <summary>Baileys <c>groupToggleEphemeral</c>; 0 turns it off.</summary>
+        Task UpdateGroupEphemeralAsync(string groupJid, int seconds);
+
+        /// <summary>Baileys <c>updateProfilePicture</c> with a group as the target. Square JPEG.</summary>
+        Task UpdateGroupPictureAsync(string groupJid, byte[] jpeg);
+
+        /// <summary>True = only admins may edit group info (locked).</summary>
+        Task UpdateGroupLockedAsync(string groupJid, bool adminsOnly);
+
+        /// <summary>True = only admins may send messages (announcement).</summary>
+        Task UpdateGroupAnnouncementAsync(string groupJid, bool adminsOnly);
+
+        /// <summary>True = only admins may add members.</summary>
+        Task UpdateGroupMemberAddModeAsync(string groupJid, bool adminsOnly);
+
+        /// <summary>True = join-by-link requires admin approval.</summary>
+        Task UpdateGroupJoinApprovalAsync(string groupJid, bool required);
+
+        /// <summary>Baileys <c>updateBlockStatus</c> — block or unblock a direct JID.</summary>
+        Task UpdateBlockStatusAsync(string jid, bool block);
+
+        /// <param name="revalidate">
+        /// Skip the cached answer, ask the server and keep the fresh one (chat open, broken image).
+        /// </param>
+        Task<ProfilePictureResult> GetProfilePictureUrlResultAsync(
+            string jid,
+            string type = "preview",
+            bool revalidate = false);
+
+        /// <summary>
+        /// Channel (@newsletter) metadata via WMex — name + picture id/path.
+        /// Do not use <see cref="GetProfilePictureUrlResultAsync"/> for newsletters.
+        /// </summary>
+        Task<Unison.Socket.UseCases.Newsletter.NewsletterMetadataResult> GetNewsletterMetadataAsync(
+            string jid);
+
+        /// <summary>
+        /// Baileys <c>newsletterCreate</c>. Returns the new channel (id + viewer role);
+        /// throws when the server refuses it.
+        /// </summary>
+        Task<Unison.Socket.UseCases.Newsletter.NewsletterMetadataResult> CreateNewsletterAsync(
+            string name,
+            string description);
+
+        /// <summary>Baileys <c>newsletterUpdatePicture</c>. Square JPEG; throws when refused.</summary>
+        Task UpdateNewsletterPictureAsync(string newsletterJid, byte[] jpeg);
 
         Task<byte[]> DownloadAndDecryptMediaAsync(
             string url,
@@ -151,6 +221,12 @@ namespace Unison.Uwp.Client
             byte[] expectedFileEncSha256 = null);
 
         Task PresenceSubscribeAsync(string toJid);
+
+        /// <summary>
+        /// Account-wide online state. The server only forwards contacts' presence to a device
+        /// that is available.
+        /// </summary>
+        Task SendAvailabilityAsync(bool available);
 
         /// <summary>Pins or unpins a conversation for the whole account.</summary>
         Task SetChatPinnedAsync(string jid, bool pinned);
@@ -190,6 +266,17 @@ namespace Unison.Uwp.Client
             bool markAsForwarded = false,
             uint forwardingScore = 0);
 
+        /// <summary>
+        /// Publishes a text Status to status@broadcast for <paramref name="statusJidList"/>.
+        /// Returns the message id.
+        /// </summary>
+        Task<string> SendTextStatusAsync(
+            string text,
+            uint backgroundArgb,
+            uint textArgb,
+            int font,
+            IList<string> statusJidList);
+
         Task<string> SendImageMessageAsync(
             string jid,
             byte[] imageBytes,
@@ -202,7 +289,8 @@ namespace Unison.Uwp.Client
             string mimeType,
             uint durationSeconds,
             bool isVoiceMessage = false,
-            string explicitMessageId = null);
+            string explicitMessageId = null,
+            bool viewOnce = false);
 
         Task<string> SendDocumentMessageAsync(
             string jid,
@@ -222,6 +310,14 @@ namespace Unison.Uwp.Client
         Task<string> SendDeleteMessageAsync(
             string jid,
             global::Proto.MessageKey targetKey);
+
+        /// <summary>
+        /// Baileys reactionMessage on <paramref name="targetKey"/>. Empty emoji removes.
+        /// </summary>
+        Task<string> SendReactionMessageAsync(
+            string jid,
+            global::Proto.MessageKey targetKey,
+            string emoji);
 
         Task<string> RequestHistorySyncOnDemandAsync(
             string jid,

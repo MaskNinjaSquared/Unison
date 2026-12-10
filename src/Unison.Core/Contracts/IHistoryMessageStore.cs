@@ -63,9 +63,13 @@ namespace Unison.Core.Contracts
             DateTime? beforeUtc = null,
             string beforeMessageId = null);
 
-        Task<IReadOnlyList<HistoryMessage>> GetPinnedForChatAsync(string chatJid, int maxCount = 3);
-
-        Task<IReadOnlyList<HistoryMessage>> GetPendingOutgoingAsync(string chatJid);
+        /// <summary>
+        /// Pins and unsent outgoing rows across every alias key of a chat in one read;
+        /// selection follows <c>TimelineExtrasSelector</c>.
+        /// </summary>
+        Task<IReadOnlyList<HistoryMessage>> GetTimelineExtrasForChatKeysAsync(
+            IReadOnlyList<string> chatJids,
+            int maxPinned = 3);
 
         /// <summary>
         /// Media and document rows only (no text / reactions / stickers), newest first.
@@ -84,6 +88,14 @@ namespace Unison.Core.Contracts
         /// </summary>
         Task<IReadOnlyList<HistoryMessageReaction>> GetReactionsForMessageAsync(
             string chatJid,
+            string messageId);
+
+        /// <summary>
+        /// Same as the single-key overload, but <paramref name="chatJids"/> covers PN/LID/canonical
+        /// twins so a reaction written under one spelling still appears in the dialog.
+        /// </summary>
+        Task<IReadOnlyList<HistoryMessageReaction>> GetReactionsForMessageAsync(
+            IReadOnlyList<string> chatJids,
             string messageId);
 
         Task<int> CountAsync(string syncId = null);
@@ -117,6 +129,13 @@ namespace Unison.Core.Contracts
         /// Null / missing column is a no-op after ensure. Avoids a schema migration.
         /// </summary>
         Task MarkInboundReadAsync(IReadOnlyList<string> chatJids);
+
+        /// <summary>
+        /// Raises <c>SendState</c> on outgoing rows by message id, in one transaction. Only moves
+        /// forward (a late receipt may also lift a failed row). Missing rows are ignored.
+        /// </summary>
+        /// <returns>Rows changed.</returns>
+        Task<int> PromoteOutgoingSendStatesAsync(IReadOnlyList<KeyValuePair<string, MessageSendState>> states);
 
         event EventHandler<HistoryMessageChunkEventArgs> ChunkPersisted;
     }

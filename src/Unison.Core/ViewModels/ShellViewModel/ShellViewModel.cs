@@ -63,6 +63,7 @@ namespace Unison.Core.ViewModels
         private bool _isNarrowWindow;
         private bool _hasActiveChat;
         private bool _statusDetailOpen;
+        private bool _callDetailOpen;
         private ChatItem _pendingChat;
         private string _pendingOpenChatJid;
         private string _pendingOpenProfileJid;
@@ -71,7 +72,6 @@ namespace Unison.Core.ViewModels
         private readonly ChatListDeepLinkHoldGate _deepLinkHold;
         private bool _initialized;
         private bool _eventsHooked;
-        private bool _startInProgress;
 
         /// <summary>
         /// In-flight cold start. Concurrent Boot remounts (Mobile double/triple OnLaunched)
@@ -108,7 +108,8 @@ namespace Unison.Core.ViewModels
             IContactService contactService = null,
             ChatListDeepLinkHoldGate deepLinkHold = null,
             IShareTargetSession shareTarget = null,
-            IMessageService messageService = null)
+            IMessageService messageService = null,
+            NewConversationViewModel newConversation = null)
         {
             _chatState = chatState ?? throw new ArgumentNullException(nameof(chatState));
             _connectionService = connectionService ?? throw new ArgumentNullException(nameof(connectionService));
@@ -135,6 +136,7 @@ namespace Unison.Core.ViewModels
             NavigateToSectionCommand = new RelayCommand<string>(NavigateToSection);
             OpenProfileSettingsCommand = new RelayCommand(OpenProfileSettings);
             InitShareCommands();
+            InitNewConversation(newConversation);
 
             _navigator.ShellNavigated += Navigator_ShellNavigated;
             _notificationCounter = new NotificationCounterWatch(_chatState.Chats);
@@ -279,12 +281,22 @@ namespace Unison.Core.ViewModels
         }
 
         /// <summary>
-        /// Legacy search box, Enter. The open pivot decides the target: chats and archived
-        /// write that list's query; the other pivots have nothing to search yet.
+        /// Legacy search box, Enter. Chats/archived write the list query; Favourites write theirs.
         /// </summary>
         public void InvokeFromPivotCommand(string pivotTag, string query, ChatListViewModel target)
         {
             if (!LegacyPivotSearch.AppliesToChatList(pivotTag) || target == null)
+            {
+                return;
+            }
+
+            target.SearchQuery = query?.Trim() ?? string.Empty;
+        }
+
+        /// <summary>Favourites pivot search box.</summary>
+        public void InvokeFavoritesSearch(string pivotTag, string query, FavoritesViewModel target)
+        {
+            if (!LegacyPivotSearch.AppliesToFavorites(pivotTag) || target == null)
             {
                 return;
             }
@@ -333,6 +345,7 @@ namespace Unison.Core.ViewModels
                 {
                     SyncChatPane();
                     OnPropertyChanged(nameof(HidesLegacyShellChrome));
+                    OnPropertyChanged(nameof(ShowChatDetailBackButton));
                 }
             }
         }
@@ -346,6 +359,48 @@ namespace Unison.Core.ViewModels
         public bool HidesLegacyShellChrome =>
             IsNarrowWindow &&
             string.Equals(ChatPane, PaneNarrowDetail, StringComparison.Ordinal);
+
+        /// <summary>
+        /// Header / empty-state back in chat detail. True when the list is not side-by-side
+        /// (narrow / handset). This is pane layout — not <see cref="INavigator.CanGoBack"/>.
+        /// </summary>
+        public bool ShowChatDetailBackButton =>
+            ShouldShowChatDetailBackButton(IsNarrowWindow);
+
+        /// <summary>
+        /// Pure rule for <see cref="ShowChatDetailBackButton"/> (wide dual-pane hides the arrow).
+        /// </summary>
+        public static bool ShouldShowChatDetailBackButton(bool isNarrowWindow) =>
+            isNarrowWindow;
+
+        /// <summary>
+        /// Chats list header back (Unison/WhatsApp only). True when the shell Frame can
+        /// return to Favorites/Archived/etc. Legacy pivot never shows this.
+        /// </summary>
+        public bool ShowChatListBackButton =>
+            ShouldShowChatListBackButton(
+                IsWhatsAppLegacyShell(),
+                ActiveSection,
+                _navigator != null && _navigator.CanGoBackInShell);
+
+        /// <summary>
+        /// Pure rule for <see cref="ShowChatListBackButton"/>.
+        /// </summary>
+        public static bool ShouldShowChatListBackButton(
+            bool isLegacyShell,
+            string activeSection,
+            bool canGoBackInShell)
+        {
+            if (isLegacyShell || !canGoBackInShell)
+            {
+                return false;
+            }
+
+            return string.Equals(
+                activeSection,
+                NavigationRoutes.Chats,
+                StringComparison.OrdinalIgnoreCase);
+        }
 
         public bool HasActiveChat
         {
@@ -371,6 +426,7 @@ namespace Unison.Core.ViewModels
             string.Equals(ActiveSection, NavigationRoutes.Debug, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(ActiveSection, NavigationRoutes.Settings, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(ActiveSection, NavigationRoutes.Profile, StringComparison.OrdinalIgnoreCase) ||
+            ShouldHandleSecondaryListBack() ||
             (IsNarrowWindow && string.Equals(ChatPane, PaneNarrowDetail, StringComparison.Ordinal)) ||
             (!IsNarrowWindow && HasActiveChat);
 
@@ -433,6 +489,65 @@ namespace Unison.Core.ViewModels
         }
 
         public bool HasOpenStatusDetail => _statusDetailOpen;
+
+        /// <summary>
+        /// Call details open/close — same ChatPane NarrowDetail/NarrowList flip as status.
+        /// </summary>
+        public void SelectCallDetail(bool open)
+        {
+            bool wasOpen = _callDetailOpen;
+            _callDetailOpen = open;
+            if (IsNarrowWindow)
+            {
+                ChatPane = open ? PaneNarrowDetail : PaneNarrowList;
+            }
+
+            if (wasOpen != open)
+            {
+                OnPropertyChanged(nameof(HasOpenCallDetail));
+                OnPropertyChanged(nameof(HidesLegacyShellChrome));
+            }
+
+            RaiseSystemBackButtonChanged();
+        }
+
+        /// <summary>Entering Calls shell page: default to list (or WideBoth).</summary>
+        public void EnterCallsSurface()
+        {
+            if (_callDetailOpen)
+            {
+                _callDetailOpen = false;
+                OnPropertyChanged(nameof(HasOpenCallDetail));
+                OnPropertyChanged(nameof(HidesLegacyShellChrome));
+            }
+
+            SyncCallsPane();
+        }
+
+        /// <summary>Leaving Calls: restore chat list/detail pane rules.</summary>
+        public void LeaveCallsSurface()
+        {
+            if (_callDetailOpen)
+            {
+                _callDetailOpen = false;
+                OnPropertyChanged(nameof(HasOpenCallDetail));
+                OnPropertyChanged(nameof(HidesLegacyShellChrome));
+            }
+
+            if (IsNarrowWindow)
+            {
+                bool showDetail = HasActiveChat && PendingChat != null;
+                ChatPane = showDetail ? PaneNarrowDetail : PaneNarrowList;
+            }
+            else
+            {
+                ChatPane = PaneWideBoth;
+            }
+
+            RaiseSystemBackButtonChanged();
+        }
+
+        public bool HasOpenCallDetail => _callDetailOpen;
 
         /// <summary>
         /// Chat the page should open in ChatDetail (set by SelectChat / cleared by ClearChat).

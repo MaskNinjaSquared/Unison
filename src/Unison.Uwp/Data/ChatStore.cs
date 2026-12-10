@@ -50,6 +50,13 @@ namespace Unison.Uwp.Data
                 string dbPath = Path.Combine(ApplicationData.Current.LocalFolder.Path, DatabaseFileName);
                 _connection = new SQLiteAsyncConnection(dbPath);
                 await _connection.CreateTableAsync<ChatRow>().ConfigureAwait(false);
+                await EnsureColumnAsync(nameof(ChatRow.PinnedTimestamp)).ConfigureAwait(false);
+                await EnsureColumnAsync(nameof(ChatRow.ChannelRole)).ConfigureAwait(false);
+                await EnsureTextColumnAsync(nameof(ChatRow.GroupDescription)).ConfigureAwait(false);
+                await EnsureTextColumnAsync(nameof(ChatRow.GroupDescriptionId)).ConfigureAwait(false);
+                await EnsureColumnAsync(nameof(ChatRow.BackgroundKind)).ConfigureAwait(false);
+                await EnsureTextColumnAsync(nameof(ChatRow.BackgroundPath)).ConfigureAwait(false);
+                await EnsureTextColumnAsync(nameof(ChatRow.BackgroundSolidColorHex)).ConfigureAwait(false);
                 _initialized = true;
                 Debug.WriteLine("[ChatStore] Initialized at " + dbPath);
             }
@@ -87,6 +94,11 @@ namespace Unison.Uwp.Data
             return _cache.TryGet(jid);
         }
 
+        public IReadOnlyList<string> ListFavoriteJids()
+        {
+            return _cache.ListFavoriteJids();
+        }
+
         public async Task<ChatLocalState> GetAsync(string jid)
         {
             ChatLocalState cached = _cache.TryGet(jid);
@@ -112,10 +124,10 @@ namespace Unison.Uwp.Data
             return _cache.TryGet(key);
         }
 
-        public Task SetChatPinnedAsync(string jid, bool pinned)
+        public Task SetChatPinnedAsync(string jid, bool pinned, long? pinnedTimestamp = null)
         {
-            RememberChatPinned(jid, pinned);
-            return WriteAsync(jid, existing => existing.IsChatPinned = pinned);
+            RememberChatPinned(jid, pinned, pinnedTimestamp);
+            return WriteAsync(jid, existing => ApplyPinnedState(existing, pinned, pinnedTimestamp));
         }
 
         public Task SetWidgetPinnedAsync(string jid, bool pinned)
@@ -140,9 +152,86 @@ namespace Unison.Uwp.Data
             return WriteAsync(jid, existing => existing.Status = status);
         }
 
-        public void RememberChatPinned(string jid, bool pinned)
+        public Task SetChannelRoleAsync(string jid, ChannelViewerRole role)
         {
-            _cache.Mutate(jid, state => state.IsChatPinned = pinned);
+            return WriteAsync(jid, existing => existing.ChannelRole = role);
+        }
+
+        public Task SetGroupDescriptionAsync(string jid, string description, string descriptionId)
+        {
+            return WriteAsync(jid, existing =>
+            {
+                existing.GroupDescription = description ?? string.Empty;
+                existing.GroupDescriptionId = descriptionId;
+            });
+        }
+
+        public Task SetBackgroundAsync(
+            string jid,
+            ChatBackgroundKind kind,
+            string backgroundPath,
+            string solidColorHex = null)
+        {
+            RememberBackground(jid, kind, backgroundPath, solidColorHex);
+            return WriteAsync(
+                jid,
+                existing => ApplyBackground(existing, kind, backgroundPath, solidColorHex));
+        }
+
+        public void RememberBackground(
+            string jid,
+            ChatBackgroundKind kind,
+            string backgroundPath,
+            string solidColorHex = null)
+        {
+            _cache.Mutate(jid, state => ApplyBackground(state, kind, backgroundPath, solidColorHex));
+        }
+
+        private static void ApplyBackground(
+            ChatLocalState state,
+            ChatBackgroundKind kind,
+            string backgroundPath,
+            string solidColorHex)
+        {
+            if (state == null)
+            {
+                return;
+            }
+
+            if (kind == ChatBackgroundKind.Custom)
+            {
+                if (string.IsNullOrWhiteSpace(backgroundPath))
+                {
+                    kind = ChatBackgroundKind.Default;
+                    backgroundPath = null;
+                }
+            }
+            else
+            {
+                backgroundPath = null;
+            }
+
+            if (!ChatBackgroundCatalog.IsDefaultFamily(kind))
+            {
+                solidColorHex = null;
+            }
+            else if (!string.IsNullOrWhiteSpace(solidColorHex))
+            {
+                solidColorHex = solidColorHex.Trim();
+            }
+            else
+            {
+                solidColorHex = null;
+            }
+
+            state.BackgroundKind = kind;
+            state.BackgroundPath = backgroundPath;
+            state.BackgroundSolidColorHex = solidColorHex;
+        }
+
+        public void RememberChatPinned(string jid, bool pinned, long? pinnedTimestamp = null)
+        {
+            _cache.Mutate(jid, state => ApplyPinnedState(state, pinned, pinnedTimestamp));
         }
 
         public void RememberFavorite(string jid, bool favorite)
@@ -183,6 +272,14 @@ namespace Unison.Uwp.Data
         private static void ApplyLocalFields(ChatItem chat, ChatLocalState state)
         {
             ChatLocalStateApply.Apply(chat, state);
+        }
+
+        private static void ApplyPinnedState(ChatLocalState state, bool pinned, long? pinnedTimestamp)
+        {
+            state.IsChatPinned = pinned;
+            state.PinnedTimestamp = pinned
+                ? (pinnedTimestamp ?? state.PinnedTimestamp ?? 1)
+                : 0;
         }
 
         /// <summary>
@@ -237,6 +334,57 @@ namespace Unison.Uwp.Data
             }
         }
 
+        /// <summary>Adds a nullable INTEGER column that a database from an older build lacks.</summary>
+        private Task EnsureColumnAsync(string column)
+        {
+            return EnsureColumnAsync(column, "INTEGER");
+        }
+
+        /// <summary>Adds a nullable TEXT column that a database from an older build lacks.</summary>
+        private Task EnsureTextColumnAsync(string column)
+        {
+            return EnsureColumnAsync(column, "TEXT");
+        }
+
+        /// <remarks>
+        /// Idempotent: <c>PRAGMA table_info</c> first, <c>ALTER TABLE</c> only when the column is
+        /// genuinely absent, so a database that already migrated is left alone. SQLite has no
+        /// "add column if not exists".
+        /// </remarks>
+        private async Task EnsureColumnAsync(string column, string sqlType)
+        {
+            try
+            {
+                List<SqliteTableInfoRow> columns = await _connection
+                    .QueryAsync<SqliteTableInfoRow>("PRAGMA table_info(Chat)")
+                    .ConfigureAwait(false);
+                bool exists = false;
+                if (columns != null)
+                {
+                    for (int i = 0; i < columns.Count; i++)
+                    {
+                        if (string.Equals(columns[i]?.name, column, StringComparison.OrdinalIgnoreCase))
+                        {
+                            exists = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (!exists)
+                {
+                    await _connection.ExecuteAsync(
+                            "ALTER TABLE Chat ADD COLUMN " + column + " " + sqlType + " NULL")
+                        .ConfigureAwait(false);
+                    Debug.WriteLine("[ChatStore] Added " + column + " column");
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[ChatStore] Ensure " + column + " column failed: " + ex.Message);
+            }
+        }
+
         private static string NormalizeJid(string jid)
         {
             return JidHelper.Normalize(jid);
@@ -255,16 +403,49 @@ namespace Unison.Uwp.Data
                 status = (ChatStatus)row.Status;
             }
 
-            return new ChatLocalState
+            var state = new ChatLocalState
             {
                 Jid = row.Jid,
                 Status = status,
                 IsChatPinned = row.IsChatPinned,
+                PinnedTimestamp = row.PinnedTimestamp,
                 IsWidgetPinned = row.IsWidgetPinned,
                 IsFavorite = row.IsFavorite,
                 MutedUntil = row.MutedUntil,
                 KnownFields = ChatLocalStateFields.All
             };
+
+            if (row.ChannelRole.HasValue && Enum.IsDefined(typeof(ChannelViewerRole), row.ChannelRole.Value))
+            {
+                state.ChannelRole = (ChannelViewerRole)row.ChannelRole.Value;
+            }
+
+            // NULL is "this row predates the column", not "no description" — leave the field
+            // unknown so ChatLocalStateApply does not blank a freshly fetched description.
+            if (row.GroupDescription != null)
+            {
+                state.GroupDescription = row.GroupDescription;
+                state.GroupDescriptionId = row.GroupDescriptionId;
+            }
+
+            if (row.BackgroundKind.HasValue &&
+                Enum.IsDefined(typeof(ChatBackgroundKind), row.BackgroundKind.Value))
+            {
+                state.BackgroundKind = (ChatBackgroundKind)row.BackgroundKind.Value;
+                state.BackgroundPath = row.BackgroundPath;
+                state.BackgroundSolidColorHex = row.BackgroundSolidColorHex;
+            }
+            else if (row.BackgroundPath != null)
+            {
+                // Legacy path-only row: treat as Custom when path present.
+                state.BackgroundKind = string.IsNullOrWhiteSpace(row.BackgroundPath)
+                    ? ChatBackgroundKind.Default
+                    : ChatBackgroundKind.Custom;
+                state.BackgroundPath = row.BackgroundPath;
+                state.BackgroundSolidColorHex = row.BackgroundSolidColorHex;
+            }
+
+            return state;
         }
 
         private static ChatRow ToRow(ChatLocalState state)
@@ -274,11 +455,35 @@ namespace Unison.Uwp.Data
                 Jid = state.Jid,
                 Status = (int)state.Status,
                 IsChatPinned = state.IsChatPinned,
+                PinnedTimestamp = state.PinnedTimestamp,
                 IsWidgetPinned = state.IsWidgetPinned,
                 IsFavorite = state.IsFavorite,
                 MutedUntil = state.MutedUntil,
+                ChannelRole = state.Knows(ChatLocalStateFields.ChannelRole)
+                    ? (int?)state.ChannelRole
+                    : null,
+                GroupDescription = state.Knows(ChatLocalStateFields.GroupDescription)
+                    ? (state.GroupDescription ?? string.Empty)
+                    : null,
+                GroupDescriptionId = state.Knows(ChatLocalStateFields.GroupDescription)
+                    ? state.GroupDescriptionId
+                    : null,
+                BackgroundKind = state.Knows(ChatLocalStateFields.Background)
+                    ? (int?)state.BackgroundKind
+                    : null,
+                BackgroundPath = state.Knows(ChatLocalStateFields.Background)
+                    ? state.BackgroundPath
+                    : null,
+                BackgroundSolidColorHex = state.Knows(ChatLocalStateFields.Background)
+                    ? state.BackgroundSolidColorHex
+                    : null,
                 UpdatedAtUtc = DateTime.UtcNow
             };
+        }
+
+        private sealed class SqliteTableInfoRow
+        {
+            public string name { get; set; }
         }
 
     }

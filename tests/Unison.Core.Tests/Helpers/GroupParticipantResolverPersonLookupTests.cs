@@ -89,6 +89,8 @@ namespace Unison.Core.Tests.Helpers
             {
             }
 
+            public void FlushDeferredAliasFollowUp(string source) { }
+
             public void NotifyJidAliasResolved(string phoneJid, string lidJid, string source)
             {
             }
@@ -238,6 +240,8 @@ namespace Unison.Core.Tests.Helpers
                 Task.FromResult(false);
 
             public Task SetPublishContactsToWindowsAsync(bool enabled) => Task.CompletedTask;
+
+            public Task BlockContactAsync(string jid) => Task.CompletedTask;
         }
 
         private sealed class AliasJids : IJidResolver
@@ -266,6 +270,8 @@ namespace Unison.Core.Tests.Helpers
 
                 return key;
             }
+
+            public string PeekCanonicalJid(string jid) => GetCanonicalJid(jid);
 
             public bool TryGetAlias(string jid, out string alias)
             {

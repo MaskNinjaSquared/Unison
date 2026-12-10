@@ -20,6 +20,18 @@ namespace Unison.Core.Contracts.WhatsApp
     public interface IChatService
     {
         /// <summary>
+        /// Raised after local Favourites membership changes (add/remove or remote list apply),
+        /// so Favourites / Calls preview can rebuild without leaving the page.
+        /// </summary>
+        event EventHandler FavoritesMembershipChanged;
+
+        /// <summary>
+        /// Raised when tip/unread paint changed recency without a catalogue Move (frugal offline
+        /// apply). Chat list drains Visible order in place instead of rebuilding.
+        /// </summary>
+        event EventHandler VisibleOrderInvalidated;
+
+        /// <summary>
         /// Pins the conversation to the top of the list, for this account everywhere. Distinct
         /// from <see cref="ChatItem.IsWidgetPinned"/>, which is a tile on this device's Start
         /// screen and means nothing to WhatsApp.
@@ -36,9 +48,17 @@ namespace Unison.Core.Contracts.WhatsApp
         /// <summary>
         /// Marks everything in the conversation as read: the senders are told, and the unread
         /// badge is cleared here and on the phone. Does nothing when there was nothing unread,
-        /// so it is safe to call every time a chat is opened.
+        /// so it is safe to call every time a chat is opened. When Iconito Mode is on, only the
+        /// local badge is cleared.
         /// </summary>
         Task MarkReadAsync(ChatItem chat);
+
+        /// <summary>
+        /// Retries read receipts / app-state mark-read after the timeline has hydrated, when
+        /// <see cref="MarkReadAsync"/> ran before messages were in memory. No-op when nothing
+        /// is pending or Iconito Mode is on.
+        /// </summary>
+        Task EnsurePendingMarkReadReceiptsAsync(ChatItem chat);
 
         /// <summary>
         /// After the open-session unread chip is placed, mark inbound history rows as read
@@ -66,8 +86,19 @@ namespace Unison.Core.Contracts.WhatsApp
         /// </summary>
         void SetActiveChatJid(string jid);
 
-        /// <summary>User action: makes sure a chat row exists for <paramref name="jid"/> (new-chat flow).</summary>
-        void StartNewChat(string jid);
+        /// <summary>
+        /// User action: makes sure a chat row exists for <paramref name="jid"/> (new-chat / group-create
+        /// flow). <paramref name="displayName"/> seeds the strip title when already known (group subject);
+        /// otherwise the contact resolver fills it. The row is stamped with UtcNow so it stays at the
+        /// top until a real tip arrives, and that single row is persisted.
+        /// </summary>
+        void StartNewChat(string jid, string displayName = null);
+
+        /// <summary>
+        /// Community-create flow: same as <see cref="StartNewChat"/> for the parent JID, but the
+        /// row is a community hub so the list projects it as one before the groups listing lands.
+        /// </summary>
+        void StartNewCommunity(string parentJid, string displayName);
 
         /// <summary>
         /// Zeroes the unread count locally, on every row that is the same conversation. PN and LID
@@ -125,6 +156,11 @@ namespace Unison.Core.Contracts.WhatsApp
         /// Applies every waiting offline replay tip to the list. A failure puts them back and rethrows.
         /// </summary>
         Task FlushOfflineReplayTipsAsync(string reason);
+
+        /// <summary>
+        /// True while offline tip book / flush owns list paint — silent alias/listing should wait.
+        /// </summary>
+        bool IsOfflineReplayTipBusy { get; }
 
         /// <summary>Updates list rows for one chat tip (duplicate/revoke/replay refresh).</summary>
         Task RefreshChatPreviewAsync(
@@ -222,7 +258,7 @@ namespace Unison.Core.Contracts.WhatsApp
         void ApplyLocalStateAliasFallback(ChatItem chat);
 
         /// <summary>Caches the account pin under every PN/LID spelling of <paramref name="jid"/>.</summary>
-        void RememberPinnedUnderAliases(string jid, bool pinned);
+        void RememberPinnedUnderAliases(string jid, bool pinned, long? pinnedTimestamp = null);
 
         /// <summary>Unix-seconds mute deadline eight hours from now (UTC).</summary>
         long MuteUntilEightHoursFromNow();
@@ -291,6 +327,11 @@ namespace Unison.Core.Contracts.WhatsApp
         bool RequiresVisibleReorder(string propertyName);
 
         /// <summary>
+        /// Link / parent flags need <c>CommunityListProjector</c> — not a frugal in-place reorder.
+        /// </summary>
+        bool RequiresCommunityProjection(string propertyName);
+
+        /// <summary>
         /// True when the chat-list control must not be created yet (first history sync or cold deep-link).
         /// </summary>
         bool ShouldHoldChatListRows(
@@ -302,5 +343,11 @@ namespace Unison.Core.Contracts.WhatsApp
         /// True while sync status is still enriching the list (names / avatars / groups / settling / low-memory).
         /// </summary>
         bool MatchesListEnrichmentPhase(string syncStatus);
+
+        /// <summary>
+        /// Drops every in-memory conversation timeline. Used by session wipe / resync hosts so
+        /// they do not reach into <c>ChatStateStore.MessagesByChat</c> themselves.
+        /// </summary>
+        void ClearInMemoryTimelines();
     }
 }

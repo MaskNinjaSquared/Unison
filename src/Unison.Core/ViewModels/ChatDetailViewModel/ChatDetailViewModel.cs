@@ -12,6 +12,7 @@ using Unison.Core.Exceptions;
 using Unison.Core.Factories;
 using Unison.Core.Helpers;
 using Unison.Core.Mappers;
+using Unison.Core.Contracts.Tuning;
 using Unison.Core.Models;
 using Unison.Core.State;
 
@@ -59,11 +60,17 @@ namespace Unison.Core.ViewModels
         /// <summary>File pickers — chat attach uses PickChatAttachmentAsync.</summary>
         private readonly IFilePicker _filePicker;
 
+        /// <summary>Shell-hosted camera (JPEG bytes); null when UI capture is not plugged.</summary>
+        private readonly ICameraPickService _cameraPick;
+
         /// <summary>Confirm dialogs (delete chat, call phone, …).</summary>
         private readonly IDialogService _dialogs;
 
         /// <summary>Opens system URIs (tel:, http, …).</summary>
         private readonly IUriLauncher _uriLauncher;
+
+        /// <summary>WhatsApp VoIP (1:1 audio). Prefer over GSM when present.</summary>
+        private readonly ICallService _calls;
 
         /// <summary>UI-thread marshaling for live updates / elapsed ticks.</summary>
         private readonly IDispatcher _dispatcher;
@@ -82,6 +89,9 @@ namespace Unison.Core.ViewModels
 
         /// <summary>Device People card for contacts not yet in the address book.</summary>
         private readonly IContactService _contactService;
+        private readonly IChatExportService _chatExport;
+        private readonly IProfileService _profile;
+        private readonly IShareService _share;
 
         /// <summary>Device info (kept for other Mobile/desktop branching in this VM).</summary>
         private readonly ISystemInfoProvider _systemInfo;
@@ -106,7 +116,8 @@ namespace Unison.Core.ViewModels
         private ChatItem _activeChat;
         private string _messageText;
         private bool _isSending;
-        private bool _isRecording;
+        private VoiceRecordingState _voiceRecordingState = VoiceRecordingState.Pristine;
+        private bool _isViewOnceVoice;
         private string _recordingElapsedText = "0:00";
         private bool _hasActiveChat;
         private bool _isLoadingMessages;
@@ -127,9 +138,12 @@ namespace Unison.Core.ViewModels
         private readonly PresenceWatchGate _presenceWatch = new PresenceWatchGate();
         private string _composerWarmedGroupJid;
         private bool _attached;
+        private DebouncedUiRebuild _authorLabelsRebuild;
         private bool _presenceHandlerAttached;
         private bool _presenceReceived;
         private string _pendingPresenceText;
+        private bool _presenceAnnounced;
+        private string _presenceShownText;
         private DateTime _presenceOpenedUtc;
         private bool _hasReachedStart;
         private int _emptyLoadAttempts;
@@ -150,6 +164,9 @@ namespace Unison.Core.ViewModels
 
         /// <summary>Which JIDs are the same person (PN vs LID).</summary>
         private readonly IJidResolver _jids;
+
+        /// <summary>Owner / admin role on an open channel — decides whether the composer shows.</summary>
+        private readonly IChannelService _channels;
 
         /// <summary>How many bubble VMs to materialize when opening a chat (service may hold more data).</summary>
         public int InitialUiMessageWindow { get; }
@@ -184,8 +201,18 @@ namespace Unison.Core.ViewModels
             IForwardMessagePicker forwardPicker = null,
             ICopyService copy = null,
             IChatAudioPlaybackService audioPlayback = null,
-            IEmojiRecentStore emojiRecents = null)
+            IEmojiRecentStore emojiRecents = null,
+            IChatExportService chatExport = null,
+            IProfileService profile = null,
+            IShareService share = null,
+            IChannelService channels = null,
+            ICameraPickService cameraPick = null,
+            IChatWindowTuning chatWindow = null,
+            ICallService calls = null)
         {
+            _calls = calls;
+            _cameraPick = cameraPick;
+            _channels = channels;
             _chatService = chatService;
             _connectionService = connectionService;
             _groupService = groupService;
@@ -200,6 +227,11 @@ namespace Unison.Core.ViewModels
             _dialogs = dialogs;
             _uriLauncher = uriLauncher;
             _dispatcher = dispatcher;
+            _authorLabelsRebuild = new DebouncedUiRebuild(
+                () => _attached,
+                RefreshGroupAuthorLabelsAfterNamesChanged,
+                _dispatcher,
+                logTag: "ChatDetailAuthorLabels");
             _messageFactory = messageFactory ?? throw new ArgumentNullException(nameof(messageFactory));
             _infoFactory = infoFactory ?? throw new ArgumentNullException(nameof(infoFactory));
             _strings = strings;
@@ -210,18 +242,22 @@ namespace Unison.Core.ViewModels
             _sessionLogger = sessionLogger;
             _diagnostics = diagnostics;
             _authorProjection = authorProjection;
+            _chatExport = chatExport;
+            _profile = profile;
+            _share = share;
             _forwardPicker = forwardPicker;
             _copy = copy;
             System.Diagnostics.Debug.WriteLine(
                 "[Forward] ChatDetailViewModel ctor; IForwardMessagePicker=" +
                 (_forwardPicker != null ? "injected" : "NULL"));
 
-            // Open-chat bubble budget follows memory tier (not DeviceFamily): Unsupported/Low keep
-            // the old Mobile 30/80 window; High keeps the desktop 50/150.
-            SyncWorkloadStrategy uiWindow = SyncWorkloadStrategy.For(
-                _systemInfo != null ? _systemInfo.GetDeviceCategory() : DeviceCategory.High);
-            InitialUiMessageWindow = uiWindow.InitialUiMessageWindow;
-            MaxUiMessageWindow = uiWindow.MaxUiMessageWindow;
+            if (chatWindow == null)
+            {
+                throw new ArgumentNullException(nameof(chatWindow));
+            }
+
+            InitialUiMessageWindow = chatWindow.InitialUiMessageWindow;
+            MaxUiMessageWindow = chatWindow.MaxUiMessageWindow;
 
             Messages = new ObservableCollection<ChatMessageViewModel>();
 
@@ -238,10 +274,10 @@ namespace Unison.Core.ViewModels
                 () => CanCompose);
 
             // Contact / location stay unavailable until each has a send route.
-            // Camera opens the in-chat CameraPickView; document attach is live.
+            // Camera uses Shell ICameraPickService; document attach is live.
             AttachCameraCommand = new RelayCommand(
-                () => CameraPickRequested?.Invoke(this, EventArgs.Empty),
-                () => CanCompose);
+                () => _ = RunSafeAsync(AttachCameraAsync, "attach-camera"),
+                () => CanCompose && _cameraPick != null);
             AttachFileCommand = new RelayCommand(
                 () => _ = RunSafeAsync(AttachDocumentAsync, "attach-file"),
                 () => CanCompose);
@@ -257,11 +293,19 @@ namespace Unison.Core.ViewModels
 
             CancelRecordingCommand = new RelayCommand(
                 () => _ = RunSafeAsync(CancelRecordingCoreAsync, "record-cancel"),
-                () => _isRecording);
+                () => IsRecording);
 
             SendRecordingCommand = new RelayCommand(
                 () => _ = RunSafeAsync(StopAndSendRecordingAsync, "send-voice"),
-                () => _isRecording && !_isSending);
+                () => IsRecording && !_isSending);
+
+            ToggleRecordingPauseCommand = new RelayCommand(
+                () => _ = RunSafeAsync(ToggleRecordingPauseAsync, "record-pause"),
+                () => IsRecording);
+
+            ToggleViewOnceVoiceCommand = new RelayCommand(
+                () => IsViewOnceVoice = !IsViewOnceVoice,
+                () => IsRecording);
 
             BackCommand = new RelayCommand(() =>
             {
@@ -284,6 +328,9 @@ namespace Unison.Core.ViewModels
             DeleteChatCommand = new RelayCommand(
                 () => _ = DeleteActiveChatAsync(),
                 () => CanDeleteActiveChat());
+            ExportChatCommand = new RelayCommand(
+                () => _ = ExportChatAsync(),
+                () => CanExportChat());
             ArchiveChatCommand = new RelayCommand(
                 () => { },
                 () => ActiveChat != null &&
@@ -300,7 +347,7 @@ namespace Unison.Core.ViewModels
                 () => _messageActions.CanCopy);
             ReplySelectedMessageCommand = new RelayCommand(
                 () => BeginReply(SelectedMessage),
-                () => _messageActions.CanReply);
+                () => CanCompose && _messageActions.CanReply);
             ForwardSelectedMessageCommand = new RelayCommand(
                 () =>
                 {
@@ -347,6 +394,7 @@ namespace Unison.Core.ViewModels
                 OpenActiveChatDetailInfo,
                 () => ActiveChat != null);
             CloseChatDetailInfoCommand = new RelayCommand(CloseChatDetailInfo);
+            InitBackgroundPickerCommands();
             AddContactCommand = new RelayCommand(
                 () => _ = AddContactAsync(),
                 () => CanAddToAddressBook);
@@ -368,9 +416,6 @@ namespace Unison.Core.ViewModels
 
         public event EventHandler BackRequested;
         public event EventHandler MessageSent;
-
-        /// <summary>Chat detail should show <c>CameraPickView</c> over the conversation.</summary>
-        public event EventHandler CameraPickRequested;
 
         /// <summary>Raised after pin/unpin succeeds (view refreshes pinned banner).</summary>
         public event EventHandler MessagePinnedChanged;
@@ -413,6 +458,30 @@ namespace Unison.Core.ViewModels
             return joined.Substring(0, maxLen - 1).TrimEnd(',', ' ') + "…";
         }
 
+        /// <summary>"{0} followers" for the channel header subtitle, or null when the count is unknown.</summary>
+        public string FormatChannelFollowersSummary(ChatItem channel)
+        {
+            if (channel == null || !channel.IsChannel || channel.ChannelFollowerCount <= 0)
+            {
+                return null;
+            }
+
+            string template = _strings != null
+                ? _strings.Get("ChatDetail_ChannelFollowers", "{0} followers")
+                : "{0} followers";
+            return string.Format(template, channel.ChannelFollowerCount);
+        }
+
+        /// <summary>Composer watermark: channels ask for an update, chats for a message.</summary>
+        public string ComposerPlaceholderText =>
+            ActiveChat != null && ActiveChat.IsChannel
+                ? (_strings != null
+                    ? _strings.Get("ChatDetail_ChannelUpdateInput", "Write an update...")
+                    : "Write an update...")
+                : (_strings != null
+                    ? _strings.Get("ChatDetail_MessageInput.PlaceholderText", "Type a message")
+                    : "Type a message");
+
         // ── Bindable state ────────────────────────────────────────────────────
 
         public ObservableCollection<ChatMessageViewModel> Messages { get; }
@@ -440,6 +509,7 @@ namespace Unison.Core.ViewModels
                 OnPropertyChanged(nameof(ShowsAnnounceOnlyComposerLock));
                 OnPropertyChanged(nameof(IsComposerLocked));
                 OnPropertyChanged(nameof(IsChannelReadOnly));
+                OnPropertyChanged(nameof(ComposerPlaceholderText));
                 OnPropertyChanged(nameof(CanLoadMore));
                 CloseMentionMenu();
                 DismissMessageActions();
@@ -468,8 +538,12 @@ namespace Unison.Core.ViewModels
         /// <summary>Channel subscriber or announce-only group — hide the composer.</summary>
         public bool IsComposerLocked => ActiveChat != null && ActiveChat.IsComposerLocked;
 
-        /// <summary>WhatsApp Channel open — banner copy differs from group announce-only.</summary>
-        public bool IsChannelReadOnly => ActiveChat != null && ActiveChat.IsChannel;
+        /// <summary>
+        /// WhatsApp Channel this account only follows — banner copy differs from group
+        /// announce-only. Owners and admins get the composer instead.
+        /// </summary>
+        public bool IsChannelReadOnly =>
+            ActiveChat != null && ActiveChat.IsChannel && !ActiveChat.CanPostToChannel;
 
         public string MessageText
         {
@@ -872,15 +946,50 @@ namespace Unison.Core.ViewModels
             }
         }
 
-        public bool IsRecording
+        /// <summary>Mic capture state: pristine, capturing, or paused.</summary>
+        public VoiceRecordingState VoiceRecordingState
         {
-            get => _isRecording;
+            get => _voiceRecordingState;
             private set
             {
-                Set(ref _isRecording, value);
+                if (!Set(ref _voiceRecordingState, value))
+                {
+                    return;
+                }
+
+                if (value == VoiceRecordingState.Pristine)
+                {
+                    IsViewOnceVoice = false;
+                }
+
+                OnPropertyChanged(nameof(IsRecording));
+                OnPropertyChanged(nameof(RecordingPauseGlyph));
+                OnPropertyChanged(nameof(RecordingPauseLabel));
                 RaiseComposerCommandsChanged();
+                (ToggleRecordingPauseCommand as RelayCommand)?.RaiseCanExecuteChanged();
+                (ToggleViewOnceVoiceCommand as RelayCommand)?.RaiseCanExecuteChanged();
             }
         }
+
+        /// <summary>True while a voice capture is open (playing or paused).</summary>
+        public bool IsRecording => VoiceRecordingState != VoiceRecordingState.Pristine;
+
+        /// <summary>View-once (single playback) voice note when sending the current recording.</summary>
+        public bool IsViewOnceVoice
+        {
+            get => _isViewOnceVoice;
+            private set => Set(ref _isViewOnceVoice, value);
+        }
+
+        /// <summary>Segoe MDL2 pause (E769) or play (E768) for the recording pause button.</summary>
+        public string RecordingPauseGlyph =>
+            VoiceRecordingState == VoiceRecordingState.Paused ? "\uE768" : "\uE769";
+
+        /// <summary>Tooltip / a11y caption for pause while capturing, play while paused.</summary>
+        public string RecordingPauseLabel =>
+            VoiceRecordingState == VoiceRecordingState.Paused
+                ? _strings.Get("ChatDetail_RecordingPlay", "Play")
+                : _strings.Get("ChatDetail_RecordingPause", "Pause");
 
         public string RecordingElapsedText
         {
@@ -974,7 +1083,7 @@ namespace Unison.Core.ViewModels
         public bool CanCompose =>
             ActiveChat != null &&
             !_isSending &&
-            !_isRecording &&
+            !IsRecording &&
             !IsComposerLocked;
 
         // ── Commands ──────────────────────────────────────────────────────────
@@ -1015,6 +1124,12 @@ namespace Unison.Core.ViewModels
         /// <summary>Stops recording and sends the captured voice note.</summary>
         public ICommand SendRecordingCommand { get; }
 
+        /// <summary>Pauses or resumes the in-progress voice capture.</summary>
+        public ICommand ToggleRecordingPauseCommand { get; }
+
+        /// <summary>Toggles view-once for the voice note about to be sent.</summary>
+        public ICommand ToggleViewOnceVoiceCommand { get; }
+
         /// <summary>Leaves the chat detail surface (raises <see cref="BackRequested"/>).</summary>
         public ICommand BackCommand { get; }
 
@@ -1026,6 +1141,9 @@ namespace Unison.Core.ViewModels
         /// there is nothing behind it once the messages are gone.
         /// </summary>
         public ICommand DeleteChatCommand { get; }
+
+        /// <summary>Exports the open chat to a WhatsApp-style zip (TXT + VCFs).</summary>
+        public ICommand ExportChatCommand { get; }
 
         /// <summary>Placeholder until archive outbound is wired.</summary>
         public ICommand ArchiveChatCommand { get; }
@@ -1073,12 +1191,15 @@ namespace Unison.Core.ViewModels
             !ActiveChat.IsPersonal &&
             _contactService.CanAddToAddressBook(ActiveChat.JID);
 
-        /// <summary>1:1 chats with a resolvable phone number.</summary>
+        /// <summary>
+        /// 1:1 chats except Notes to Self — VoIP when <see cref="ICallService"/> is wired, else GSM tel:.
+        /// </summary>
         public bool CanCallPhone =>
             ActiveChat != null &&
             !ActiveChat.IsGroup &&
-            _uriLauncher != null &&
-            !string.IsNullOrEmpty(ResolveActiveChatPhone());
+            !ActiveChat.IsPersonal &&
+            (_calls != null ||
+             (_uriLauncher != null && !string.IsNullOrEmpty(ResolveActiveChatPhone())));
 
         private string ResolveActiveChatPhone()
         {
@@ -1108,6 +1229,30 @@ namespace Unison.Core.ViewModels
             }
 
             ChatItem chat = ActiveChat;
+            if (_calls != null && chat != null && !string.IsNullOrWhiteSpace(chat.JID))
+            {
+                try
+                {
+                    await _calls.StartOutgoingAudioCallAsync(chat.JID).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _diagnostics?.Write(
+                        "call",
+                        "outgoing-failed",
+                        "peer=" + chat.JID + "; " + ex.Message);
+                    if (_dialogs != null)
+                    {
+                        await _dialogs.ShowMessageAsync(
+                            _strings?.Get("ChatDetail_CallFailedTitle", "Call failed") ?? "Call failed",
+                            ex.Message,
+                            _strings?.Get("Common_Ok", "OK") ?? "OK").ConfigureAwait(false);
+                    }
+                }
+
+                return;
+            }
+
             string phone = ResolveActiveChatPhone();
             string label = chat.GetNameResolved(_strings);
             if (string.IsNullOrWhiteSpace(label))
@@ -1121,6 +1266,25 @@ namespace Unison.Core.ViewModels
                 _dialogs,
                 _uriLauncher,
                 _strings).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Call-event balloon / shared entry: confirm dialog only (no dialer).
+        /// </summary>
+        private async Task ShowCallBackDialogAsync()
+        {
+            if (_dialogs == null)
+            {
+                return;
+            }
+
+            string phone = ResolveActiveChatPhone();
+            if (string.IsNullOrEmpty(phone))
+            {
+                return;
+            }
+
+            await _dialogs.ShowCallBackAsync(phone).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -1157,14 +1321,7 @@ namespace Unison.Core.ViewModels
         private void Contacts_DisplayNamesUpdated(object sender, EventArgs e)
         {
             _groupService?.InvalidateParticipantDirectChatIndex();
-
-            if (_dispatcher != null)
-            {
-                _ = _dispatcher.RunAsync(RefreshGroupAuthorLabelsAfterNamesChanged);
-                return;
-            }
-
-            RefreshGroupAuthorLabelsAfterNamesChanged();
+            _authorLabelsRebuild.Schedule();
         }
 
         /// <summary>

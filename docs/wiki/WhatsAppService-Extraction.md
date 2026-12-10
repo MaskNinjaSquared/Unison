@@ -36,16 +36,22 @@ No behaviour change for users. Prep so later diffs are one cluster, not a 16k-li
 
 | File | Cluster |
 |---|---|
-| `WhatsAppService.cs` | Fields, properties, ctor/`Create`/`Func<>` façades, pin-in-chat send, history SQLite notify, leftovers |
+| `WhatsAppService.cs` | Fields, properties, ctor/`Create`/`Func<>` façades, leftovers (~2.1k lines after Auto batch) |
 | `WhatsAppService.Connection.cs` | Connect / resume / pairing / reconnect / suspend / broker transfer |
-| `WhatsAppService.Media.cs` | On-demand decrypt + cache (`Ensure*AvailableAsync`) |
+| ~~`WhatsAppService.Media.cs`~~ | Removed earlier — media on façades / cache services |
 | `WhatsAppService.StartupPhases.cs` | Quiet-wait / memory-headroom host wiring (`StartupQuietGate`) |
-| `WhatsAppService.Identity.cs` | Canonical JID, alias LID/PN, `ResolveDisplayName`, usync |
+| `WhatsAppService.Identity.cs` | Canonical JID, alias LID/PN, `IResolvedNameApplyHost`, `ISelfIdentityHealHost` |
 | ~~`WhatsAppService.AppState.cs`~~ | Removed — `ForgetChatStorageHost` + `AppStateLocalHost` |
 | `WhatsAppService.Persistence.cs` | chats.json debounce, load persisted UI, suspend tail |
 | `WhatsAppService.Receipts.cs` | Receipt nodes → send state; receipt-path group metadata apply via `IGroupService` |
-| `WhatsAppService.IncomingPump.cs` | Decrypted-message queue, placeholders, offline replay summaries |
+| `WhatsAppService.IncomingPump.cs` | Thin ports only (~70 lines): placeholder resend, bound mutation, offline-replay host — queue/drain on DI `IncomingMessagePump` |
+| `WhatsAppService.HostAdapters.cs` | `IPostReplayMaintenanceHost`, `IBackgroundResolutionGate`, `IPostSyncMaintenanceIoHost`, `IPostMessageEnrichmentHost`, wire-owner accessors |
+| `WhatsAppService.SessionFlagsHost.cs` | Resume flag getters over `ConnectionSessionFlags` (no policy) |
+| `WhatsAppService.HistoryHosts.cs` | `IHistoryHydrationBackfillHost` + `ISqliteHistoryQuietFinalizeHost` |
 | `WhatsAppService.OutgoingHost.cs` | Explicit `IOutgoingMessageHost`: the caches and socket the send flows on `MessageFacade` reach (3.4) |
+| `ConnectionHealthSocketHost.cs` | Health-monitor socket adapter (Phase D) on the socket slot + `IConnectionHealthOwnerPort` |
+| `CurrentSocketHealthHost.cs` | On-demand socket health probe host over socket slot + flags |
+| ~~`ReconnectHostAdapter.cs` + `IReconnectLifecyclePort.cs`~~ | Moved to WhatsAppClient as `ReconnectHost` (`Helpers/Connection`) + `Abstractions/IReconnectLifecyclePort.cs` |
 
 `WhatsAppService.Groups.cs` and `WhatsAppService.Avatars.cs` are gone: group apply lives on `GroupFacade` / `GroupMetadataApply`; avatar fetch/apply moved earlier in phase 3.
 
@@ -164,6 +170,40 @@ What is left on `_contactService` is awaited and ordered by the client, so it is
 
 ## Current coupling (start here next session)
 
+**Product decisions (tier / frugal) and Core coordinators** are not this page's scope —
+see [Netstandard WhatsApp client — Product policy / coordinators](Netstandard-WhatsApp-Client#product-policy-layer-unison-vs-the-whatsapp-client).
+`WhatsAppService` host debt (`_workload` / `CurrentSyncPacing` / `UseFrugalSyncBudget`) leaves
+when the host shrinks to connection-only (Phase D).
+
+**Cheaper-model safe on this page:** extract another **Owner** only when a host interface
+already exists, the wiki lists it as a next step, and the path is **not** the incoming pump
+or auto-reconnect / health timers. Those two stay until Opus + on-device + explicit ask.
+Full agent boundary table: [Netstandard WhatsApp client — Agent execution boundaries](Netstandard-WhatsApp-Client#agent-execution-boundaries-opus-vs-cheaper-models).
+
+### Recent slice (Auto batch 2 — Build 33 host hygiene)
+
+- Remaining one-liner private forwards inlined onto owners/dispatches (banner, first-sync progress, FULL tracked request, enrichment, Persistence Persist*/Load*).
+- `HistoryHosts` took catch-up / history-sync / hydration-day-retry hosts; `Persistence` took offline-flush Io; new `DiagnosticsHost` + `CtorWiring` partials. Main file ~820 lines.
+- Wire-owner assembly still in the ctor (not DI). Pump / reconnect timers / broker / FULL pacing untouched.
+- Details: [Netstandard WhatsApp client — Auto batch 2](Netstandard-WhatsApp-Client#auto-batch-2-after-phase-d--host-hygiene-forwards--partials).
+
+### Recent slice (Auto-safe batch after Slice B)
+
+- Product knobs: socket bootstrap, profile-picture cache, roster memory, LID persist, chat-list UI, chat-window UI via `SyncProductPolicy`.
+- Host ports: drain/control, QR/auth/session/error/update/inbound/facade wire, post-replay, offline release/flush, history sync/catch-up, enrichment, media download, sqlite quiet finalize, catalogue persist hosts → `WhatsAppClient.Abstractions`; `IMediaSocketDownload`.
+- `InitGateOwner` DI; `IRuntimeDiagnostics` on `WhatsAppService` + factory; `WhatsAppService.HostAdapters` partial.
+- Follow-up: static `WhatsAppService.Instance`, replay-diagnostics suppression, `AutoReconnectAsync` and 16 unused private members deleted; no `RuntimeDiagnosticsService.Instance` left under `Services/WhatsApp`.
+
+### Recent slice (reactions plan +10)
+
+- `IncomingMessagePump` is a DI singleton (`IIncomingMessageEnqueueHost` + `IIncomingPumpControl`); the client no longer implements enqueue.
+- `IHistoryOnDemandSocket` → `BridgeHistoryOnDemandSocket` (HistoryFacade); client dispatch uses `SocketOwnedHistoryOnDemand`.
+- `ISocketAliasRegistrar` → `BridgeSocketAliasRegistrar`; auth heal is `ISelfIdentityHealHost` on the client.
+- Catalogue debounce Timer lives in `ChatCatalogDebounceTimer` (not Persistence fields).
+- Pin/reaction durable writes use `ILiveMessagePersist` / shared `LiveMessagePersist`; `ChatMessageCache.TryApplyPinFields` owns pin field writes.
+- MessageFacade initial-sync probe reads `UwpSessionProvider.Socket`, not `WhatsAppService` directly (cuts one Create/DI cycle through the god client).
+- Client group façade accessor renamed `GroupFacade` (avoids clashing with the UWP `Groups` namespace).
+
 ### Phase B (inbound ownership) — in progress on `docs/netstandard-whatsapp-client`
 
 Post-session chat envelopes route on `MessageFacade` (`RouteIncomingChatEnvelopeAsync`
@@ -207,6 +247,26 @@ history-sync / offline-release are `SocketFacadeWireOwner` /
 Group listing hide-abort is a real CTS (`GroupListingCancellation`) through
 `IGroupWireActions` / `ConnectionHandler.QueryAllowingErrorAsync` (cancels the
 waiter, not the stanza on the wire).
+
+History catch-up host interfaces (30) left the client as owners in
+`Unison.WhatsAppClient/Helpers/{History,Connection}`:
+
+| Area | Owners |
+|---|---|
+| Manual resync | `ResyncConversationsOwner`, `UserResyncHistoryWaitOwner` (owns the waiter TCS; arm/wait + complete), `UserResyncFullHistoryOwner` |
+| SQLite lot / FULL watchdogs | `HistorySqliteChunkOwner` (owns accumulated conversations), `FullHistoryCatchUpWatchdogOwner`, `AcceptedHistoryRequestTimeoutOwner`, `FullHistoryOnDemandClearOwner` |
+| Catch-up finish / reconnect | `HistoryCatchUpFinishOwner`, `HistoryReconnectFallbackOwner` (owns in-progress flag + catch-up-continue stamp), `TearDownSocketForSoftReconnectOwner`, `FirstSyncListReleaseOwner` (owns unlock latch) |
+| FULL request chain | `FullHistoryCatchUpProgressOwner`, `SilentFullHistoryChainOwner` (owns armed / quiet / empty-streak / schedule CTS), `PeriodicFullHistorySafetyOwner`, `RequestFullHistoryTrackedOwner` |
+| Latches | `ForceHistoryRepairOwner` (pending + consume over `ILocalSettings`), `SessionOpenOnDemandPendingConsumeOwner` |
+| Freshness / hydration | `HistoryPostOfflineFreshnessOwner`, `ReconnectHistoryCatchUpOwner`, `HydrationFallbackPipelineOwner`, `HistoryHydrationCandidatesOwner`, `HistoryHydrationSettleOwner` |
+| Connection | `PersistAuthStateOwner`, `MarkPairingRestartPendingOwner` (both in `ConnectionSessionHost` now) |
+
+Stale probes share `TryGetHistoryStaleReason`. The connection three are ports only:
+auth state, the session-established TCS and the pairing flags stay on the host with
+the reconnect path. Incoming pump and auto-reconnect / health timers were not moved
+(Mobile risk). Debt: `SilentFullHistoryChainOwner` and `PeriodicFullHistorySafetyOwner` still
+take `SyncWorkloadStrategy` — first targets of phase P in
+[Netstandard WhatsApp client](Netstandard-WhatsApp-Client#product-policy-layer-unison-vs-the-whatsapp-client).
 
 ### Facades still depend on the client
 
@@ -1218,8 +1278,11 @@ Writing resolved names onto the list is `ResolvedNameApply` (10 tests). `ChatNam
 already taken the "should this title change" question; both the live pass (`ChatNameRefresh.ApplyAsync`)
 and the startup titles-only pass (`NormalizePersistedTitlesAsync`) call it. The pass takes the name
 lookup and the meaningful-label check as functions, renames members only when asked, and returns how
-many labels changed. The startup pass still schedules persist when titles changed; both raise
-`Applied` so the client can fire the names-changed event. A member keeps the weaker rule it had: any
+many labels changed. The startup pass runs with `placeholdersOnly`: it names rows still showing a
+number but keeps titles that are already names, because the address book and app-state contacts may
+not have loaded yet and the push name would demote them. It still schedules persist when titles
+changed; both raise `Applied` so the client can fire the names-changed event, and `TitlesChanged`
+carries the replaced titles for the `names|title-changed` journal. A member keeps the weaker rule it had: any
 non-blank name that differs is written, with no check that it is recognisable.
 
 **Another sweep of the main file.** Reading a partial `ChatUpdate` (does it speak about pin or mute,
@@ -1671,4 +1734,6 @@ Build `Unison.Uwp` (not only Core). Update this page (tick the phase), [Changelo
 - [Architecture](Architecture) — client vs policy; `WhatsAppService` today
 - [Application layer](Application-Layer) — which VM talks to which façade
 - [Coding standards](Coding-Standards) — do not grow `IWhatsAppService` for UI
+- [Netstandard WhatsApp client](Netstandard-WhatsApp-Client) — product policy, coordinators, Opus vs cheaper-model boundaries
 - [Migration](Migration) — SQLite history, broker, `ChatsModule`, `SocketClient` on disk
+- [VoIP](Voip) — calls stay on `ICallService` / `Unison.Voip` (not `WhatsAppService`). A relay loop that dies on its own, and suspend/logout, both hang the call up through that façade.

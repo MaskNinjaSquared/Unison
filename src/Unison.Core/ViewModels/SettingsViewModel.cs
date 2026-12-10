@@ -7,6 +7,7 @@ using Unison.Core.Constants;
 using Unison.Core.Contracts;
 using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Helpers;
+using Unison.Core.Helpers.Notifications;
 using Unison.Core.Mappers;
 using Unison.Core.Models;
 using Unison.Core.State;
@@ -36,6 +37,9 @@ namespace Unison.Core.ViewModels
         private readonly IConnectionService _connectionService;
         private readonly IContactService _contacts;
         private readonly SyncStatusChannel _syncStatus;
+        private readonly IProfileService _profile;
+        private readonly IFilePicker _filePicker;
+        private readonly ICameraPickService _cameraPick;
 
         private readonly ShellViewModel _shell;
 
@@ -46,6 +50,8 @@ namespace Unison.Core.ViewModels
         private bool _timeFormatChangeBusy;
         private bool _messageSoundChangeBusy;
         private bool _groupSoundChangeBusy;
+        private bool _lockScreenScopeChangeBusy;
+        private bool _notificationFilterBusy;
         private bool _disconnectBusy;
         private bool _publishContactsBusy;
         private bool _startupLaunchBusy;
@@ -53,6 +59,12 @@ namespace Unison.Core.ViewModels
         private bool _diskMeasured;
         private bool _diskBusy;
         private string _diskUsageText = "Calculando...";
+        private bool _isProfileEditOpen;
+        private ProfileEditKind _profileEditKind = ProfileEditKind.None;
+        private string _profileEditText = string.Empty;
+        private string _profileNameLocal;
+        private string _profileStatusLocal = string.Empty;
+        private bool _isProfileEmojiOpen;
 
         public SettingsViewModel(
             ILocalSettings localSettings,
@@ -69,7 +81,10 @@ namespace Unison.Core.ViewModels
             ShellViewModel shell,
             IContactService contacts = null,
             SyncStatusChannel syncStatus = null,
-            IStartupLaunchService startupLaunch = null)
+            IStartupLaunchService startupLaunch = null,
+            IProfileService profile = null,
+            IFilePicker filePicker = null,
+            ICameraPickService cameraPick = null)
         {
             _localSettings = localSettings;
             _startupLaunch = startupLaunch;
@@ -86,11 +101,24 @@ namespace Unison.Core.ViewModels
             _shell = shell;
             _contacts = contacts;
             _syncStatus = syncStatus;
+            _profile = profile;
+            _filePicker = filePicker;
+            _cameraPick = cameraPick;
 
             _shell.PropertyChanged += OnShellPropertyChanged;
 
             LeaveCommand = new RelayCommand(() => LeaveRequested?.Invoke(this, EventArgs.Empty));
+            PickProfilePhotoFromCameraCommand = new RelayCommand(
+                () => _ = PickProfilePhotoFromCameraAsync(),
+                () => _profile != null && _cameraPick != null);
+            PickProfilePhotoFromGalleryCommand = new RelayCommand(
+                () => _ = PickProfilePhotoFromGalleryAsync(),
+                () => _profile != null && _filePicker != null);
+            RemoveProfilePhotoCommand = new RelayCommand(
+                () => _ = RemoveProfilePhotoAsync(),
+                () => _profile != null);
             ChooseStartTileCommand = new RelayCommand(() => { _ = ChooseStartTileAsync(); });
+            ChooseNotificationFilterCommand = new RelayCommand(() => { _ = ChooseNotificationFilterAsync(); });
             CleanMediaCacheCommand = new RelayCommand(
                 () => { _ = CleanMediaCacheAsync(); },
                 () => CanCleanMediaCache);
@@ -139,6 +167,15 @@ namespace Unison.Core.ViewModels
 
                 ChangeGroupNotificationSound(index);
             });
+            ChangeLockScreenNotificationScopeCommand = new RelayCommand<int>(index =>
+            {
+                if (_lockScreenScopeChangeBusy)
+                {
+                    return;
+                }
+
+                ChangeLockScreenNotificationScope(index);
+            });
             DisconnectCommand = new RelayCommand(() =>
             {
                 if (_disconnectBusy)
@@ -148,9 +185,22 @@ namespace Unison.Core.ViewModels
 
                 _ = ConfirmAndDisconnectAsync();
             });
+            OpenProfileNameEditCommand = new RelayCommand(() => OpenProfileEdit(ProfileEditKind.Name));
+            OpenProfileAboutEditCommand = new RelayCommand(() => OpenProfileEdit(ProfileEditKind.About));
+            CancelProfileEditCommand = new RelayCommand(CancelProfileEdit);
+            SaveProfileEditCommand = new RelayCommand(SaveProfileEdit, () => IsProfileEditOpen);
+            ToggleProfileEmojiCommand = new RelayCommand(() => IsProfileEmojiOpen = !IsProfileEmojiOpen);
+            InsertProfileEmojiCommand = new RelayCommand<string>(InsertProfileEmoji, e => !string.IsNullOrEmpty(e));
         }
 
         public event EventHandler LeaveRequested;
+
+        public enum ProfileEditKind
+        {
+            None = 0,
+            Name = 1,
+            About = 2
+        }
 
         /// <summary>Signed-in display name (from shell profile).</summary>
         public string ProfileDisplayName => _shell.ProfileDisplayName;
@@ -159,15 +209,85 @@ namespace Unison.Core.ViewModels
         public string CurrentUserAvatar => _shell.CurrentUserAvatar;
 
         /// <summary>Push name. Empty when the account has no name yet.</summary>
-        public string CurrentUserName => _shell.CurrentUserName;
+        public string CurrentUserName =>
+            !string.IsNullOrWhiteSpace(_profileNameLocal) ? _profileNameLocal : _shell.CurrentUserName;
 
         /// <summary>Account phone digits.</summary>
         public string CurrentUserPhone => _shell.CurrentUserPhone;
 
         /// <summary>
-        /// About text ("recado"). <see cref="Profile"/> does not store it yet, so this stays empty.
+        /// About text ("recado"). Local stub until About is wired through the bridge.
         /// </summary>
-        public string ProfileStatus => string.Empty;
+        public string ProfileStatus => _profileStatusLocal ?? string.Empty;
+
+        public bool IsProfileEditOpen
+        {
+            get => _isProfileEditOpen;
+            private set
+            {
+                if (!Set(ref _isProfileEditOpen, value))
+                {
+                    return;
+                }
+
+                OnPropertyChanged(nameof(ProfileEditTitle));
+                (SaveProfileEditCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            }
+        }
+
+        public ProfileEditKind ActiveProfileEditKind
+        {
+            get => _profileEditKind;
+            private set
+            {
+                if (!Set(ref _profileEditKind, value))
+                {
+                    return;
+                }
+
+                OnPropertyChanged(nameof(ProfileEditTitle));
+            }
+        }
+
+        public string ProfileEditTitle
+        {
+            get
+            {
+                switch (_profileEditKind)
+                {
+                    case ProfileEditKind.Name:
+                        return _strings?.Get("Settings_ProfileEditNameTitle", "Name") ?? "Name";
+                    case ProfileEditKind.About:
+                        return _strings?.Get("Settings_ProfileEditAboutTitle", "About") ?? "About";
+                    default:
+                        return string.Empty;
+                }
+            }
+        }
+
+        public string ProfileEditText
+        {
+            get => _profileEditText;
+            set => Set(ref _profileEditText, value ?? string.Empty);
+        }
+
+        public bool IsProfileEmojiOpen
+        {
+            get => _isProfileEmojiOpen;
+            set => Set(ref _isProfileEmojiOpen, value);
+        }
+
+        public ICommand OpenProfileNameEditCommand { get; private set; }
+
+        public ICommand OpenProfileAboutEditCommand { get; private set; }
+
+        public ICommand CancelProfileEditCommand { get; private set; }
+
+        public ICommand SaveProfileEditCommand { get; private set; }
+
+        public ICommand ToggleProfileEmojiCommand { get; private set; }
+
+        public ICommand InsertProfileEmojiCommand { get; private set; }
 
         public bool NotificationsEnabled
         {
@@ -175,6 +295,18 @@ namespace Unison.Core.ViewModels
             set
             {
                 _localSettings.Set(LocalSettingsConstants.NotificationsEnabled, value);
+                _notificationService.OnNotificationsConfigChanged();
+                OnPropertyChanged();
+            }
+        }
+
+        /// <summary>Toast + missed Live Tile for WhatsApp call alerts on the companion.</summary>
+        public bool CallNotificationsEnabled
+        {
+            get => _localSettings.Get<bool>(LocalSettingsConstants.CallNotificationsEnabled);
+            set
+            {
+                _localSettings.Set(LocalSettingsConstants.CallNotificationsEnabled, value);
                 _notificationService.OnNotificationsConfigChanged();
                 OnPropertyChanged();
             }
@@ -192,6 +324,19 @@ namespace Unison.Core.ViewModels
                     _syncStatus?.Raise(null);
                 }
 
+                OnPropertyChanged();
+            }
+        }
+
+        /// <summary>
+        /// Open and read chats without sending read receipts / app-state mark-read to WhatsApp.
+        /// </summary>
+        public bool IconitoMode
+        {
+            get => _localSettings.Get<bool>(LocalSettingsConstants.IconitoMode);
+            set
+            {
+                _localSettings.Set(LocalSettingsConstants.IconitoMode, value);
                 OnPropertyChanged();
             }
         }
@@ -415,6 +560,36 @@ namespace Unison.Core.ViewModels
         /// <summary>ComboBox SelectedIndex for group toast sound.</summary>
         public int SelectedGroupNotificationSoundIndex => (int)SelectedGroupNotificationSound;
 
+        /// <summary>Live Tile / lock-screen audience filter.</summary>
+        public LockScreenNotificationScope SelectedLockScreenNotificationScope
+        {
+            get
+            {
+                int raw = _localSettings.Get<int>(LocalSettingsConstants.LockScreenNotificationScope);
+                return Enum.IsDefined(typeof(LockScreenNotificationScope), raw)
+                    ? (LockScreenNotificationScope)raw
+                    : LockScreenNotificationScope.All;
+            }
+        }
+
+        /// <summary>ComboBox SelectedIndex for lock-screen scope.</summary>
+        public int SelectedLockScreenNotificationScopeIndex => (int)SelectedLockScreenNotificationScope;
+
+        /// <summary>Toast / badge audience (same options as lock-screen scope).</summary>
+        public LockScreenNotificationScope SelectedNotificationFilterScope
+        {
+            get
+            {
+                string raw = _localSettings.Get<string>(LocalSettingsConstants.NotificationFilter);
+                if (string.IsNullOrWhiteSpace(raw))
+                {
+                    raw = NotificationFilterCodec.DefaultSerialized;
+                }
+
+                return NotificationFilterCodec.ToScope(NotificationFilterCodec.Parse(raw));
+            }
+        }
+
         public string AppTitle => "Unison";
 
         public string AppVersion
@@ -428,7 +603,8 @@ namespace Unison.Core.ViewModels
         public string Contributors =>
             "@MayconUs" + Environment.NewLine +
             "@Negociation (Thiago Araujo)" + Environment.NewLine +
-            "@jjb-pro";
+            "@jjb-pro" + Environment.NewLine +
+            "@ZuneTracks";
 
         private async Task ChooseStartTileAsync()
         {
@@ -444,6 +620,36 @@ namespace Unison.Core.ViewModels
             _localSettings.Set(LocalSettingsConstants.StartTileMark, (int)chosen.Mark);
             _localSettings.Set(LocalSettingsConstants.StartTileTransparent, chosen.Transparent);
             await _startTiles.PinAsync(chosen.Mark, chosen.Transparent);
+        }
+
+        private async Task ChooseNotificationFilterAsync()
+        {
+            if (_notificationFilterBusy)
+            {
+                return;
+            }
+
+            LockScreenNotificationScope current = SelectedNotificationFilterScope;
+            LockScreenNotificationScope? chosen =
+                await _dialogService.ShowNotificationFilterAsync(current);
+            if (chosen == null || chosen.Value == current)
+            {
+                return;
+            }
+
+            _notificationFilterBusy = true;
+            try
+            {
+                _localSettings.Set(
+                    LocalSettingsConstants.NotificationFilter,
+                    NotificationFilterCodec.Format(chosen.Value));
+                _notificationService.OnNotificationsConfigChanged();
+            }
+            finally
+            {
+                _notificationFilterBusy = false;
+                RaiseNotificationFilterChanged();
+            }
         }
 
         public async Task LoadDiskUsageAsync()
@@ -509,8 +715,17 @@ namespace Unison.Core.ViewModels
         /// <summary>Leaves Settings and returns to the chats section.</summary>
         public ICommand LeaveCommand { get; }
 
+        public ICommand PickProfilePhotoFromCameraCommand { get; }
+
+        public ICommand PickProfilePhotoFromGalleryCommand { get; }
+
+        public ICommand RemoveProfilePhotoCommand { get; }
+
         /// <summary>Opens the Start-tile picker and pins the chosen glyph.</summary>
         public ICommand ChooseStartTileCommand { get; }
+
+        /// <summary>Opens the toast / badge audience picker (All / Groups / Contacts / Favorites).</summary>
+        public ICommand ChooseNotificationFilterCommand { get; }
 
         /// <summary>Shown while media size is being measured, then the total.</summary>
         public string DiskUsageText
@@ -542,6 +757,9 @@ namespace Unison.Core.ViewModels
         /// <summary>Applies group toast sound. Parameter: <see cref="NotificationSound"/> index.</summary>
         public ICommand ChangeGroupNotificationSoundCommand { get; }
 
+        /// <summary>Applies lock-screen / Live Tile audience. Parameter: <see cref="LockScreenNotificationScope"/> index.</summary>
+        public ICommand ChangeLockScreenNotificationScopeCommand { get; }
+
         /// <summary>Confirms, then wipes local auth/session and returns to pairing.</summary>
         public ICommand DisconnectCommand { get; }
 
@@ -554,6 +772,8 @@ namespace Unison.Core.ViewModels
             RaiseLanguageSelectionChanged();
             RaiseTimeFormatSelectionChanged();
             RaiseNotificationSoundSelectionChanged();
+            RaiseLockScreenScopeChanged();
+            RaiseNotificationFilterChanged();
             RaiseAboutCopyChanged();
             RaiseProfileHeaderChanged();
             _ = RefreshStartupLaunchAsync();
@@ -602,7 +822,9 @@ namespace Unison.Core.ViewModels
         {
             RaiseProperties(
                 nameof(NotificationsEnabled),
+                nameof(CallNotificationsEnabled),
                 nameof(ShowSyncStatus),
+                nameof(IconitoMode),
                 nameof(LiveTilesEnabled),
                 nameof(LocationKeepAliveEnabled),
                 nameof(AutoUnlinkOnLogoutEnabled),
@@ -638,7 +860,67 @@ namespace Unison.Core.ViewModels
                 nameof(ProfileDisplayName),
                 nameof(CurrentUserName),
                 nameof(CurrentUserPhone),
-                nameof(CurrentUserAvatar));
+                nameof(CurrentUserAvatar),
+                nameof(ProfileStatus));
+        }
+
+        private void OpenProfileEdit(ProfileEditKind kind)
+        {
+            if (kind == ProfileEditKind.None)
+            {
+                return;
+            }
+
+            ActiveProfileEditKind = kind;
+            ProfileEditText = kind == ProfileEditKind.Name
+                ? (CurrentUserName ?? string.Empty)
+                : (ProfileStatus ?? string.Empty);
+            IsProfileEmojiOpen = false;
+            IsProfileEditOpen = true;
+        }
+
+        private void CancelProfileEdit()
+        {
+            IsProfileEditOpen = false;
+            IsProfileEmojiOpen = false;
+            ActiveProfileEditKind = ProfileEditKind.None;
+            ProfileEditText = string.Empty;
+        }
+
+        /// <summary>
+        /// Local-only save: updates displayed name/about. No websocket yet.
+        /// </summary>
+        private void SaveProfileEdit()
+        {
+            if (!IsProfileEditOpen)
+            {
+                return;
+            }
+
+            string text = (ProfileEditText ?? string.Empty).Trim();
+            if (ActiveProfileEditKind == ProfileEditKind.Name)
+            {
+                _profileNameLocal = text;
+                OnPropertyChanged(nameof(CurrentUserName));
+                OnPropertyChanged(nameof(ProfileDisplayName));
+            }
+            else if (ActiveProfileEditKind == ProfileEditKind.About)
+            {
+                _profileStatusLocal = text;
+                OnPropertyChanged(nameof(ProfileStatus));
+            }
+
+            CancelProfileEdit();
+        }
+
+        private void InsertProfileEmoji(string emoji)
+        {
+            if (string.IsNullOrEmpty(emoji))
+            {
+                return;
+            }
+
+            ProfileEditText = (ProfileEditText ?? string.Empty) + emoji;
         }
 
         private void RaiseTimeFormatSelectionChanged()
@@ -653,6 +935,44 @@ namespace Unison.Core.ViewModels
                 nameof(SelectedMessageNotificationSoundIndex),
                 nameof(SelectedGroupNotificationSound),
                 nameof(SelectedGroupNotificationSoundIndex));
+        }
+
+        private void RaiseLockScreenScopeChanged()
+        {
+            RaiseProperties(
+                nameof(SelectedLockScreenNotificationScope),
+                nameof(SelectedLockScreenNotificationScopeIndex));
+        }
+
+        private void RaiseNotificationFilterChanged()
+        {
+            RaiseProperties(nameof(SelectedNotificationFilterScope));
+        }
+
+        private void ChangeLockScreenNotificationScope(int index)
+        {
+            if (!Enum.IsDefined(typeof(LockScreenNotificationScope), index))
+            {
+                return;
+            }
+
+            var scope = (LockScreenNotificationScope)index;
+            if (scope == SelectedLockScreenNotificationScope)
+            {
+                return;
+            }
+
+            _lockScreenScopeChangeBusy = true;
+            try
+            {
+                _localSettings.Set(LocalSettingsConstants.LockScreenNotificationScope, (int)scope);
+                _ = _liveTilesService.OnLiveTilesConfigChangedAsync();
+            }
+            finally
+            {
+                _lockScreenScopeChangeBusy = false;
+                RaiseLockScreenScopeChanged();
+            }
         }
 
         private void ChangeTimeFormat(int index)
@@ -927,6 +1247,75 @@ namespace Unison.Core.ViewModels
             {
                 _publishContactsBusy = false;
                 OnPropertyChanged(nameof(PublishContactsToWindowsEnabled));
+            }
+        }
+
+        private async Task PickProfilePhotoFromCameraAsync()
+        {
+            if (_cameraPick == null || _profile == null)
+            {
+                return;
+            }
+
+            try
+            {
+                byte[] jpeg = await _cameraPick.PickJpegAsync().ConfigureAwait(true);
+                if (jpeg == null || jpeg.Length == 0)
+                {
+                    return;
+                }
+
+                await _profile.UpdateSelfPictureAsync(jpeg).ConfigureAwait(false);
+                _shell.RefreshUserInfo();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine(
+                    "[SettingsViewModel] Profile camera photo failed: " + ex.Message);
+            }
+        }
+
+        private async Task PickProfilePhotoFromGalleryAsync()
+        {
+            if (_filePicker == null || _profile == null)
+            {
+                return;
+            }
+
+            try
+            {
+                PickedChatMedia picked = await _filePicker.PickChatImageAsync().ConfigureAwait(false);
+                if (picked?.Bytes == null || picked.Bytes.Length == 0)
+                {
+                    return;
+                }
+
+                await _profile.UpdateSelfPictureAsync(picked.Bytes).ConfigureAwait(false);
+                _shell.RefreshUserInfo();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine(
+                    "[SettingsViewModel] Profile gallery photo failed: " + ex.Message);
+            }
+        }
+
+        private async Task RemoveProfilePhotoAsync()
+        {
+            if (_profile == null)
+            {
+                return;
+            }
+
+            try
+            {
+                await _profile.RemoveSelfPictureAsync().ConfigureAwait(false);
+                _shell.RefreshUserInfo();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine(
+                    "[SettingsViewModel] Profile photo remove failed: " + ex.Message);
             }
         }
     }

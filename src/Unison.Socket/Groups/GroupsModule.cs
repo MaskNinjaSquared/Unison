@@ -50,8 +50,11 @@ namespace Unison.Socket.Groups
             Metadata = new FetchGroupMetadataUseCase(connection);
             Participating = new FetchParticipatingGroupsUseCase(connection);
             Create = new CreateGroupUseCase(connection);
+            CreateCommunity = new CreateCommunityUseCase(connection, Metadata);
             Participants = new ModifyGroupParticipantsUseCase(connection);
             Invites = new GroupInviteUseCase(connection);
+            LinkedGroups = new FetchCommunityLinkedGroupsUseCase(connection, Metadata);
+            Join = new JoinGroupUseCase(connection, Invites);
 
             _cache = cache ?? new GroupMetadataProvider(Metadata, log: session.Log);
 
@@ -74,6 +77,9 @@ namespace Unison.Socket.Groups
 
         public CreateGroupUseCase Create { get; }
 
+        /// <summary>Baileys <c>communityCreate</c> — parent group plus its general chat.</summary>
+        public CreateCommunityUseCase CreateCommunity { get; }
+
         /// <summary>Adding, removing, promoting, demoting, and join requests.</summary>
         public ModifyGroupParticipantsUseCase Participants { get; }
 
@@ -81,6 +87,12 @@ namespace Unison.Socket.Groups
         public UpdateGroupSettingsUseCase Settings { get; }
 
         public GroupInviteUseCase Invites { get; }
+
+        /// <summary>Baileys <c>communityFetchLinkedGroups</c> — subgroups including not joined.</summary>
+        public FetchCommunityLinkedGroupsUseCase LinkedGroups { get; }
+
+        /// <summary>Join a group by invite code or direct IQ (community can-join).</summary>
+        public JoinGroupUseCase Join { get; }
 
         /// <summary>
         /// Drops a group from the send path's cache. Changes made through this module normally

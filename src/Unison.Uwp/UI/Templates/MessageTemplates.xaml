@@ -22,7 +22,29 @@
                 Grid.Row="1"
                 Text="{x:Bind UnreadDividerText, Mode=OneWay}"
                 Visibility="{x:Bind IsUnreadDivider, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-            <Grid Grid.Row="2" HorizontalAlignment="Right" Margin="48,0,12,0" RightTapped="MessageBubble_RightTapped" Holding="MessageBubble_Holding">
+            <!-- Stretch slot constrains measure; Auto bubble columns alone ignore Wrap.
+                 ManipulationMode keeps System: without it a pan starting on the bubble never
+                 reaches the list's ScrollViewer (touch scroll only worked in the side margin). -->
+            <Grid x:Name="SentBubbleSlot"
+                  Grid.Row="2"
+                  HorizontalAlignment="Stretch"
+                  Margin="48,0,12,0"
+                  Loaded="MessageBubbleSlot_Loaded"
+                  SizeChanged="MessageBubbleSlot_SizeChanged"
+                  ManipulationMode="TranslateX,System"
+                  ManipulationDelta="MessageBubble_ManipulationDelta"
+                  ManipulationCompleted="MessageBubble_ManipulationCompleted"
+                  Tapped="MessageBubble_Tapped"
+                  RightTapped="MessageBubble_RightTapped"
+                  Holding="MessageBubble_Holding">
+            <!--
+              Unigram pattern: MaxWidth on the bubble + star column for the body.
+              Auto|Auto measured the RichTextBlock with infinite width → single-line overflow.
+              Ceiling 432 (MessageMaxWidth); SizeChanged further caps to the slot width.
+            -->
+            <Grid x:Name="SentBubbleContent"
+                  HorizontalAlignment="Right"
+                  MaxWidth="432">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
@@ -36,6 +58,36 @@
                     Visibility="{x:Bind IsRunStart, Mode=OneWay, Converter={StaticResource InvertedBooleanToVisibilityConverter}}"/>
 
             <Grid Grid.Row="1" HorizontalAlignment="Right">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <!-- Reply sling handle: invisible at rest, fades in while dragging left. -->
+                <Grid Grid.Column="0"
+                      Tag="ReplySwipeHandle"
+                      Width="32"
+                      Height="32"
+                      Margin="0,0,8,0"
+                      VerticalAlignment="Center"
+                      Opacity="0"
+                      IsHitTestVisible="False">
+                    <Ellipse Fill="{ThemeResource ChatDetailAccentBrush}" Opacity="0.2"/>
+                    <FontIcon Glyph="&#xE97A;"
+                              FontFamily="{StaticResource IconFont}"
+                              FontSize="16"
+                              Foreground="{ThemeResource ChatDetailAccentBrush}"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center"/>
+                </Grid>
+                <!--
+                  MaxWidth on this panel (not only the slot): Auto columns measure children
+                  with infinity; without a ceiling the RichTextBlock never wraps (Unigram
+                  puts MessageMaxWidth on the bubble root for the same reason).
+                -->
+                <Grid x:Name="SentBubblePanel"
+                      Grid.Column="1"
+                      HorizontalAlignment="Right"
+                      MaxWidth="432">
                 <controls:MessageBubbleChromeHost
                     IsFromMe="True"
                     IsRunStart="{x:Bind IsRunStart, Mode=OneWay}"
@@ -78,7 +130,7 @@
                                 helpers:DesktopCursor.CursorKind="{x:Bind CanNavigateToQuote, Mode=OneWay, Converter={StaticResource BoolToDesktopCursorKindConverter}}"
                                 x:Load="{x:Bind HasQuote, Mode=OneWay}">
                             <StackPanel>
-                                <TextBlock Text="{x:Bind QuotedSenderName, Mode=OneWay}"
+                                <TextBlock helpers:EmojiTextBlock.Text="{x:Bind QuotedSenderName, Mode=OneWay}"
                                            FontSize="12"
                                            FontWeight="SemiBold"
                                            Foreground="{ThemeResource ChatDetailSentTextBrush}"
@@ -108,10 +160,24 @@
                                 HorizontalAlignment="Left"
                                 Margin="0,0,0,6"
                                 Padding="0">
-                            <Image Source="{x:Bind ImageUri, Mode=OneWay, Converter={StaticResource StringToImageSourceConverter}, ConverterParameter=320}"
-                                   MaxWidth="220"
-                                   Stretch="Uniform"
-                                   HorizontalAlignment="Left"/>
+                            <Grid>
+                                <Image Source="{x:Bind ImageUri, Mode=OneWay, Converter={StaticResource StringToImageSourceConverter}, ConverterParameter=320}"
+                                       MaxWidth="220"
+                                       Stretch="Uniform"
+                                       HorizontalAlignment="Left"/>
+                                <Border x:Name="SentGalleryCountBadge"
+                                        Background="#99000000"
+                                        CornerRadius="14"
+                                        Padding="8,4"
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Bottom"
+                                        Margin="8"
+                                        x:Load="{x:Bind IsGalleryItem, Mode=OneWay}">
+                                    <TextBlock Text="{x:Bind GalleryPositionLabel, Mode=OneWay}"
+                                               Foreground="White"
+                                               FontWeight="SemiBold"/>
+                                </Border>
+                            </Grid>
                         </Button>
                         <Image x:Name="SentStickerImage"
                                Source="{x:Bind ImageUri, Mode=OneWay, Converter={StaticResource StringToImageSourceConverter}, ConverterParameter=320}"
@@ -150,6 +216,10 @@
                                    VerticalAlignment="Stretch"
                                    IsHitTestVisible="False"
                                    Visibility="{x:Bind HasMediaThumbnail, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                            <Border Background="{ThemeResource ChatDetailMediaThumbScrimBrush}"
+                                    CornerRadius="4"
+                                    IsHitTestVisible="False"
+                                    Visibility="{x:Bind HasMediaThumbnail, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                             <Image Source="{ThemeResource ChatDetailImageDownloadPlaceholder}"
                                    Stretch="Uniform"
                                    MaxWidth="160"
@@ -183,6 +253,10 @@
                                    VerticalAlignment="Stretch"
                                    IsHitTestVisible="False"
                                    Visibility="{x:Bind HasVideoPoster, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                            <Border Background="{ThemeResource ChatDetailMediaThumbScrimBrush}"
+                                    CornerRadius="4"
+                                    IsHitTestVisible="False"
+                                    Visibility="{x:Bind HasVideoPoster, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                             <ProgressRing Width="36" Height="36"
                                           Foreground="{ThemeResource ChatDetailSentMediaDownloadIconBrush}"
                                           IsActive="{x:Bind IsVideoDownloading, Mode=OneWay}"
@@ -270,7 +344,7 @@
                                        x:Load="{x:Bind HasCaption, Mode=OneWay}"
                                        Foreground="{ThemeResource ChatDetailSentTextBrush}"
                                        IsTextSelectionEnabled="True"
-                                       TextWrapping="Wrap"
+                                       TextWrapping="WrapWholeWords"
                                        FontSize="15"
                                        LineHeight="20"
                                        Margin="0,0,0,2"/>
@@ -349,7 +423,7 @@
                                                Foreground="{ThemeResource ChatDetailSentTextBrush}"
                                                VerticalAlignment="Center"
                                                Margin="0,0,10,0"/>
-                                    <TextBlock Text="{x:Bind DocumentDisplayName, Mode=OneWay}"
+                                    <TextBlock helpers:EmojiTextBlock.Text="{x:Bind DocumentDisplayName, Mode=OneWay}"
                                                Foreground="{ThemeResource ChatDetailSentTextBrush}"
                                                FontSize="14"
                                                FontFamily="{StaticResource MainFont}"
@@ -419,7 +493,7 @@
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="1"
-                                           Text="{x:Bind ContactCardDisplayName, Mode=OneWay}"
+                                           helpers:EmojiTextBlock.Text="{x:Bind ContactCardDisplayName, Mode=OneWay}"
                                            Foreground="{ThemeResource ChatDetailSentTextBrush}"
                                            FontSize="15"
                                            FontFamily="{StaticResource MainFont}"
@@ -471,7 +545,7 @@
                                        x:Load="{x:Bind ShowTextContent, Mode=OneWay}"
                                        Foreground="{ThemeResource ChatDetailSentTextBrush}"
                                        IsTextSelectionEnabled="True"
-                                       TextWrapping="Wrap"
+                                       TextWrapping="WrapWholeWords"
                                        TextTrimming="CharacterEllipsis"
                                        MaxLines="{x:Bind ContentMaxLines, Mode=OneWay}"
                                        FontSize="15"
@@ -504,8 +578,23 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <!-- Kind glyph (list chips): photo E91B / video E979 — left of timestamp row -->
+                            <!-- Kind glyph (list chips): photo E91B / video E979 — left of timestamp row.
+                                 Revoked: eye in that slot opens retained original / arrived-deleted info. -->
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Style="{StaticResource TransparentMediaButtonStyle}"
+                                        Padding="0"
+                                        MinWidth="0"
+                                        MinHeight="0"
+                                        VerticalAlignment="Center"
+                                        Command="{x:Bind ViewDeletedContentCommand, Mode=OneWay}"
+                                        Visibility="{x:Bind IsRevoked, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                        AutomationProperties.Name="View deleted message">
+                                    <FontIcon Glyph="&#xE7B3;"
+                                              FontFamily="{StaticResource IconFont}"
+                                              FontSize="14"
+                                              Foreground="{ThemeResource ChatDetailSentMetaBrush}"
+                                              Opacity="0.85"/>
+                                </Button>
                                 <TextBlock Text="&#xE91B;"
                                            FontFamily="{StaticResource IconFont}"
                                            FontSize="12"
@@ -563,6 +652,22 @@
                             <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                 <TextBlock Text="&#xE718;" FontFamily="{StaticResource IconFont}" Foreground="{ThemeResource ChatDetailSentMetaBrush}" FontSize="10" Margin="0,0,4,0"
                                            Visibility="{x:Bind IsPinned, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                <StackPanel Orientation="Horizontal"
+                                            Margin="0,0,6,0"
+                                            VerticalAlignment="Center"
+                                            Visibility="{x:Bind ShowViewCount, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <FontIcon Glyph="&#xE890;"
+                                              FontFamily="{StaticResource IconFont}"
+                                              FontSize="11"
+                                              Foreground="{ThemeResource ChatDetailSentMetaBrush}"
+                                              VerticalAlignment="Center"
+                                              Margin="0,0,3,0"/>
+                                    <TextBlock Text="{x:Bind ViewCountText, Mode=OneWay}"
+                                               Foreground="{ThemeResource ChatDetailSentMetaBrush}"
+                                               FontSize="11"
+                                               FontFamily="{StaticResource MainFont}"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
                                 <TextBlock Text="{x:Bind Timestamp, Mode=OneWay, Converter={StaticResource LocalTimeConverter}}"
                                            Foreground="{ThemeResource ChatDetailSentMetaBrush}"
                                            FontSize="11"
@@ -599,19 +704,25 @@
                 </Border>
 
                 <!-- Brief flash when scrolled-to from a reply/quote tap. -->
-                <Border IsHitTestVisible="False"
+                <Border x:Name="SentHighlightFlash"
+                        IsHitTestVisible="False"
                         Background="#55FFFFFF"
                         CornerRadius="8"
-                        Visibility="{x:Bind IsHighlighted, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                        x:Load="{x:Bind IsHighlighted, Mode=OneWay}"/>
+                </Grid>
             </Grid>
 
-            <Button Grid.Row="2"
+            <Button x:Name="SentReactionChip"
+                    Grid.Row="2"
+                    HorizontalAlignment="Left"
+                    Margin="40,-2,10,0"
                     Style="{StaticResource ChatDetailSentReactionChipButtonStyle}"
                     Background="{ThemeResource ChatDetailReactionChipSentBrush}"
                     BorderBrush="{ThemeResource ChatDetailReactionChipSentBorderBrush}"
-                    Visibility="{x:Bind HasReactions, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+                    x:Load="{x:Bind HasReactions, Mode=OneWay}"
                     Command="{x:Bind ShowReactionsCommand, Mode=OneWay}"
                     Content="{x:Bind ReactionsDisplayText, Mode=OneWay}"/>
+            </Grid>
             </Grid>
         </Grid>
     </DataTemplate>
@@ -631,7 +742,23 @@
                 Grid.Row="1"
                 Text="{x:Bind UnreadDividerText, Mode=OneWay}"
                 Visibility="{x:Bind IsUnreadDivider, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-            <Grid Grid.Row="2" HorizontalAlignment="Left" Margin="12,0,48,0" RightTapped="MessageBubble_RightTapped" Holding="MessageBubble_Holding">
+            <!-- Stretch slot constrains measure; Auto bubble columns alone ignore Wrap. -->
+            <Grid x:Name="ReceivedBubbleSlot"
+                  Grid.Row="2"
+                  HorizontalAlignment="Stretch"
+                  Margin="12,0,48,0"
+                  Loaded="MessageBubbleSlot_Loaded"
+                  SizeChanged="MessageBubbleSlot_SizeChanged"
+                  ManipulationMode="TranslateX,System"
+                  ManipulationDelta="MessageBubble_ManipulationDelta"
+                  ManipulationCompleted="MessageBubble_ManipulationCompleted"
+                  Tapped="MessageBubble_Tapped"
+                  RightTapped="MessageBubble_RightTapped"
+                  Holding="MessageBubble_Holding">
+            <!-- Same Unigram ceiling as SentBubbleContent — see comment there. -->
+            <Grid x:Name="ReceivedBubbleContent"
+                  HorizontalAlignment="Left"
+                  MaxWidth="432">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
@@ -648,8 +775,33 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
+
+                <!--
+                  Reply sling handle: zero layout width so 4" screens do not pay 40px of empty
+                  gutter on every received row. The icon paints into the slot's left margin while
+                  the finger drags (Opacity driven from code-behind).
+                -->
+                <Grid Tag="ReplySwipeHandle"
+                      Width="0"
+                      Height="32"
+                      VerticalAlignment="Center"
+                      Opacity="0"
+                      IsHitTestVisible="False">
+                    <Grid Width="32"
+                          Height="32"
+                          Margin="-36,0,0,0"
+                          HorizontalAlignment="Left">
+                        <Ellipse Fill="{ThemeResource ChatDetailAccentBrush}" Opacity="0.2"/>
+                        <FontIcon Glyph="&#xE97A;"
+                                  FontFamily="{StaticResource IconFont}"
+                                  FontSize="16"
+                                  Foreground="{ThemeResource ChatDetailAccentBrush}"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"/>
+                    </Grid>
+                </Grid>
 
                 <!-- Local unread accent (IsRead == false). Hidden after open commits read. -->
                 <Border Grid.Column="0"
@@ -677,7 +829,10 @@
                                                 Visibility="{x:Bind ShowContact, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                 </Grid>
 
-                <Grid Grid.Column="2" HorizontalAlignment="Left">
+                <Grid x:Name="ReceivedBubblePanel"
+                      Grid.Column="2"
+                      HorizontalAlignment="Left"
+                      MaxWidth="432">
                 <controls:MessageBubbleChromeHost
                     IsFromMe="False"
                     IsRunStart="{x:Bind IsRunStart, Mode=OneWay}"
@@ -692,7 +847,7 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
                         <StackPanel Grid.Row="0">
-                        <TextBlock Text="{x:Bind SenderName, Mode=OneWay}"
+                        <TextBlock helpers:EmojiTextBlock.Text="{x:Bind SenderName, Mode=OneWay}"
                                    Visibility="{x:Bind ShowGroupSenderName, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
                                    Foreground="{ThemeResource ChatDetailGroupSenderBrush}"
                                    FontSize="13"
@@ -731,7 +886,7 @@
                                 helpers:DesktopCursor.CursorKind="{x:Bind CanNavigateToQuote, Mode=OneWay, Converter={StaticResource BoolToDesktopCursorKindConverter}}"
                                 x:Load="{x:Bind HasQuote, Mode=OneWay}">
                             <StackPanel>
-                                <TextBlock Text="{x:Bind QuotedSenderName, Mode=OneWay}"
+                                <TextBlock helpers:EmojiTextBlock.Text="{x:Bind QuotedSenderName, Mode=OneWay}"
                                            FontSize="12"
                                            FontWeight="SemiBold"
                                            Foreground="{ThemeResource ChatDetailReceivedTextBrush}"
@@ -803,6 +958,10 @@
                                    VerticalAlignment="Stretch"
                                    IsHitTestVisible="False"
                                    Visibility="{x:Bind HasMediaThumbnail, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                            <Border Background="{ThemeResource ChatDetailMediaThumbScrimBrush}"
+                                    CornerRadius="4"
+                                    IsHitTestVisible="False"
+                                    Visibility="{x:Bind HasMediaThumbnail, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                             <Image Source="{ThemeResource ChatDetailImageDownloadPlaceholder}"
                                    Stretch="Uniform"
                                    MaxWidth="160"
@@ -834,6 +993,10 @@
                                    VerticalAlignment="Stretch"
                                    IsHitTestVisible="False"
                                    Visibility="{x:Bind HasVideoPoster, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                            <Border Background="{ThemeResource ChatDetailMediaThumbScrimBrush}"
+                                    CornerRadius="4"
+                                    IsHitTestVisible="False"
+                                    Visibility="{x:Bind HasVideoPoster, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                             <ProgressRing Width="36" Height="36"
                                           IsActive="{x:Bind IsVideoDownloading, Mode=OneWay}"
                                           Visibility="{x:Bind IsVideoDownloading, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
@@ -919,7 +1082,7 @@
                                        x:Load="{x:Bind HasCaption, Mode=OneWay}"
                                        Foreground="{ThemeResource ChatDetailReceivedTextBrush}"
                                        IsTextSelectionEnabled="True"
-                                       TextWrapping="Wrap"
+                                       TextWrapping="WrapWholeWords"
                                        FontSize="15"
                                        LineHeight="20"
                                        FontFamily="{StaticResource MainFont}"
@@ -994,7 +1157,7 @@
                                                Foreground="{ThemeResource ChatDetailReceivedTextBrush}"
                                                VerticalAlignment="Center"
                                                Margin="0,0,10,0"/>
-                                    <TextBlock Text="{x:Bind DocumentDisplayName, Mode=OneWay}"
+                                    <TextBlock helpers:EmojiTextBlock.Text="{x:Bind DocumentDisplayName, Mode=OneWay}"
                                                Foreground="{ThemeResource ChatDetailReceivedTextBrush}"
                                                FontSize="14"
                                                FontFamily="{StaticResource MainFont}"
@@ -1063,7 +1226,7 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0"
-                                           Text="{x:Bind ContactCardDisplayName, Mode=OneWay}"
+                                           helpers:EmojiTextBlock.Text="{x:Bind ContactCardDisplayName, Mode=OneWay}"
                                            Foreground="{ThemeResource ChatDetailReceivedTextBrush}"
                                            FontSize="15"
                                            FontFamily="{StaticResource MainFont}"
@@ -1115,7 +1278,7 @@
                                        x:Load="{x:Bind ShowTextContent, Mode=OneWay}"
                                        Foreground="{ThemeResource ChatDetailReceivedTextBrush}"
                                        IsTextSelectionEnabled="True"
-                                       TextWrapping="Wrap"
+                                       TextWrapping="WrapWholeWords"
                                        TextTrimming="CharacterEllipsis"
                                        MaxLines="{x:Bind ContentMaxLines, Mode=OneWay}"
                                        FontSize="15"
@@ -1151,6 +1314,20 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Style="{StaticResource TransparentMediaButtonStyle}"
+                                        Padding="0"
+                                        MinWidth="0"
+                                        MinHeight="0"
+                                        VerticalAlignment="Center"
+                                        Command="{x:Bind ViewDeletedContentCommand, Mode=OneWay}"
+                                        Visibility="{x:Bind IsRevoked, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                        AutomationProperties.Name="View deleted message">
+                                    <FontIcon Glyph="&#xE7B3;"
+                                              FontFamily="{StaticResource IconFont}"
+                                              FontSize="14"
+                                              Foreground="{ThemeResource ChatDetailReceivedMetaBrush}"
+                                              Opacity="0.85"/>
+                                </Button>
                                 <TextBlock Text="&#xE91B;"
                                            FontFamily="{StaticResource IconFont}"
                                            FontSize="12"
@@ -1223,10 +1400,11 @@
                 </Border>
 
                 <!-- Brief flash when scrolled-to from a reply/quote tap. -->
-                <Border IsHitTestVisible="False"
+                <Border x:Name="ReceivedHighlightFlash"
+                        IsHitTestVisible="False"
                         Background="#55FFFFFF"
                         CornerRadius="8"
-                        Visibility="{x:Bind IsHighlighted, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                        x:Load="{x:Bind IsHighlighted, Mode=OneWay}"/>
                 </Grid>
             </Grid>
 
@@ -1239,14 +1417,16 @@
                 <Border Grid.Column="0"
                         Width="40"
                         Visibility="{x:Bind ShowContactSlot, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                <Button Grid.Column="1"
+                <Button x:Name="ReceivedReactionChip"
+                        Grid.Column="1"
                         Margin="0,-4,4,0"
                         Style="{StaticResource ChatDetailReactionChipButtonStyle}"
                         Background="{ThemeResource ChatDetailReactionChipReceivedBrush}"
                         BorderBrush="{ThemeResource ChatDetailReactionChipReceivedBorderBrush}"
-                        Visibility="{x:Bind HasReactions, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+                        x:Load="{x:Bind HasReactions, Mode=OneWay}"
                         Command="{x:Bind ShowReactionsCommand, Mode=OneWay}"
                         Content="{x:Bind ReactionsDisplayText, Mode=OneWay}"/>
+            </Grid>
             </Grid>
             </Grid>
         </Grid>
@@ -1274,8 +1454,179 @@
         </Grid>
     </DataTemplate>
 
+    <!-- CallEvent: normal chat bubble chrome; quote strip inside (MinHeight 50). -->
+    <DataTemplate x:Key="MessageCallEventTemplate" x:DataType="vm:ChatMessageViewModel">
+        <Grid HorizontalAlignment="Stretch">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <controls:ChatDateSeparator
+                Grid.Row="0"
+                Text="{x:Bind DateSeparatorText, Mode=OneWay}"
+                Visibility="{x:Bind IsFirstOfDay, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+            <controls:ChatDateSeparator
+                Grid.Row="1"
+                Text="{x:Bind UnreadDividerText, Mode=OneWay}"
+                Visibility="{x:Bind IsUnreadDivider, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
+            <!-- Call cards always get run-start spacing (top+bottom) so they do not glue to neighbors. -->
+            <StackPanel Grid.Row="2">
+                <Border Height="5" Background="Transparent"/>
+
+                <!-- Outgoing call bubble -->
+                <Grid HorizontalAlignment="Right"
+                      Margin="48,0,12,0"
+                      MaxWidth="432"
+                      Visibility="{x:Bind IsFromMe, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <controls:MessageBubbleChromeHost
+                        IsFromMe="True"
+                        IsRunStart="False"
+                        IsRunEnd="False"
+                        IsGroupChat="{x:Bind IsGroupChat, Mode=OneWay}"/>
+                    <Border Background="Transparent" Margin="0,1,0,0" Padding="12,8,16,8">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <Border Background="{ThemeResource ChatDetailSentQuoteBackgroundBrush}"
+                                    CornerRadius="8"
+                                    Padding="10,8"
+                                    MinHeight="50"
+                                    VerticalAlignment="Stretch">
+                                <Grid VerticalAlignment="Center">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Glyph="{x:Bind CallGlyph, Mode=OneWay}"
+                                              FontFamily="{StaticResource IconFont}"
+                                              FontSize="20"
+                                              Width="20" Height="20"
+                                              VerticalAlignment="Center"
+                                              Margin="0,0,10,0"
+                                              Foreground="{x:Bind IsMissedCall, Mode=OneWay, Converter={StaticResource CallMissedToBrushConverter}}"/>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="{x:Bind CallTitle, Mode=OneWay}"
+                                                   FontSize="15"
+                                                   FontWeight="SemiBold"
+                                                   FontFamily="{StaticResource MainFontSemibold}"
+                                                   Foreground="{ThemeResource ChatDetailSentTextBrush}"
+                                                   TextWrapping="NoWrap"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{x:Bind CallSubtitle, Mode=OneWay}"
+                                                   FontSize="13"
+                                                   Margin="0,2,0,0"
+                                                   FontFamily="{StaticResource MainFont}"
+                                                   Foreground="{x:Bind IsMissedCall, Mode=OneWay, Converter={StaticResource CallMissedToBrushConverter}}"
+                                                   TextWrapping="WrapWholeWords"
+                                                   Visibility="{x:Bind HasCallSubtitle, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Grid Grid.Row="1" Margin="0,4,0,0">
+                                <HyperlinkButton x:Uid="CallBack_CallBackLink"
+                                                 Content="Call back"
+                                                 Command="{x:Bind CallBackCommand}"
+                                                 Padding="0"
+                                                 FontSize="13"
+                                                 FontFamily="{StaticResource MainFont}"
+                                                 Foreground="{ThemeResource ChatDetailAccentBrush}"
+                                                 HorizontalAlignment="Left"
+                                                 VerticalAlignment="Center"/>
+                                <TextBlock Text="{x:Bind Timestamp, Mode=OneWay, Converter={StaticResource LocalTimeConverter}}"
+                                           Foreground="{ThemeResource ChatDetailSentMetaBrush}"
+                                           FontSize="11"
+                                           FontFamily="{StaticResource MainFont}"
+                                           HorizontalAlignment="Right"
+                                           VerticalAlignment="Center"/>
+                            </Grid>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- Incoming call bubble -->
+                <Grid HorizontalAlignment="Left"
+                      Margin="12,0,48,0"
+                      MaxWidth="432"
+                      Visibility="{x:Bind IsFromMe, Mode=OneWay, Converter={StaticResource InvertedBooleanToVisibilityConverter}}">
+                    <controls:MessageBubbleChromeHost
+                        IsFromMe="False"
+                        IsRunStart="False"
+                        IsRunEnd="False"
+                        IsGroupChat="{x:Bind IsGroupChat, Mode=OneWay}"/>
+                    <Border Background="Transparent" Margin="0,1,0,0" Padding="16,8,12,8">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <Border Background="{ThemeResource ChatDetailReceivedQuoteBackgroundBrush}"
+                                    CornerRadius="8"
+                                    Padding="10,8"
+                                    MinHeight="50"
+                                    VerticalAlignment="Stretch">
+                                <Grid VerticalAlignment="Center">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Glyph="{x:Bind CallGlyph, Mode=OneWay}"
+                                              FontFamily="{StaticResource IconFont}"
+                                              FontSize="20"
+                                              Width="20" Height="20"
+                                              VerticalAlignment="Center"
+                                              Margin="0,0,10,0"
+                                              Foreground="{x:Bind IsMissedCall, Mode=OneWay, Converter={StaticResource CallMissedToBrushConverter}}"/>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="{x:Bind CallTitle, Mode=OneWay}"
+                                                   FontSize="15"
+                                                   FontWeight="SemiBold"
+                                                   FontFamily="{StaticResource MainFontSemibold}"
+                                                   Foreground="{ThemeResource ChatDetailReceivedTextBrush}"
+                                                   TextWrapping="NoWrap"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{x:Bind CallSubtitle, Mode=OneWay}"
+                                                   FontSize="13"
+                                                   Margin="0,2,0,0"
+                                                   FontFamily="{StaticResource MainFont}"
+                                                   Foreground="{x:Bind IsMissedCall, Mode=OneWay, Converter={StaticResource CallMissedToBrushConverter}}"
+                                                   TextWrapping="WrapWholeWords"
+                                                   Visibility="{x:Bind HasCallSubtitle, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Grid Grid.Row="1" Margin="0,4,0,0">
+                                <HyperlinkButton x:Uid="CallBack_CallBackLink"
+                                                 Content="Call back"
+                                                 Command="{x:Bind CallBackCommand}"
+                                                 Padding="0"
+                                                 FontSize="13"
+                                                 FontFamily="{StaticResource MainFont}"
+                                                 Foreground="{ThemeResource ChatDetailAccentBrush}"
+                                                 HorizontalAlignment="Left"
+                                                 VerticalAlignment="Center"/>
+                                <TextBlock Text="{x:Bind Timestamp, Mode=OneWay, Converter={StaticResource LocalTimeConverter}}"
+                                           Foreground="{ThemeResource ChatDetailReceivedMetaBrush}"
+                                           FontSize="11"
+                                           FontFamily="{StaticResource MainFont}"
+                                           HorizontalAlignment="Right"
+                                           VerticalAlignment="Center"/>
+                            </Grid>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <Border Height="5" Background="Transparent"/>
+            </StackPanel>
+        </Grid>
+    </DataTemplate>
+
     <selectors:MessageTemplateSelector x:Key="MessageTemplateSelector"
                                        SentTemplate="{StaticResource MessageSentTemplate}"
                                        ReceivedTemplate="{StaticResource MessageReceivedTemplate}"
-                                       GroupJoinTemplate="{StaticResource MessageGroupJoinTemplate}"/>
+                                       GroupJoinTemplate="{StaticResource MessageGroupJoinTemplate}"
+                                       CallEventTemplate="{StaticResource MessageCallEventTemplate}"/>
 </ResourceDictionary>

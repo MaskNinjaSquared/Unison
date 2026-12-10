@@ -2,6 +2,619 @@
 
 Newest first.
 
+## Phase D stage 4 — `OfflineReplayWireHost` and `ReconnectHost` (netstandard)
+
+`OfflineReplayWireHost` (`Unison.WhatsAppClient/Helpers/Connection`) owns the history-sync wire owner, offline-replay release, its first-release latch and the offline-synced watchdog. `ReconnectHostAdapter` moved to WhatsAppClient as `ReconnectHost`, with `IReconnectLifecyclePort`. `IConnectionSocketControl` gained `IsTransportOpen` / `IsHandshakeComplete`. Move-only; the move-only path for the host ends here (health socket hosts are typed on the UWP socket, `ClearSessionOwner` is UWP wipe I/O). Needs an on-device pass: offline replay / FULL after offline, "Updating…" banner clear, network-drop reconnect, QR / 515.
+
+## Phase D stage 4 — `StartupMaintenanceHost` (netstandard)
+
+`StartupMaintenanceHost` (`Unison.WhatsAppClient/Helpers/Connection`) owns persisted UI load, deferred startup maintenance, post-sync enrichment, conversation resync, inactive-cache release and self-profile auth sync (owners already in WhatsAppClient; construction left the host). `IStartupMaintenanceHostPort` keeps connection-state init, window visibility, quiet/memory waits and the phone INPC on `WhatsAppService`. Move-only; cold-start / deferred / resync behaviour unchanged.
+
+## Phase E closed at mutations; audio playback prep fix
+
+Outgoing audio playback prep ran on a DTO copy since the send envelopes, so the timeline bubble never got its playable URI. It now runs inside `OutgoingMediaSend` on the accepted bubble. Phase E stops at the mutation envelopes: timeline, `Ensure*Available`, inbound and receipts keep the live Core `ChatMessage`, and the Core → WhatsAppClient flip is not scheduled. Details in [Netstandard WhatsApp client](Netstandard-WhatsApp-Client) § Phase E — closed at mutations.
+
+## Phase E — Auto I/O envelopes (send, react, pin, delete, chat flags, mark-read)
+
+Client-owned ports under `Unison.WhatsAppClient/Io`: text/media send, react, message pin, delete-for-me/everyone, chat pin/favourite/mark-read. Core façades adapt for ViewModels. No csproj flip; timeline still Core-shaped.
+
+## Phase D stage 4 — `ChatCatalogPersistenceHost` (netstandard)
+
+`ChatCatalogPersistenceHost` (`Unison.WhatsAppClient/Helpers/Chats`) owns the persist scheduler, both debounce timers (`ChatCatalogDebounceTimer` moved with it), the row buffer, `ChatCatalogDiskPersistence` and `OfflineReplayFlush`, and implements `IChatCatalogPersistence`, `IChatCatalogPersistHost` and `IOfflineReplayFlushIoHost`. DI resolves `IChatCatalogPersistence` and `OfflineReplayFlush` from it, so neither builds `WhatsAppService` any more. Debug prefix is `[ChatCatalogPersistenceHost]`. Move-only.
+
+## Message store — one instance
+
+`WhatsAppService` used to build its own `MessageStore` beside the DI singleton the facades use. Epoch rotation (logout wipe, conversation resync) ran only on the host's copy, so the singleton kept its own write lock, cache and the previous epoch folder until restart. The host now takes `IMessageStore` from DI.
+
+## Phase D stage 4 — `ConnectionSessionHost` (netstandard)
+
+`ConnectionSessionHost` (`Unison.WhatsAppClient/Helpers/Connection`) owns auth persistence, pairing restart, socket invalidate, logout notice, session-cleared event and the auth / session-initialized / socket-error / connection-update wire owners, plus `LatchFatalSession`, `ReportStreamError` and the pre-session close threshold. `WhatsAppService` answers `IConnectionSessionHostPort` (health stop, status publish, pairing trace, self alias filing, self phone persist, post-replay, `AuthStore` save). `ClearSessionOwner` stays wired in the host: its steps are UWP storage and UI wipes. The unused `WaitForSessionEstablishedOwner` is deleted. Debug prefix for these lines is now `[ConnectionSessionHost]`. Event order (QR, 515, fatal, logout) unchanged.
+
+## Phase D stage 4 — `HistoryCatchUpHost` moves to netstandard
+
+`HistoryCatchUpHost` now lives in `Unison.WhatsAppClient` (`Helpers/History`). The live socket reaches it through `IConnectionSocketControl` (UWP: `SlotConnectionSocketControl` over the socket slot), on-demand stanzas through the DI `IHistoryOnDemandSocket` (the bridge, same socket), and soft reconnect through `SoftReconnectCoordinator`. `SocketOwnedHistoryOnDemand` is gone. Verbose log goes through `ProtocolRuntimeLog`, which the host already routes to `WhatsAppService.Log`.
+
+## Phase D stage 4 — history catch-up cluster leaves the host
+
+`HistoryCatchUpHost` (UWP, DI) owns the FULL / catch-up / silent chain / hydration / first-sync release owners and implements the history host ports; `WhatsAppService` loses about 900 lines and five interfaces. Move-only: no threshold or order change.
+
+## Chat list — visible reconcile converges in one pass
+
+`ChatListVisibleReconcile` drops stale rows first and moves only rows off the longest already-ordered run. A dozen stale rows near the top no longer turn into one Move per row below them (dozens of budgeted passes, each a visible flicker).
+
+## Phase D stage 3 — fixed history pacing leaves the host
+
+FULL / ON_DEMAND / hydration timing constants moved from `WhatsAppService` to `HistoryOnDemandPacing`, pinned by tests. Move-only: no value changed.
+
+## Phase D stage 2 — reconnect adapter from DI
+
+`ReconnectHostAdapter` (soft reconnect + auto-reconnect loop I/O) and `CurrentSocketHealthHost` are built in `App.ConfigureServices`; the connect lifecycle port is resolved lazily. Reconnect loop errors raise on `ConnectionEventHub`. No delay or threshold change.
+
+## Phase D stage 1 — connection events and first wire owners in DI
+
+`IConnectionEventSource` is now `ConnectionEventHub` (DI) instead of `WhatsAppService`. Session-established gate, first-sync list-hold latches and decrypted counters moved out of host fields into DI singletons. QR / socket-facade / inbound-node / decrypted-message wire owners are built in `App.ConfigureServices`. No reconnect / FULL / pump / broker behaviour change.
+
+## Build 33 — call screen + Phase D host hygiene
+
+Startup failure screen (green + save-to-disk) and package `2.5.33.0`. Call screen from live offers (see entry below). Phase D Auto batch 2: remaining one-liner host forwards inlined onto owners; catch-up / offline / diagnostics hosts and the constructor wiring moved to `WhatsAppService` partials (main ~820 lines). No FULL / pump / broker / silent-chain change. Wire owners stay constructed in the host ctor until on-device + Opus.
+
+## Call screen (Legacy) — ringing from live offers
+
+`CallFacade` now tracks the one active call from the socket's live call statuses (`ActiveCallEventPolicy`: fresh offer from someone else rings, terminal status for the same id ends it, stale replays never ring). `CallScreenViewModel` + `LegacyCallView` show it in a full-window popup over any theme: square photo/placeholder with WHATSAPP CALL brand, status (dialing / receiving / running time), name, number, and a square-key dock (speaker, mute, bluetooth, end call ×2, message). Media is still not ported: the screen can reject or hang up, not answer. See [VoIP](Voip).
+
+## Build 32 — catch-up FULL request gets an ack deadline
+
+b31/b32 after pairing: `full-history-requested` + banner, then no ack journal of either kind and the snapshot showed no FULL pending while the banner and the enrichment hold stayed up. The watchdog only arms on an accepted ack, so an unanswered or silently dropped request left nothing to finish the catch-up. `FullHistoryAckDeadlineDispatch` is armed at send for catch-up requests (deadline = catch-up idle abort): an unacked request is cleared and the catch-up finished (`full-history-ack-missing`); a banner with no FULL request behind it is finished (`full-history-catch-up-orphaned`). Accepted requests are left to the watchdog. No FULL / catch-up / silent-chain number changed.
+
+## Build 31 fixes — rejected FULL ack ends catch-up; chat-list release budget
+
+A rejected FULL_HISTORY ack clears the registry, so no watchdog or quiet lot could ever finish the catch-up it opened: banner, deferred enrichment (avatars) and toast suppression stayed up for the session (b31 fb8e90ad, after pairing). `FullHistoryAckRejectedDispatch` now finishes the catch-up (`full-history-ack-rejected`, releases enrichment) when it is active; both ack outcomes are journaled (`full-history-ack-accepted` / `-rejected`). Chat-list release ticks timed the per-turn budget from before skipping rows already on screen, so every tick released only the first batch (437 rows in 51 ticks on Low); `ChatListReleaseBudgetPolicy` starts the clock at the first add. No FULL / catch-up / silent-chain number changed.
+
+## VoIP skeleton — Unison.Voip + reject/terminate (Opus review next)
+
+New Unison.Voip package (ports ICallAudioSource/Sink, ICallUdpTransport, ICallSignalingChannel, CallSession). Socket UseCases RejectCall / TerminateCall match meowcaller stanza shape. CallFacade / ICallService + UWP stub IO factory and SocketCallSignalingChannel in DI. Engine modules (stun/relay/srtp/mlow) are scaffolds only — no audio yet. Primary SOT: [purpshell/meowcaller](https://github.com/purpshell/meowcaller); Baileys.cpp discarded. See [VoIP](Voip).
+
+## Phase D — socket/auth slots and reconnect adapter leave WhatsAppService
+
+`_socket` / `_authState` are now `ConnectionSlot<T>` DI singletons (WhatsAppClient). Health hosts read the slot (`ConnectionHealthSocketHost`, new `CurrentSocketHealthHost`). Soft / auto reconnect and pairing stage-2 host I/O moved to `ReconnectHostAdapter` (owns `SoftReconnectCoordinator`) behind `IReconnectLifecyclePort`. Wire-owner assembly stays in the constructor. No policy, threshold or ordering change; needs an on-device pass (QR / 515 stage 2, network-drop reconnect, live + offline replay, suspend/resume, pump stall, phone logout).
+
+## Auto batch after Phase D — host forwards + partials (Opus quick review)
+
+About 45 low/medium mechanical edits: WhatsAppService one-liner private forwards inlined onto owners/dispatches; `SessionFlagsHost`, `HistoryHosts` partials; Identity + HostAdapters absorbed more host surfaces; IncomingPump stays ports-only. No policy/threshold change. Opus quick review done (orphaned doc comments re-attached); details in [Netstandard WhatsApp client](Netstandard-WhatsApp-Client) § Auto batch after Phase D.
+
+## Phase D — pump, connection latches and health adapter leave WhatsAppService
+
+The host now drains through the injected `IncomingMessagePump` (no private forwards, no fallback pump); `DecryptedMessageWireOwner` maps the wire envelope onto the pump request. Reconnect / pairing / logout latches moved to `ConnectionSessionFlags` (WhatsAppClient, DI singleton). The nested health-monitor adapter is now `ConnectionHealthSocketHost` behind `IConnectionHealthOwnerPort`. No policy, threshold or ordering change; needs an on-device pass (pairing, reconnect, offline replay, suspend/resume, pump stall).
+See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client).
+## Core keeps only façade contracts; WhatsAppService dead code out
+
+`PlaceholderResendDispatch`, `HistoryOnDemandDispatch` (+ `HistoryFullRequestResult`) and `OfflineReplayTips` moved from Core State to WhatsAppClient with their host ports. Another 29 connection / persistence / alias / thumbnail ports left `Core/Contracts/WhatsApp` for `WhatsAppClient.Abstractions`; Core now holds only the façades ViewModels consume plus `IConnectionEventSource`, `IConnectionSoftReconnect`, `ILidMappingMemory`, `IGroupNaming`, `IGroupParticipantLookup`, `IDebugSendService`. `WhatsAppService`: always-null owner parameters gone, `IRuntimeDiagnostics` / `InitGateOwner` required, the snapshot's UI-hold count is filled by `RuntimeDiagnosticsService`; dead code removed (static `Instance`, replay-diagnostics suppression + `ReplayDiagnosticNoise`, `AutoReconnectAsync`, 16 unused private members). No behaviour change; pump / reconnect untouched.
+See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client).
+
+## Auto-safe refactor batch — knobs + host ports off Core
+
+Fifty mechanical steps: product tuning interfaces (`ISocketBootstrapTuning`, `IProfilePictureCacheTuning`, `IGroupRosterStoreTuning`, `ILidMappingPersistTuning`, `IChatListUiTuning`, `IChatWindowTuning`) on `SyncProductPolicy` so UWP adapters and list/detail VMs stop taking `SyncWorkloadStrategy`; ~21 host ports moved from `Core/Contracts/WhatsApp` to `WhatsAppClient.Abstractions` (`IBaileysMediaDownload` → `IMediaSocketDownload`); `InitGateOwner` + `IRuntimeDiagnostics` wired into `WhatsAppService`; `HostAdapters` partial.
+See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client).
+
+## Slice B — Core no longer references Unison.Proto
+
+Proto-shaped members left the Core contracts: wire ingress moved to `IMessageWireIngress` / `IHistoryWireIngress` / `IStatusWireIngress` in `Unison.WhatsAppClient.Abstractions` (each extends its Core contract), internal pipeline steps left `IMessageService`, `HistorySyncReceived` raises the domain `HistorySyncNotice`, host ports / `Incoming*Request` / `SentMessageRetryRebuild` moved to WhatsAppClient, and `IPlaceholderResendSocket` takes `MissingMessageCandidate`. `Unison.Core.csproj` has no project reference left.
+See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client).
+
+## Slice A — proto→domain mappers live in WhatsAppClient
+
+`ProtoMessageUnwrap`, `ChatMessageMapper` (incl. `TryMapReaction`) and `ReactionPayloadMapper` moved to `Unison.WhatsAppClient`. Core `IChatMessageMapper` / `IReactionMapper` are domain-only (`MapIndividual`, Apply).
+See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client).
+
+## P4 done — Core no longer references Baileys
+
+Generated `WAProto.cs` moved unchanged to a new `src/Unison.Proto` project (netstandard2.0, `Google.Protobuf` only). `Unison.Core.csproj` references `Unison.Proto` instead of `Unison.Baileys`; Baileys, UWP and Background reference `Unison.Proto` too (old-style csproj files need it explicitly so the DLL is packaged). Layer table, `AGENTS.md` and layout docs updated.
+See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client).
+
+## P4 steps 1–4 — no Baileys protocol types on Core contracts
+
+Superseded by Slice B — Core has no protocol project reference.
+
+`IGroupService` no longer takes a group IQ node (`MessageFacade` parses with `GroupMetadataReader`). Receipts reach Core as `ReceiptFacts` (moved to `Core.Models`), read in `SocketFacadeWireOwner`. The link-code relay (`ISocketFacadeWireHost.RaiseLinkCodeCompanionReg`, `WhatsAppService.OnLinkCodeCompanionReg`) was removed: `SocketBridge` never raised it and `PairingFlow` owns link-code pairing. `ConnectionSocketSessionRequest.AuthState` is an opaque `object`. The Core → Baileys reference stays: Core still uses the generated `Proto` types.
+See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client).
+
+## P4 inventory — Core still references Baileys (plan only)
+
+Superseded by Slice B — Core has no protocol project reference.
+
+Four Core contracts still name Baileys types: group metadata apply and receipts take
+`BinaryNode`, link-code raises `BinaryNode`, connect-open carries `AuthState`. Wiki records
+the callers and the per-contract migration (reuse `GroupMetadataSnapshot`, move `ReceiptFacts`
+into Core, a three-blob link-code DTO, opaque `object` for `AuthState`). The project
+reference stays until that plan is executed.
+See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client).
+
+## WhatsAppService reads product tuning, not the device tier
+
+The host no longer computes pacing from `SyncWorkloadStrategy` / `SyncBudget`. It receives
+the single DI `SyncProductPolicy` and both maintenance coordinators. New `ISyncPhaseTuning`
+(startup quiet floor and deferred quiet, shortened while the first-sync list is held;
+catch-up idle abort); `IHistorySyncTuning` gains finalize quiet / FULL finalize delay;
+`IEnrichmentTuning` gains post-sync serialize + quiet wait. Same values per tier / frugal.
+See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client).
+
+## Startup / post-replay product coordinators
+
+`StartupMaintenanceCoordinator` and `PostReplayMaintenanceCoordinator` in Core own the
+deferred-startup gate and post-replay abort/quiet/delayed-bulk decisions. WhatsAppClient
+dispatch no longer has `DeferredStartupGate` / `PostReplayMaintenanceGates`. Same behaviour;
+façade-driving orchestration still on the host until Phase D.
+See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client).
+
+## Product coordinators + agent boundaries (docs)
+
+Wiki now describes Core **coordinators** (not `UseCase`) over façade contracts for
+Unison-only rules, and an Opus vs cheaper-model execution table: what is safe to
+implement without Opus (tuning/coordinators/TDD) vs what stays Opus / on-device /
+explicit ask (incoming pump, reconnect timers, silent FULL behaviour change, Phase E,
+P4). See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client).
+
+## Product policy out of the WhatsApp client (Phase P)
+
+Device tier and frugal mode no longer reach `Unison.WhatsAppClient` as
+`SyncWorkloadStrategy` / `SyncBudget` / `DeviceCategory`. Core owns the decisions in
+`SyncProductPolicy`, exposed through tier-free tuning contracts (`ISyncLoadMode`,
+`IHistorySyncTuning`, `IEnrichmentTuning`, `IStartupMaintenanceTuning`); façades and
+owners take those or plain values. Deferred startup and post-replay maintenance gates
+are neutral (`DeferredStartupGate`). Same values as before per tier / frugal.
+See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client).
+
+## WhatsAppService extraction — 30 history/connection host interfaces to owners
+
+Manual resync, SQLite lot progress, FULL watchdogs, catch-up finish and reconnect
+fallbacks, the silent / periodic / tracked FULL_HISTORY chain, force-repair and
+session-open latches, post-offline freshness, hydration fallback and three
+connection seams (auth persist, session gate wait, pairing-restart mark) moved from
+`WhatsAppService` into `…Owner` classes in `Unison.WhatsAppClient`. State that only
+those paths touched (resync waiter, silent-chain state, reconnect-fallback stamps,
+first-sync unlock latch) now lives in the owner. No behaviour change intended.
+See [WhatsAppService extraction](WhatsAppService-Extraction).
+
+## ChatDetail docks — x:Load Ensure on open
+
+`AttachMenuBar` / `ReactionEmojiDock` were gated with `x:Load`, but Unison and
+Legacy `SetAttachMenuOpen` (and reaction open on all three shells) returned early
+when the named field was still null, so the gate never flipped true. Open now
+sets the VM flag + `Bindings.Update` / `FindName` first; unload waits until the
+close slide completes.
+
+## Read receipts on chat open + Iconito Mode
+
+Opening a chat already cleared the local unread badge via
+`ChatFacade.MarkReadAsync`, but receipts often never left because Prepare ran
+before the timeline seeded `ChatState` (`receipts=no-tail`). The network half
+(read receipts + app-state mark-read) now retries once after
+`CompleteActiveChatLoad` when that pending case applied. Advanced settings add
+**Iconito Mode** (off by default): same local clear, no receipts / no
+app-state mark — stealth companion.
+
+## Views — 512 MB paint / x:Load pass
+
+Deferred heavy XAML on Lumia-class devices: `ChatDetailView` hosts use
+`x:Load` until first open or WideBoth (`IsChatDetailMaterialized` +
+`DeferredXaml.Ensure`); inner overlays (image/video viewers, sticker box,
+attach/reaction docks, info pane) gate on `ChatDetailViewModel` flags;
+`NewConversationOverlay` / `CreateFlowPart`, community hub, status contact
+picker, and New Status picker follow the same pattern. `SurfacePaintPolicy`
+(per `DeviceCategory`) drives `SurfacePaintSchedule` / `ChatOpenPaintSchedule`
+and Legacy pivot yields. Deep-link open uses `ChatListDeepLinkWait` instead of
+a Delay poll. Archive/mute list commands and share apply go through the VM /
+`ShellViewModel.ApplyShareToChatDetailAsync`.
+
+## Status list — text avatars (color + Viewbox)
+
+Text Status rows use a colored circle with the body scaled via `Viewbox`
+(`StatusTextListAvatarControl`). `StatusListAvatarControl` hosts a
+`StatusListAvatarKindTemplateSelector` (photo → `ChatAvatarControl`, text →
+the color face). `StatusAuthorItem` / `OwnStatusItem` carry
+`LatestKind`/`Kind`, ARGB, and preview body from `StatusFacade`.
+
+## Own Status PN/LID — My status list after local publish
+
+Local publish and live own echoes now stamp `AuthorLid`/`AuthorPn`.
+`GetOwnStatusesAsync` collects all `IsFromMe` / self-linked rows (not a single
+author key), and Legacy `SelfStatus` merges PN+LID author groups so the new
+item appears in “My status” immediately after publish.
+
+## Legacy New Status dock on Shell + pivot loaders
+
+Legacy New Status picker (scrim + tiles) is hosted on `ShellView` root
+(`NewStatusPickerOverlay`, ColumnSpan 2) and opens from Status list events —
+no longer clipped inside the Status pivot. First materialize of any Legacy
+pivot tab shows the global `SectionLoadingOverlay` (with a paint delay) so the
+ring is visible during the pivot switch.
+
+## Own text Status — local persist after publish
+
+Companions do not get a status@broadcast echo of their own posts. After a
+successful `PublishTextStatusAsync`, `StatusFacade` upserts the item into
+`IHistoryStatusStore` (`SyncType=local-publish`) so store `Changed` raises
+`StatusUpdated` and the Status list reloads. Refused publishes still roll back
+via `DeleteOwnItemAsync` without keeping a local row.
+
+## Legacy Status fullscreen + pivot loaders + Unison Light accents
+
+Legacy `ShellStatusDetail` is a shell `ColumnSpan=2` overlay (empty Status pane stays in
+`DetailHost`). Pivot first-load spinner is global only for Chats; other tabs use in-section
+rings. Unison Light no longer forces ChatDetailInfo white `ToggleSwitch*` /
+`AccentTextFill*` globally (scoped on `ChatDetailInfoControl`); `ModernProgressRing`
+uses `SystemControlHighlightAccentBrush`.
+
+## Status text viewer + group create permissions + profile edit overlays
+
+Status viewer selects Text vs media via `StatusKindTemplateSelector`; text posts
+keep ExtendedTextMessage ARGB/font on `HistoryStatus` and show a center eye/views
+chip (0 until counts are wired into the viewer). Create-group permissions overlay
+uses SettingBox toggles; non-default flags run post-create through
+`UpdateGroupSettingsUseCase` (invite-link toggle is UI-only). Own-profile Name/About
+open a local edit overlay (FAB / Legacy CommandBar) with emoji — save does not hit
+the websocket yet.
+
+## Mobile — journal keepalive StartAsync early fails
+
+`LocationKeepAliveService.StartAsync` now writes `keepalive|*` on every
+failure path that returns false (not only ExtendedExecution deny/revoke):
+`start-rejected` (shutting down), `geolocator-setup-failed`,
+`location-access-request-failed`, `location-access-denied` (`access=…;coarse=False`),
+plus existing `denied` / `request-failed` / `allowed`. No behavior change —
+Settings still reverts the Background mode toggle when Start fails.
+
+**Next Lumia export check:** enable “Modo em segundo plano”, export diagnostics
+within ~1 min, search `keepalive|`. Expect `location-access-denied` or
+`denied` / `request-failed` on fail; `keepalive|allowed` on success. Absence
+of any `keepalive|` still means the toggle path did not run in that window.
+
+## Unsupported (512 MB) — mild pacing retune
+
+`UnsupportedSyncWorkload` quiet floors match Low (4s/7s) with the longer
+catch-up abort (50s/3); avatar/roster/name delays and enrich quiet step toward
+Low without raising batch sizes, caches, or `MaxFullHistoryCatchUpRounds`.
+Always-frugal for `DeviceCategory.Unsupported` stays. Dump `01c59887` (~79/185).
+
+## Offline tip — PreferFrugal gate only during replay drain
+
+Defer + post-flush quiet apply only while `SyncWorkGate.IsReplayDrainActive`.
+After settle, late Append paints progressively; backstop keeps its first
+deadline under flood; send echo (`Append` + from-me) uses the live tip path.
+Health shows `UI hold timeouts / offline-tip busy`. Wiki: [UI work scheduling](Ui-Work-Scheduling).
+
+## Logout — QR without cold-loading SignalKeys
+
+`ClearSession` called `FileKeyStore.InitializeAsync` before wipe, scanning ~1k
+sessions + sender-keys (~1 min) only to delete them. Wipe now deletes the folder
+and rebuilds an empty tree (`key-store-cleared`); pairing starts immediately.
+Package **2.4.53**.
+
+## Shell — preserve Frame back stack for secondary sections
+
+Status/Channels/Archived/Calls/Favorites use `NavigateInShell` (not AndClear) so
+Chats → Archived → Settings → back returns to Archived. Header back calls
+`TryHandleShellBack` (stack first, Chats only when empty). Package **2.4.52**.
+
+## Shell — header back on Calls and Favorites
+
+Unison/WhatsApp Calls and Favorites get the same header back arrow to Chats
+(system back was already wired). Package **2.4.51**.
+
+## Shell — back on Status/Channels/Archived + scoped badges + lean Attach
+
+Unison/WhatsApp (not Legacy): Status, Channels and Archived show a header back
+arrow (and system back) that returns to Chats — `NavigateInShellAndClear` left
+no Frame stack. Chat-list badges count unread in the current scope only.
+`ChatPinStoreKeys` peeks canonical JIDs (no promote) so Archived Attach no longer
+stalls ~14s under alias-follow-up. Out-of-scope `PropertyChanged` is ignored on
+Channels/Archived VMs. Package **2.4.50**.
+
+## Chat list — incremental group listing without UI monopoly
+
+Journal `089b69a2`: `GroupMetadataApply.ApplyListingAsync` held `sync:` ~40s while
+hub Adds triggered refresh cascades and alias-follow-up (`more=True`) stacked on
+Low. Listing now caches subjects / ensures hubs / paints flags in Low chunks with
+yields; catalogue Adds run under `BeginBulkCatalogueMutation` so the list rebuilds
+once; alias follow-up defers during bulk and spaces frugal remainder to 5s.
+Package **2.4.48**.
+
+## Sync UI — open stuck on Updating… without offline release
+
+`status=open` could never reach `synced` when `ib,,offline` never arrived and the
+20s buffer safety timed out before TLS finished (claim discarded, no retry). Safety
+now defers the claim until connected; a 30s per-open host watchdog forces
+`offline-replay-release` if still missing; first-release latch resets on each open.
+Journal: `offline-buffer-safety`, `offline-synced-watchdog`. Package **2.4.47**.
+
+## Communities — persist hub titles + post-sync reconcile
+
+Cold open showed `Comunidade` because synthetic hubs never entered the catalogue
+(`GroupSubjects` is RAM-only). Listing/metadata now materialize community parents
+into `Chats` so `Name` reaches SQLite like groups. PreferFrugal enrichment adds
+`post-message-enrich-titles` after group listing. `Group Owner` is no longer a
+meaningful group label so unresolved metadata can replace it. Package **2.4.46**.
+
+## Groups — cache listing subjects even when window hidden
+
+Journal `82908f3f`: `background-groups` aborted after the participating-groups
+IQ when CoreWindow was hidden, so `ApplyListing` never ran and community hubs
+stayed on `Comunidade`. Subjects now cache whenever the IQ answers; unresolved
+metadata still defers. Resume / already-applied passes restamp hubs via
+`NotifyCommunitySubjectsUpdated`. Package **2.4.45**.
+
+## Sync UI — PreferFrugal tip paint only on settle
+
+Offline open freeze: progressive tip flush painted the list every ~1s while the
+pump still drained. PreferFrugal now keeps tips in the book only (no progressive
+timer) and paints once on settle after persist (`offline-complete`). Name batches
+wait tip-busy and prefer Low; frugal Visible reorder drains on Low; live badge
+`RefreshUnreadState` moves off the Urgent strip path into the toast Task.Run.
+Package **2.4.43**.
+
+## Incoming pump — leave route:control without UI hop
+
+Journal `82908f3f`: ordinary envelopes sat at `route:control` because
+`TryApplyIncomingEnvelopeControlAsync` always awaited `BoundMutationGate` via
+reaction classify, while Urgent tip paint held the dispatcher for 20–50s —
+`health-stall` → requeue with `applied` frozen. Chat-control classify now
+detects reactions after proto unwrap; non-controls return immediately.
+`ApplyIncomingReactionAsync` maps off-thread and hops only to apply. Package
+**2.4.42**.
+
+## Tip-first — pause post-replay heal + Low name refresh
+
+Journal `82908f3f`: `ChatNameRefresh` on Normal (~44s for 3 names) starved
+`post-replay` Low slices (`ui-slice-slow` 18–86s, `swapped=0`) until the stream
+died (`428`). PreferFrugal name slices now run on Low, yield while offline tip
+flush is busy, and raise `Applied` outside the UI hop. Full post-replay wait
+for tip idle; tip-reconcile pause includes `IsOfflineReplayTipBusy`. Package
+**2.4.41**.
+
+## Offline softOrder — do not nest Visible repair in ApplyOffline hop
+
+PreferFrugal `ApplyOfflineReplayChatSummariesAsync` raised
+`VisibleOrderInvalidated` inside the same Normal UI hop as the badge/journal
+write. `AttachedUiDispatcher` runs inline on `HasThreadAccess`, so
+`RequestVisibleOrderRepair` (and ListView Moves) were billed as
+`sync:ChatFacade.ApplyOfflineReplayChatSummariesAsync` for 20–30s per tip
+(journal `82908f3f`). Soft-order notify now runs after that hop; the list VM
+`Task.Yield`s before repair; in-place reorder holds `IsRefreshing` across
+`ApplyLocalChatFields` so pin PropertyChanged cannot re-enter. Package
+**2.4.40**.
+
+## Groups — persist subject on chat.Name when it changes
+
+`ApplyRemoteGroupSubjects` / resolved-name batches and `ChatNameRefresh.Applied`
+now `_catalog.Schedule()` only when a row title actually moved. Subjects stay
+memory-only (`GroupSubjects`); durable titles ride on catalogue `Name` via
+`GroupSubjectRowWrite.TryWrite` (!= current + blacklist).
+
+## Mobile — chat-list cold build mid-enrichment freeze
+
+Attach no longer calls `RefreshVisibleChats` synchronously on the UI
+thread. On frugal devices, mid-names/avatars/groups attach only marks the
+list dirty and defers until enrichment ends; an empty deferred list then
+full-refreshes (reorder alone is a no-op). List projection uses
+`PeekCanonicalJid` and a one-shot catalog map so community resolve stays
+O(1) without LidMapping promote / `Alias.Changed` storms. Journal
+`fb466dc2`: `buildMs≈411s`, `ui-stall active=none` while groups 5/12
+starved.
+
+## Favourites — app-state regular_low resilience
+
+Undecryptable syncd snapshot/patch records are skipped with a warning
+instead of aborting the whole `regular_low` collection. Snapshot MAC softens
+when records were skipped. Before refusing a favourite write on a fabricated
+v0, `SendAppPatchUseCase` forces one snapshot resync. Favourite JID collect
+stays off the UI thread / store-only.
+
+## Status — save current media
+
+Status viewer top-right download saves the current photo/video via the file
+picker (`StatusDetailViewModel.DownloadCurrentAsync`). Localized tooltip /
+automation name on all locales.
+
+## Message bubbles — Unigram MaxWidth wrap
+
+Sent/received bubble roots and body panels cap at 432 (`MessageMaxWidth`).
+Text uses `WrapWholeWords`. Fixes single-line overflow when Auto columns
+measured the RichTextBlock with infinite width. Debug tap probe optional.
+
+## Legacy shell — search header + Calls empty glyph
+
+Legacy search title matches Settings (FontSize 22, tighter margins). Calls
+empty pane uses the larger EB18 new-call glyph.
+
+## Incoming toasts quiet during history waves
+
+Live/offline envelopes no longer toast while initial sync, history catch-up /
+silent FULL lots, or offline buffers are in flight. Messages older than five
+minutes are also quiet (history bleed labeled as live). Unread still updates.
+
+## New conversation overlay
+
+The chat-list New Chat action opens a full-bleed overlay (not a Frame
+page): back title, search, tiles for New group / contact / community /
+phone number (existing dialog), a message-yourself row with your photo,
+then A–Z contacts like the share picker. Dedicated
+`NewConversationViewModel` + `NewConversationView`.
+
+## Reaction action flyout — WP/W10M chrome
+
+Action rows under the quick bar use solid `#232323`, 1px border, 2px radius,
+44px rows, and a hairline before pin items (not the translucent input-bar card).
+Quick bar background matches the same solid chrome.
+
+## Reaction + opens bottom emoji dock
+
+The full emoji picker from reaction `+` is no longer a Flyout. It slides up
+from the bottom like the attachment dock (scrim + composer swap on Unison /
+Legacy; same slide on WhatsApp). Quick-bar 12 stay in the bubble Flyout.
+
+## Reaction chrome — one Flyout (Unison / WhatsApp)
+
+Unison and WhatsApp no longer open MenuFlyout on top of the reaction Flyout
+(UWP dismisses the first). Copy/Reply/Forward/Pin live in the same surface
+under the quick bar. Legacy keeps its CommandBar dock + reaction-only Flyout.
+Quick bar: 12 glyphs scroll, `+` fixed outside; MaxWidth capped to the window.
+
+## Group system tip strip — no author chip
+
+Join / leave / rename list tips already include the actor in the body
+(`X removed Y`). The author projection no longer re-applies `X: ` on
+`ChatPreviewKind.GroupJoin`, and cold-start clears leftover chips.
+
+## Media thumbs — Baileys retry + history placeholders + scrim
+
+On-demand image download goes through `DownloadMediaUseCase` when the socket
+media module is up (CDN, then one phone media-retry for DM/group; channels skip
+retry). Low/Unsupported sync now materializes `jpegThumbnail` to disk so group
+and 1:1 placeholders survive. Download grids add a theme scrim over the thumb
+(light: white; dark: dark) so the download icon stays readable.
+
+## Reaction toggle — tap own emoji to remove
+
+Quick bar / full picker: tapping the from-me emoji already on the bubble
+removes it immediately (optimistic), calls `TryReactAsync` with empty text,
+and restores the chip if the command fails. The matching glyph is marked in
+the quick strip. One from-me reaction per bubble: picking another emoji
+replaces the previous; failed send restores the old one.
+
+## Toast filter — choice dialog like Start tile
+
+Settings → Filter notifications opens a ContentDialog (All / Groups /
+Contacts / Favorites), same single-select model as the Start tile picker
+and lock-screen scope. Checkboxes removed; stored allow-list still uses
+`groups;direct;favorites`.
+
+## Notification filter — lock screen + toasts
+
+Settings → Notifications: ComboBox for Live Tile / lock-screen audience
+(All / Groups / Contacts / Favorites). Toast allow-list uses the same
+scopes via dialog (see above). Contacts = 1:1 (`direct`); channels only
+via Favorites or All. Badge follows the toast filter.
+
+## Channel avatars via newsletterMetadata
+
+`@newsletter` rows no longer use `w:profile:picture`. Avatar batch calls WMex
+`newsletterMetadata` (`FetchNewsletterMetadataUseCase`), resolves
+`picture`/`preview` `direct_path` on `pps.whatsapp.net`, applies name + picture
+hint through `ChannelIdentityApply`, then caches like other avatars.
+
+## Silent FULL — empty-lot cap + residual banner
+
+Silent chain stops soliciting after 4 consecutive quiet lots with zero applied
+messages (`empty-cap`). A productive lot resets the streak. Catch-up banner still
+rises when silent history applies after the chain is disarmed (progress + quiet).
+
+## Reaction quick bar + reusable emoji picker
+
+Bubble hold/right-tap opens a horizontal strip of 12 common reactions plus a
+fixed `+` above the existing context menu. `+` opens `EmojiPickerPanel` (no
+pivot) for a full pick. Glyph click applies optimistically; `TryReactAsync` is
+a 3s fake that always returns false so the chip rolls back (wire send later).
+Composer sticker box emoji tab hosts the same panel with `InsertEmojiCommand`.
+Unigram GIF search is TDLib-bot only — not portable to WhatsApp; GIF tab stays
+placeholder.
+
+## Emoji jump icons — UnisonIcons refresh
+
+Category jump tiles for Recents / Nature / Food / Activities / Symbols use new
+PNG-traced glyphs in `UnisonIcons.ttf` (EA05–EA09). Recents switched from Segoe
+clock to Unison `EA09`.
+
+## Chat list — green @ for unread citations
+
+`ChatItem.HasCitation` lights when an unread message @mentions this account or
+`@all` (live + offline replay), or when history sync reports
+`Conversation.UnreadMentionCount`. Cleared with unread on mark-read. The list
+shows a green `@` beside the unread badge.
+
+## Group system lines — leave, remove, rename, added-by
+
+`w:gp2` remove and `groups.update` subject now insert the same GroupJoin-chrome
+timeline lines as joins. Distinct `author` → “{0} added {1}” / “{0} removed {1}”;
+same or blank actor → “joined” / “left”. Rename captures the previous catalog
+subject before applying the new one. Upsert still updates names only (no fake
+rename line).
+
+## Silent FULL history chain + open-chat ON_DEMAND + reply sling
+
+After init, sequential `FULL_HISTORY_SYNC_ON_DEMAND` probes wait for each lot’s
+socket+SQLite quiet before the next (Unsupported 5 min / Low 3 / High 2). Banner
+only when a silent lot applied data; empty lots journal `history|silent-sync` only.
+Opening a chat requests one per-session `HISTORY_SYNC_ON_DEMAND` page off the UI
+thread after the thin timeline paints. Reply swipe shows a circular reply icon
+beside the bubble while dragging; reply dock Photo/Video/Gif use
+`ReplyDockPreviewText` (caption or localized label).
+
+## Chat list strip — WhatsApp emoji font
+
+`ChatListPreviewStrip` painted preview/author with plain `TextBlock.Text` on
+`MainFont`, so emoji fell to Segoe. It now builds the same mixed runs as bubbles
+(`EmojiRichRuns.SetTextBlock`) for preview text, author, and author detail.
+
+## Composer — emoji picker font + no keyboard on Mobile
+
+Tapping an emoji from the tray called `FocusProgrammatic` on the RichEditBox, which
+opened the soft keyboard on Mobile; the tray now only places the caret.
+
+The composer never showed the WhatsApp face: `ITextCharacterFormat.Name` resolves
+installed fonts only, so stamping "WhatsApp Color Emoji" per range fell back to the
+system Segoe UI Emoji. Following Unigram, the packaged `WhatsAppColorEmoji.ttf` family
+is renamed to "Segoe UI Emoji" (`EmojiFont` now `...#Segoe UI Emoji`), and the composer
+sets `FontFamily` = `ComposerEmojiFont` (emoji face first, MainFont after; the face maps
+no ASCII). The per-range stamping and deferred pass are gone.
+
+## Offline replay — wider tip window after the first flush
+
+A long offline replay trickles messages in one by one, so the 180 ms tip throttle
+flushed one chat per pass. Each pass paid a list Move, a preview reconcile and the
+badge on the UI thread (300 ms–1.3 s on Mobile Low, stalls of 3 s while a chat
+was open). `OfflineReplayTips` keeps 180 ms for the first progressive flush, then
+uses 1 s until a settle flush (`offline-complete`, journal recovery) ends the replay.
+
+## Sticker box — open fast, ring, then virtualized emoji
+
+Each emoji section was an `ItemsControl` + `WrapGrid` inside a ListView item, so
+the first section realized every glyph at once and froze the UI on Mobile. The
+emoji list is now a grouped `GridView` (`CollectionViewSource`, `ItemsPath=Glyphs`)
+on `ItemsWrapGrid`, which realizes only on-screen glyphs. The tray paints with the
+ProgressRing first (150 ms, every device) and sections stream 40 ms apart.
+
+## Composer — typing lag on the RichEditBox
+
+`ChatComposerInput` re-stamped emoji fonts over the whole document on every
+keystroke and again on the dispatcher. RichEdit raises `TextChanged` for
+format-only edits, so the deferred pass echoed into another pass, and each
+segment `SetRange` fired `SelectionChanged` (mention scan). Format-only echoes
+are now ignored, the deferred pass runs under `_syncing`, and plain text without
+emoji is not re-formatted.
+
+## Chat list — release when no history ever arrives
+
+A fresh pairing holds the list for the first history sync. When the phone sends
+no chunk, nothing completed that sync: the list kept its loading ring while
+enrichment waited on the list paint. Catch-up finish now completes the first
+sync when the list is still awaiting it (`ReleaseListThenEnrichment`), so live
+chats paint and names/avatars run.
+
+## Runtime Health — socket history and decrypt lines
+
+`SocketBridge` copies socket `[History]` lines (notification seen, skipped, not from
+us, download failed) to the journal as `history|socket-chunk`, and
+`[Decrypt] Failed` as `messages|decrypt-failed`. A pairing with no initial sync now
+shows whether the phone never sent the notification or the client dropped it.
+
+## Desktop — stop FULL_HISTORY idle-continue ghost loop
+
+Catch-up treated live tip advances (`signals=0`) as lot progress, so Desktop High
+kept `idle-continue` for dozens of rounds after WA `ack-accepted` with no history
+payload. Lot progress is chunk signals only; empty-ack quiet lots finish on every
+tier (was frugal/Mobile only). Empty-ack finish also skips High's
+`hydration-then-full` repair cascade (was reopening the same banner immediately).
+
 ## Desktop tray — close-to-tray (X hides window)
 
 `confirmAppClose` was cancelling close with no hide, so X did nothing. Stub now receives

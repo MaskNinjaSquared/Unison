@@ -17,6 +17,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Unison.Core.Contracts;
+using Unison.Core.Contracts.Tuning;
 using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Helpers;
 using Unison.Core.Models;
@@ -49,8 +50,14 @@ namespace Unison.WhatsAppClient.Contacts
         private readonly IChatStateStore _chatState;
         private readonly SyncStatusChannel _syncStatus;
         private readonly SyncWorkGate _syncWork;
-        private readonly SyncWorkloadStrategy _workload;
+        private readonly IEnrichmentTuning _tuning;
         private readonly UsyncFailureCooldownBook _usyncFailures;
+        private readonly IAppMemoryInfo _memory;
+        private readonly IRuntimeDiagnostics _diagnostics;
+
+        /// <summary>Below these a name step is routine and stays out of the journal.</summary>
+        private const ulong StepJournalGrowthBytes = 8UL * 1024 * 1024;
+        private const long StepJournalElapsedMs = 1000;
 
         private DateTime _lastRefreshUtc = DateTime.MinValue;
         private volatile bool _isRunning;
@@ -69,9 +76,13 @@ namespace Unison.WhatsAppClient.Contacts
             SyncWorkGate syncWork,
             IWhatsAppSessionProvider sessions,
             ChatNameRefresh nameRefresh,
-            SyncWorkloadStrategy workload,
-            UsyncFailureCooldownBook usyncFailures = null)
+            IEnrichmentTuning tuning,
+            UsyncFailureCooldownBook usyncFailures = null,
+            IAppMemoryInfo memory = null,
+            IRuntimeDiagnostics diagnostics = null)
         {
+            _memory = memory;
+            _diagnostics = diagnostics;
             _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
             _nameRefresh = nameRefresh ?? throw new ArgumentNullException(nameof(nameRefresh));
             _pushNames = pushNames ?? throw new ArgumentNullException(nameof(pushNames));
@@ -85,7 +96,7 @@ namespace Unison.WhatsAppClient.Contacts
             _directory = directory ?? throw new ArgumentNullException(nameof(directory));
             _usync = usync ?? throw new ArgumentNullException(nameof(usync));
             _jids = jids ?? throw new ArgumentNullException(nameof(jids));
-            _workload = workload ?? throw new ArgumentNullException(nameof(workload));
+            _tuning = tuning ?? throw new ArgumentNullException(nameof(tuning));
             _usyncFailures = usyncFailures ?? UsyncFailureCooldownBook.Default;
         }
 
@@ -176,8 +187,17 @@ namespace Unison.WhatsAppClient.Contacts
                     await _groups.QueryAllGroupsAsync(force);
                 }
 
-                await _addressBook.RefreshAsync(force);
-                await _nameRefresh.ApplyAsync();
+                IReadOnlyList<string> mapped =
+                    await _addressBook.RefreshAsync(force).ConfigureAwait(false);
+                if (mapped != null && mapped.Count > 0)
+                {
+                    await _nameRefresh.ApplyAsync(mapped).ConfigureAwait(false);
+                }
+                else if (directJids.Count > 0)
+                {
+                    await _nameRefresh.ApplyAsync(directJids).ConfigureAwait(false);
+                }
+
                 _catalog.Schedule();
                 _lastRefreshUtc = DateTime.UtcNow;
 
@@ -204,7 +224,7 @@ namespace Unison.WhatsAppClient.Contacts
             // Names already on file come first and need no network. Every exit below (refresh
             // running, cooldown, nothing left to ask) used to skip them, so after a sync the list
             // kept numbers the chat screen could already name.
-            await _nameRefresh.ApplyAsync();
+            await MeasureStepAsync("apply", () => _nameRefresh.ApplyAsync()).ConfigureAwait(false);
 
             // force: first-sync unlock runs names while list hold / replay would otherwise skip.
             if (!force && _syncWork.ShouldDeferHeavyLocalWork(out string heavyDeferReason))
@@ -301,15 +321,15 @@ namespace Unison.WhatsAppClient.Contacts
                 $"({ready.Count} after failure cooldown).");
 
             // Keep this small and opportunistic so it does not monopolize the socket during
-            // reconnect or live sync. Tier caps come from SyncWorkloadStrategy (Mobile/Low frugal).
-            int maxPerPass = Math.Max(1, _workload.NameResolveMaxPerPass);
+            // reconnect or live sync. Caps come from IEnrichmentTuning (product layer).
+            int maxPerPass = Math.Max(1, _tuning.NameResolveMaxPerPass);
             var missingList = ready
                 .Where(j => !string.IsNullOrWhiteSpace(j))
                 .OrderBy(j => j, StringComparer.OrdinalIgnoreCase)
                 .Take(maxPerPass)
                 .ToList();
 
-            await ResolveInChunksAsync(missingList).ConfigureAwait(false);
+            await MeasureStepAsync("usync", () => ResolveInChunksAsync(missingList)).ConfigureAwait(false);
 
             // Stamp cooldown even when chunks timed out so the next reconnect does not
             // immediately re-raise "Resolvendo nomes…" for the same bare numbers.
@@ -318,13 +338,52 @@ namespace Unison.WhatsAppClient.Contacts
 
             try
             {
-                await _addressBook.RefreshAsync(force: false);
-                await _nameRefresh.ApplyAsync();
+                IReadOnlyList<string> mapped = null;
+                await MeasureStepAsync(
+                    "agenda",
+                    async () => mapped = await _addressBook.RefreshAsync(force: false).ConfigureAwait(false))
+                    .ConfigureAwait(false);
+                IReadOnlyList<string> applyScope = mapped != null && mapped.Count > 0 ? mapped : missingList;
+                await MeasureStepAsync("apply-after", () => _nameRefresh.ApplyAsync(applyScope))
+                    .ConfigureAwait(false);
+
                 _catalog.Schedule();
             }
             catch (Exception exPost)
             {
                 Debug.WriteLine($"[ContactNameResolver] ResolveMissing post-usync failed: {exPost.Message}");
+            }
+        }
+
+        private async Task MeasureStepAsync(string step, Func<Task> work)
+        {
+            if (_diagnostics == null || _memory == null)
+            {
+                await work().ConfigureAwait(false);
+                return;
+            }
+
+            ulong before = _memory.UsageBytes;
+            Stopwatch wall = Stopwatch.StartNew();
+            try
+            {
+                await work().ConfigureAwait(false);
+            }
+            finally
+            {
+                wall.Stop();
+                ulong after = _memory.UsageBytes;
+                ulong growth = after > before ? after - before : 0UL;
+                if (growth >= StepJournalGrowthBytes || wall.ElapsedMilliseconds >= StepJournalElapsedMs)
+                {
+                    _diagnostics.Write(
+                        "names",
+                        "resolve-step",
+                        "step=" + step +
+                        "; ms=" + wall.ElapsedMilliseconds +
+                        "; bytesBefore=" + before +
+                        "; bytesAfter=" + after);
+                }
             }
         }
 
@@ -375,8 +434,8 @@ namespace Unison.WhatsAppClient.Contacts
 
         private async Task ResolveInChunksAsync(IList<string> jids)
         {
-            int chunkSize = Math.Max(1, _workload.NameResolveChunkSize);
-            int delayMs = Math.Max(0, _workload.NameResolveInterChunkDelayMs);
+            int chunkSize = Math.Max(1, _tuning.NameResolveChunkSize);
+            int delayMs = Math.Max(0, _tuning.NameResolveInterChunkDelayMs);
 
             for (int i = 0; i < jids.Count; i += chunkSize)
             {
@@ -466,7 +525,7 @@ namespace Unison.WhatsAppClient.Contacts
                     Debug.WriteLine($"[ContactNameResolver] Individual contact resolve failed for {jid}: {ex.Message}");
                 }
 
-                await Task.Delay(Math.Max(120, _workload.NameResolveInterChunkDelayMs));
+                await Task.Delay(Math.Max(120, _tuning.NameResolveInterChunkDelayMs));
             }
         }
 

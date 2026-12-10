@@ -92,15 +92,18 @@ namespace Unison.Core.Tests.Helpers
             public int NotifyCount { get; private set; }
 
             public event EventHandler<string> SyncStatusChanged;
-            public event EventHandler<HistorySync> HistorySyncReceived;
+            public event EventHandler<HistorySyncNotice> HistorySyncReceived;
             public event EventHandler<InitialSyncProgressEventArgs> InitialSyncProgress;
             public event EventHandler<HistoryChatPreviewChunkEventArgs> ChatPreviewChunkPersisted;
             public event EventHandler<HistoryMessageChunkEventArgs> HistoryMessageChunkPersisted;
 
             public bool IsLoadingPersistedChats => false;
             public bool IsInitialSyncSafeMode => false;
+
+            public bool IsHistoryCatchUpQuiet => false;
             public bool IsAwaitingFirstHistorySync => false;
-            public bool PreferFrugalSyncBudget => false;
+            public bool IsPairingBootstrapActive => false;
+            public bool IsPairingBootstrapChunkSeenOrApplying => false;
             public int InitialSyncProcessedConversations => 0;
             public int InitialSyncTotalConversations => 0;
 
@@ -108,8 +111,6 @@ namespace Unison.Core.Tests.Helpers
             public Task TrackHistoryChunkCompletedAsync(string syncType, int conversationCount) =>
                 Task.CompletedTask;
             public Task ResetHistorySqliteAsync(string reason = null) => Task.CompletedTask;
-            public Task<HistorySqliteChunkResult> PersistHistorySqliteChunkAsync(HistorySync sync) =>
-                Task.FromResult<HistorySqliteChunkResult>(null);
             public void NotifySqliteHistoryChunkApplied(string syncType, int conversationCount) { }
             public Task ResyncConversationsAsync(IProgress<ConversationResyncPhase> progress = null) =>
                 Task.CompletedTask;
@@ -117,10 +118,12 @@ namespace Unison.Core.Tests.Helpers
                 Task.FromResult(false);
             public Task<bool> EnsureChatPageAsync(string jid, int count) => Task.FromResult(false);
             public bool IsChatPagePending(string jid) => false;
+            public void ArmSessionOpenOnDemandPending(string jid) { }
+            public void DisarmSessionOpenOnDemandPending(IReadOnlyList<string> jids) { }
+            public int PeekSessionOpenOnDemandPendingCount() => 0;
+            public IReadOnlyList<string> TakeSessionOpenOnDemandPending() => Array.Empty<string>();
             public void HandleOnDemandAck(string ackClass, string ackId, string ackError) { }
-            public Task ApplyHistorySyncAsync(HistorySync sync) => Task.CompletedTask;
-
-            public void NotifyHistorySyncReceived(HistorySync sync) => NotifyCount++;
+            public void NotifyHistorySyncReceived(HistorySyncNotice notice) => NotifyCount++;
 
             public void NotifySessionCleared() { }
             public void NotifyBackgroundHistorySyncBounced() { }

@@ -43,6 +43,28 @@ namespace Unison.Core.Contracts
         /// End the session: detach proximity, release screen controller, restore speaker.
         /// </summary>
         void EndSession();
+
+        /// <summary>
+        /// Prefer speaker or earpiece for the current device (call screen viva-voz).
+        /// No-op when routing is unsupported; does not require a voice-note session.
+        /// Phone <c>SetAudioEndpoint</c> only sticks once a Communications stream is live —
+        /// pair with <see cref="NotifyCallAudioActive"/> after the call AudioGraph starts.
+        /// </summary>
+        void SetPreferredRoute(VoicePlaybackRoute route);
+
+        /// <summary>
+        /// Call playback/capture AudioGraph (Communications) is running — reapply the
+        /// chrome-preferred route, reassert shortly after (same pattern as voice notes),
+        /// and arm proximity: near-ear forces earpiece + screen-off; far restores the
+        /// preferred route. Call chrome toggle stays the intent; proximity is temporary.
+        /// </summary>
+        void NotifyCallAudioActive();
+
+        /// <summary>
+        /// Call AudioGraph stopped — cancel pending call reasserts and drop call
+        /// proximity (unless a voice-note session still needs it).
+        /// </summary>
+        void NotifyCallAudioEnded();
     }
 
     public enum VoicePlaybackRoute

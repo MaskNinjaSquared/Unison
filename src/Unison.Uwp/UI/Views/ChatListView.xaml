@@ -35,6 +35,19 @@
             </Grid.ColumnDefinitions>
             
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Button x:Name="ScopeBackButton"
+                    Click="ScopeBackButton_Click"
+                    Style="{StaticResource ModernIconButtonStyle}"
+                    Width="40" Height="40"
+                    Margin="0,0,4,0"
+                    VerticalAlignment="Center"
+                    Visibility="Collapsed"
+                    AutomationProperties.Name="Back">
+                <TextBlock Text="&#xE72B;"
+                           FontFamily="{StaticResource IconFont}"
+                           FontSize="18"
+                           Foreground="{ThemeResource WhatsAppTextHighBrush}"/>
+            </Button>
             <TextBlock x:Name="HeaderTitle" 
                        x:Uid="ChatList_Header"
                        Text="Chats" 
@@ -49,7 +62,8 @@
                        IsRightTapEnabled="True"
                        Holding="HeaderTitle_Holding"
                        RightTapped="HeaderTitle_RightTapped"/>
-            <TextBlock Text="{x:Bind ViewModel.NotificationCounterBadgeText, Mode=OneWay}"
+            <TextBlock x:Name="HeaderBadge"
+                       Text="{x:Bind ViewModel.NotificationCounterBadgeText, Mode=OneWay}"
                        Margin="8,0,0,0"
                        FontSize="24"
                        FontFamily="{StaticResource MainFontSemibold}"
@@ -241,7 +255,7 @@
         <!-- Community hub: covers the list chrome; DataContext stays the list VM. -->
         <Grid x:Name="CommunityHubPanel"
               Grid.RowSpan="3"
-              Visibility="{x:Bind ViewModel.IsCommunityHubOpen, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+              x:Load="{x:Bind ViewModel.IsCommunityHubOpen, Mode=OneWay}"
               Background="{ThemeResource ChatListBackgroundBrush}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -293,15 +307,50 @@
                 </StackPanel>
             </Grid>
 
-            <ListView x:Name="CommunityHubList"
-                      Grid.Row="1"
-                      ItemsSource="{Binding ActiveCommunity.CommunityMembers}"
-                      ItemTemplate="{StaticResource ChatItemTemplate}"
-                      ItemContainerStyle="{StaticResource WhatsAppChatListItemStyle}"
-                      SelectionMode="Single"
-                      SelectionChanged="CommunityHubList_SelectionChanged"
-                      ContainerContentChanging="CommunityHubList_ContainerContentChanging"
-                      ShowsScrollingPlaceholders="False"/>
+            <ScrollViewer Grid.Row="1"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+                <StackPanel>
+                    <TextBlock x:Uid="Community_YourGroupsHeader"
+                               Text="YOUR GROUPS"
+                               Margin="16,12,16,4"
+                               FontSize="13"
+                               FontFamily="{StaticResource MainFontSemibold}"
+                               FontWeight="SemiBold"
+                               Foreground="{ThemeResource WhatsAppTextMediumBrush}"
+                               CharacterSpacing="40"/>
+                    <ListView x:Name="CommunityHubList"
+                              ItemsSource="{Binding ActiveCommunity.CommunityMembers}"
+                              ItemTemplate="{StaticResource ChatItemTemplate}"
+                              ItemContainerStyle="{StaticResource WhatsAppChatListItemStyle}"
+                              SelectionMode="Single"
+                              SelectionChanged="CommunityHubList_SelectionChanged"
+                              ContainerContentChanging="CommunityHubList_ContainerContentChanging"
+                              ShowsScrollingPlaceholders="False"
+                              ScrollViewer.VerticalScrollMode="Disabled"
+                              ScrollViewer.VerticalScrollBarVisibility="Disabled"/>
+
+                    <TextBlock x:Uid="Community_CanJoinHeader"
+                               Text="GROUPS YOU CAN JOIN"
+                               Margin="16,16,16,4"
+                               FontSize="13"
+                               FontFamily="{StaticResource MainFontSemibold}"
+                               FontWeight="SemiBold"
+                               Foreground="{ThemeResource WhatsAppTextMediumBrush}"
+                               CharacterSpacing="40"
+                               Visibility="{Binding ActiveCommunity.HasCommunityJoinableMembers, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    <ListView x:Name="CommunityJoinableList"
+                              ItemsSource="{Binding ActiveCommunity.CommunityJoinableMembers}"
+                              ItemTemplate="{StaticResource ChatItemTemplate}"
+                              ItemContainerStyle="{StaticResource WhatsAppChatListItemStyle}"
+                              SelectionMode="Single"
+                              SelectionChanged="CommunityJoinableList_SelectionChanged"
+                              ShowsScrollingPlaceholders="False"
+                              ScrollViewer.VerticalScrollMode="Disabled"
+                              ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                              Visibility="{Binding ActiveCommunity.HasCommunityJoinableMembers, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                </StackPanel>
+            </ScrollViewer>
         </Grid>
     </Grid>
 </UserControl>

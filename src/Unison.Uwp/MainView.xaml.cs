@@ -11,9 +11,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Unison.Core.Constants;
 using Unison.Core.Contracts;
 using Unison.Core.Contracts.WhatsApp;
+using Unison.Core.State;
 using Unison.Core.ViewModels;
 using Unison.Uwp.Services;
 using Unison.Uwp.Services.WhatsApp;
+using Unison.Uwp.UI.Helpers;
 using Unison.Uwp.UI.Views;
 
 namespace Unison.Uwp
@@ -34,6 +36,7 @@ namespace Unison.Uwp
         private bool _syncingPaneFromControl;
         private ShellViewModel _shellViewModel;
         private INavigator _navigator;
+        private ShellCameraPickHost _cameraPickHost;
 
         private ShellViewModel ViewModel => _shellViewModel;
 
@@ -164,6 +167,12 @@ namespace Unison.Uwp
             }
 
             SystemNavigationManager.GetForCurrentView().BackRequested += MainView_BackRequested;
+            if (_navigator != null)
+            {
+                _navigator.FullScreenChanged += Navigator_FullScreenChanged;
+                _navigator.LocalBackChanged += Navigator_LocalBackChanged;
+            }
+
             _uiEventsAttached = true;
         }
 
@@ -172,11 +181,20 @@ namespace Unison.Uwp
             if (_uiEventsAttached)
             {
                 SystemNavigationManager.GetForCurrentView().BackRequested -= MainView_BackRequested;
+                if (_navigator != null)
+                {
+                    _navigator.FullScreenChanged -= Navigator_FullScreenChanged;
+                    _navigator.LocalBackChanged -= Navigator_LocalBackChanged;
+                }
+
                 _uiEventsAttached = false;
             }
 
+            DetachCameraPickHost();
             UnhookViewModel();
         }
+
+        private void Navigator_LocalBackChanged(object sender, EventArgs e) => ApplySystemBackButton();
 
         private void MainView_Loaded(object sender, RoutedEventArgs e)
         {
@@ -195,16 +213,67 @@ namespace Unison.Uwp
                 return;
             }
 
+            AttachCameraPickHost();
             _navigator?.AttachShellFrame(ShellContentFrame);
-            EnsureShellContent();
+            _navigator?.AttachFullScreenFrame(FullScreenFrame);
+            ApplyFullScreenVisibility();
 
             _shellViewModel.ReportWindowNarrow(IsNarrowWindow());
             ApplyShellBrand();
             EnsureOrientationHook();
             ApplySystemBackButton();
-            ViewModel.RefreshUserInfo();
-            EnsureOpenPendingProfileFromActivation();
-            EnsureOpenPendingChatFromActivation();
+            // Do not EnsureShellContent here — paint shell chrome first, then navigate to Chats.
+            CompleteMainViewLoadedAsync();
+        }
+
+        /// <summary>Chrome first, then Chats content / profile / deep-link (SurfacePaintPolicy).</summary>
+        private async void CompleteMainViewLoadedAsync()
+        {
+            try
+            {
+                SurfacePaintPolicy policy = SurfacePaintSchedule.ResolvePolicy();
+                if (policy.ShowLoadingAfterFirstPaint)
+                {
+                    await SurfacePaintSchedule.YieldForSurfacePaintAsync(Dispatcher, policy);
+                }
+
+                EnsureShellContent();
+
+                ViewModel?.RefreshUserInfo();
+                EnsureOpenPendingProfileFromActivation();
+                EnsureOpenPendingChatFromActivation();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MainView] CompleteMainViewLoadedAsync: " + ex.Message);
+            }
+        }
+
+        private void AttachCameraPickHost()
+        {
+            if (_cameraPickHost != null || _shellViewModel == null || App.Services == null)
+            {
+                return;
+            }
+
+            ICameraPickService camera = App.Services.GetService<ICameraPickService>();
+            if (camera == null)
+            {
+                return;
+            }
+
+            _cameraPickHost = new ShellCameraPickHost(
+                _shellViewModel,
+                camera,
+                _navigator,
+                () => CameraPickPresenter);
+            _cameraPickHost.Attach();
+        }
+
+        private void DetachCameraPickHost()
+        {
+            _cameraPickHost?.Detach();
+            _cameraPickHost = null;
         }
 
         private void EnsureShellContent()
@@ -410,9 +479,21 @@ namespace Unison.Uwp
             }
         }
 
+        private void Navigator_FullScreenChanged(object sender, EventArgs e) => ApplyFullScreenVisibility();
+
+        private void FullScreenFrame_Navigated(object sender, NavigationEventArgs e) => ApplyFullScreenVisibility();
+
+        private void ApplyFullScreenVisibility()
+        {
+            FullScreenFrame.Visibility = FullScreenFrame.Content != null ? Visibility.Visible : Visibility.Collapsed;
+            ApplySystemBackButton();
+        }
+
         private void ApplySystemBackButton()
         {
-            bool show = ViewModel?.ShowSystemBackButton == true;
+            bool show = ViewModel?.ShowSystemBackButton == true ||
+                        FullScreenFrame?.Content != null ||
+                        (_navigator != null && _navigator.HasLocalBack);
             if (!show && ViewModel != null && ShouldShowChatShellBackButton(ShellContentFrame.Content))
             {
                 show = true;
@@ -507,6 +588,25 @@ namespace Unison.Uwp
         {
             if (e.Handled)
             {
+                return;
+            }
+
+            // Overlays registered on INavigator (New Conversation, share/favorites pickers).
+            if (_navigator != null && _navigator.TryHandleLocalBack())
+            {
+                e.Handled = true;
+                return;
+            }
+
+            // Full-screen page covers everything: it gets Back first, then closes.
+            if (FullScreenFrame.Content != null)
+            {
+                e.Handled = true;
+                if (!(FullScreenFrame.Content is IFullScreenShellPage page) || !page.TryHandleBack())
+                {
+                    _navigator?.CloseFullScreen();
+                }
+
                 return;
             }
 

@@ -10,9 +10,11 @@ using System.Threading.Tasks;
 using System.Windows.Input;
 using Unison.Core.Constants;
 using Unison.Core.Contracts;
+using Unison.Core.Contracts.Tuning;
 using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Factories;
 using Unison.Core.Helpers;
+using Unison.Core.Helpers.Chats;
 using Unison.Core.Models;
 using Unison.Core.State;
 
@@ -43,6 +45,12 @@ namespace Unison.Core.ViewModels
         /// <summary>Which JIDs are the same person (PN vs LID).</summary>
         private readonly IJidResolver _jids;
 
+        /// <summary>App-wide catalogue filter + canonical scratch (singleton).</summary>
+        private readonly IChatListCatalogContext _catalog;
+
+        /// <summary>Shared sync banner channel — seeds enrichment deferral on Attach.</summary>
+        private readonly SyncStatusChannel _syncStatus;
+
         /// <summary>
         /// Where the chat list comes from. Read through the store rather than through the service,
         /// so this view model no longer depends on which class happens to be producing the data.
@@ -72,10 +80,12 @@ namespace Unison.Core.ViewModels
         private readonly IStringResources _strings;
         private readonly IStatusBarService _statusBar;
         private readonly IDialogService _dialogService;
+        private readonly IGroupPreviewDialogViewModelFactory _groupPreviewFactory;
         private readonly ISessionLogger _sessionLogger;
         private readonly IRuntimeDiagnostics _diagnostics;
         private readonly ILocalSettings _localSettings;
-        private readonly SyncWorkloadStrategy _workload;
+        private readonly IChatListUiTuning _chatListUi;
+        private readonly ISyncLoadMode _loadMode;
         private readonly ChatListInitialPaintGate _listPaintGate;
         private readonly ChatListDeepLinkHoldGate _deepLinkHold;
         private readonly ChatListColdPopulateGate _coldPopulateGate;
@@ -130,10 +140,13 @@ namespace Unison.Core.ViewModels
         private bool _isSyncStatusVisible;
         private bool _isLoadingOverlayVisible;
         private string _loadingOverlayText;
+        private bool _deferLoadingOverlayForFirstPaint;
         private bool _isRefreshing;
         private string _lastSelectedChatJid;
         private ChatItem _selectedChat;
         private bool _attached;
+        /// <summary>Stamp from <see cref="ChatListVisiblePaintOwner.Claim"/> while attached.</summary>
+        private int _visiblePaintGeneration;
         private bool _menuActionBusy;
         private bool _awaitingResyncHistory;
         private readonly RelayCommand _refreshContactNamesCommand;
@@ -156,9 +169,9 @@ namespace Unison.Core.ViewModels
         /// </summary>
         private const int BatchBudgetMs = 8;
 
-        private int BatchSize => _workload.ChatListReleaseBatchSize;
+        private int BatchSize => _chatListUi.ChatListReleaseBatchSize;
 
-        private int PreviewHydrateBatchSize => _workload.PreviewHydrateBatchSize;
+        private int PreviewHydrateBatchSize => _chatListUi.PreviewHydrateBatchSize;
         private static readonly TimeSpan VisibleRefreshDebounceGenerous = TimeSpan.FromMilliseconds(80);
         private static readonly TimeSpan VisibleRefreshDebounceFrugal = TimeSpan.FromMilliseconds(320);
         /// <summary>Longer coalesce after name-apply storms so one refresh covers many titles.</summary>
@@ -173,10 +186,19 @@ namespace Unison.Core.ViewModels
         /// <summary>Empty VisibleChats → full store: fewer Continue rounds on reattach.</summary>
         private const int VisibleRefreshMoveBudgetFrugalCold = 20;
         private static readonly TimeSpan PreviewHydrateInterval = TimeSpan.FromMilliseconds(40);
+
+        /// <summary>
+        /// On Low/frugal (or while the batch drain owns Normal), hydrate must not outpace
+        /// ReleaseNextBatch — 40ms Normal slices starved visible adds (ad243a19).
+        /// </summary>
+        private TimeSpan CurrentPreviewHydrateInterval =>
+            PreferFrugalUi || _batchRendering ? BatchInterval : PreviewHydrateInterval;
         private static readonly TimeSpan MessagePreviewReconcileDebounce = TimeSpan.FromMilliseconds(350);
         private readonly object _messagePreviewReconcileGate = new object();
-        private List<string> _messagePreviewReconcileQueue;
+        private readonly MessagePreviewReconcilePending _messagePreviewReconcilePending =
+            new MessagePreviewReconcilePending();
         private CancellationTokenSource _messagePreviewReconcileCts;
+        private bool _messagePreviewReconcileArmed;
 
         private bool _batchRendering;
         private bool _batchLoopRunning;
@@ -200,10 +222,14 @@ namespace Unison.Core.ViewModels
         /// </summary>
         private bool _refreshDeferredForEnrichment;
 
+        /// <summary>Invalidates an in-flight frugal Move drain when a newer one starts.</summary>
+        private int _frugalReorderDrainSerial;
+
         /// <summary>
         /// Reattach started with VisibleChats empty — keep cold budget/Continue gaps until filled.
         /// </summary>
         private bool _visibleColdPopulate;
+        private bool _batchColdPopulateHeld;
 
         private bool _previewHydrateLoopRunning;
         private readonly object _previewHydrateGate = new object();
@@ -211,9 +237,14 @@ namespace Unison.Core.ViewModels
 
         /// <summary>
         /// Builds a fresh <see cref="NewChatDialogViewModel"/> per New Chat dialog
-        /// (clean phone/error state).
+        /// (clean phone/error state). Still used when the New Conversation overlay
+        /// opens the phone-number path.
         /// </summary>
         private readonly INewChatDialogViewModelFactory _newChatFactory;
+        private readonly ILocalContactsService _localContacts;
+
+        /// <summary>Full-bleed New Conversation overlay (tiles + A–Z).</summary>
+        private readonly NewConversationViewModel _newConversation;
 
         public ChatListViewModel(
             IChatStateStore chatState,
@@ -233,18 +264,27 @@ namespace Unison.Core.ViewModels
             IChatService chatService = null,
             IGroupService groupService = null,
             IGroupNaming groupNaming = null,
+            IGroupPreviewDialogViewModelFactory groupPreviewFactory = null,
             ISessionLogger sessionLogger = null,
             IRuntimeDiagnostics diagnostics = null,
             ILocalSettings localSettings = null,
-            SyncWorkloadStrategy workload = null,
+            IChatListUiTuning chatListUi = null,
             ChatListInitialPaintGate listPaintGate = null,
             ChatListDeepLinkHoldGate deepLinkHold = null,
             ChatListColdPopulateGate coldPopulateGate = null,
             ChatTimelineLoadPriorityGate timelineLoadPriority = null,
             ISystemInfoProvider systemInfo = null,
-            IAppVisibility appVisibility = null)
+            IAppVisibility appVisibility = null,
+            NewConversationViewModel newConversation = null,
+            ILocalContactsService localContacts = null,
+            IChatListCatalogContext catalog = null,
+            SyncStatusChannel syncStatus = null,
+            ISyncLoadMode loadMode = null)
         {
+            _loadMode = loadMode;
             _jids = jids ?? throw new ArgumentNullException(nameof(jids));
+            _catalog = catalog;
+            _syncStatus = syncStatus;
             _chatService = chatService;
             _groups = groupService;
             _groupNaming = groupNaming;
@@ -252,7 +292,7 @@ namespace Unison.Core.ViewModels
             _diagnostics = diagnostics;
             _localSettings = localSettings;
             _systemInfo = systemInfo;
-            _workload = workload ?? HighSyncWorkload.Instance;
+            _chatListUi = chatListUi ?? throw new ArgumentNullException(nameof(chatListUi));
             _listPaintGate = listPaintGate;
             _deepLinkHold = deepLinkHold;
             _coldPopulateGate = coldPopulateGate;
@@ -269,7 +309,10 @@ namespace Unison.Core.ViewModels
             _strings = strings;
             _statusBar = statusBar;
             _dialogService = dialogService;
+            _groupPreviewFactory = groupPreviewFactory;
             _newChatFactory = newChatFactory ?? throw new ArgumentNullException(nameof(newChatFactory));
+            _newConversation = newConversation;
+            _localContacts = localContacts;
 
             // Strategy-driven: WhatsApp always inline; Unison Mobile uses StatusBar.
             DisplaySync = theme == null || theme.DisplaySyncInChatList;
@@ -277,9 +320,12 @@ namespace Unison.Core.ViewModels
             VisibleChats = new ObservableCollection<ChatItem>();
             CloseCommunityHubCommand = new RelayCommand(CloseCommunityHub);
 
-            // The overlay starts on: a cold start has nothing to show and the alternative is a
-            // blank pane. The key is the one the markup used to carry as x:Uid.
-            _isLoadingOverlayVisible = true;
+            // Low/Unsupported: chrome first (header only), overlay after first paint.
+            // High: overlay on immediately so the pane is never blank.
+            SurfacePaintPolicy paint = SurfacePaintPolicy.For(
+                _systemInfo != null ? _systemInfo.GetDeviceCategory() : DeviceCategory.High);
+            _deferLoadingOverlayForFirstPaint = paint.ShowLoadingAfterFirstPaint;
+            _isLoadingOverlayVisible = !_deferLoadingOverlayForFirstPaint;
             _loadingOverlayText = _strings == null
                 ? string.Empty
                 : _strings.Get("ChatList_Loading.Text", "Preparing conversations...");
@@ -309,23 +355,25 @@ namespace Unison.Core.ViewModels
                         !string.IsNullOrWhiteSpace(chat.JID) &&
                         _chatService != null);
             ArchiveChatCommand = new RelayCommand<ChatItem>(
-                chat => { },
+                chat => _ = SetChatStatusAsync(chat, ChatStatus.Archived),
                 chat => chat != null &&
                         !string.IsNullOrWhiteSpace(chat.JID) &&
-                        chat.Status == ChatStatus.Active);
+                        chat.Status == ChatStatus.Active &&
+                        _chatStore != null);
             UnarchiveChatCommand = new RelayCommand<ChatItem>(
-                chat => { },
+                chat => _ = SetChatStatusAsync(chat, ChatStatus.Active),
                 chat => chat != null &&
                         !string.IsNullOrWhiteSpace(chat.JID) &&
-                        chat.Status == ChatStatus.Archived);
+                        chat.Status == ChatStatus.Archived &&
+                        _chatStore != null);
             SetLocalMuteCommand = new RelayCommand<ChatMuteRequest>(
                 request => _ = SetLocalMuteAsync(request),
                 request => request?.Chat != null &&
                            !string.IsNullOrWhiteSpace(request.Chat.JID) &&
                            _chatStore != null);
             OpenMenuCommand = new RelayCommand(() => MenuRequested?.Invoke(this, EventArgs.Empty));
-            NewChatCommand = new RelayCommand(() => _ = StartNewChatAsync());
-            AddContactCommand = new RelayCommand(BeginAddContact);
+            NewChatCommand = new RelayCommand(OpenNewConversation);
+            AddContactCommand = new RelayCommand(() => _ = BeginAddContactAsync());
             FilterChatsCommand = new RelayCommand<int>(ApplyChatListFilter);
         }
 
@@ -505,6 +553,34 @@ namespace Unison.Core.ViewModels
         }
 
         /// <summary>
+        /// True when the host should paint chrome, yield, then call
+        /// <see cref="RevealLoadingOverlayAfterFirstPaint"/> before <see cref="Attach"/>.
+        /// </summary>
+        public bool DefersLoadingOverlayForFirstPaint => _deferLoadingOverlayForFirstPaint;
+
+        /// <summary>
+        /// After the first chrome frame on Low/Unsupported: show the preparing overlay.
+        /// No-op when already visible or when the tier paints and loads together.
+        /// </summary>
+        public void RevealLoadingOverlayAfterFirstPaint()
+        {
+            if (!_deferLoadingOverlayForFirstPaint || _isLoadingOverlayVisible)
+            {
+                return;
+            }
+
+            if (string.IsNullOrEmpty(_loadingOverlayText) && _strings != null)
+            {
+                _loadingOverlayText = _strings.Get(
+                    "ChatList_Loading.Text",
+                    "Preparing conversations...");
+                OnPropertyChanged(nameof(LoadingOverlayText));
+            }
+
+            IsLoadingOverlayVisible = true;
+        }
+
+        /// <summary>
         /// False during the first history sync: the list control is not even created (x:Load),
         /// so no template or container exists while the bulk write runs.
         /// </summary>
@@ -572,8 +648,25 @@ namespace Unison.Core.ViewModels
         /// </summary>
         public ICommand FilterChatsCommand { get; }
 
-        private static void BeginAddContact()
+        /// <summary>
+        /// Legacy list CommandBar "Add contact" — same People blank editor as New Conversation.
+        /// Unison/WhatsApp list chrome has no equivalent; chat-detail Add Contact stays per-person.
+        /// </summary>
+        private async Task BeginAddContactAsync()
         {
+            if (_localContacts == null)
+            {
+                return;
+            }
+
+            try
+            {
+                await _localContacts.OpenNewContactEditorAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[ChatList] Add contact failed: " + ex.Message);
+            }
         }
 
         // ---------------------------------------------------------------------

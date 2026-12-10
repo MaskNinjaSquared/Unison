@@ -110,6 +110,27 @@ namespace Unison.Core.State
         /// cache already learned. Warm runs while app-state / history are still remembering pins;
         /// overwriting those with a disk row that has not caught up yet was clearing the list.
         /// </summary>
+        /// <summary>JIDs currently remembered as Favourites (warm cache + RememberFavorite).</summary>
+        public IReadOnlyList<string> ListFavoriteJids()
+        {
+            var ids = new List<string>();
+            foreach (KeyValuePair<string, ChatLocalState> pair in _rows)
+            {
+                ChatLocalState state = pair.Value;
+                if (state == null || !state.Knows(ChatLocalStateFields.Favorite) || !state.IsFavorite)
+                {
+                    continue;
+                }
+
+                if (!string.IsNullOrWhiteSpace(pair.Key))
+                {
+                    ids.Add(pair.Key);
+                }
+            }
+
+            return ids;
+        }
+
         public void LoadWarm(IEnumerable<ChatLocalState> rows)
         {
             if (rows == null)
@@ -133,7 +154,8 @@ namespace Unison.Core.State
 
                 ChatLocalState fromDisk = Clone(row);
                 fromDisk.Jid = key;
-                fromDisk.KnownFields = ChatLocalStateFields.All;
+                fromDisk.KnownFields = ChatLocalStateFields.All |
+                    (row.KnownFields & ChatLocalStateFields.ChannelRole);
 
                 _rows.AddOrUpdate(
                     key,
@@ -187,6 +209,12 @@ namespace Unison.Core.State
                 merged.IsFavorite = fromDisk.IsFavorite;
             }
 
+            if (!merged.Knows(ChatLocalStateFields.ChannelRole) &&
+                fromDisk.Knows(ChatLocalStateFields.ChannelRole))
+            {
+                merged.ChannelRole = fromDisk.ChannelRole;
+            }
+
             return merged;
         }
 
@@ -212,6 +240,7 @@ namespace Unison.Core.State
             if (source.Knows(ChatLocalStateFields.Pin))
             {
                 copy.IsChatPinned = source.IsChatPinned;
+                copy.PinnedTimestamp = source.PinnedTimestamp;
             }
 
             if (source.Knows(ChatLocalStateFields.WidgetPin))
@@ -227,6 +256,24 @@ namespace Unison.Core.State
             if (source.Knows(ChatLocalStateFields.Favorite))
             {
                 copy.IsFavorite = source.IsFavorite;
+            }
+
+            if (source.Knows(ChatLocalStateFields.ChannelRole))
+            {
+                copy.ChannelRole = source.ChannelRole;
+            }
+
+            if (source.Knows(ChatLocalStateFields.GroupDescription))
+            {
+                copy.GroupDescription = source.GroupDescription;
+                copy.GroupDescriptionId = source.GroupDescriptionId;
+            }
+
+            if (source.Knows(ChatLocalStateFields.Background))
+            {
+                copy.BackgroundKind = source.BackgroundKind;
+                copy.BackgroundPath = source.BackgroundPath;
+                copy.BackgroundSolidColorHex = source.BackgroundSolidColorHex;
             }
 
             return copy;

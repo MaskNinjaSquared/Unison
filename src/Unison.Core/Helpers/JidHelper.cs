@@ -97,11 +97,11 @@ namespace Unison.Core.Helpers
         }
 
         /// <summary>
-        /// Phone digits from a PN JID (@s.whatsapp.net); otherwise null.
+        /// Phone digits from a PN JID (@s.whatsapp.net or @hosted); otherwise null.
         /// </summary>
         public static string TryPhoneFromJid(string jid)
         {
-            string normalized = Normalize(jid);
+            string normalized = ToPlainChatServer(jid);
             if (string.IsNullOrWhiteSpace(normalized) ||
                 !normalized.EndsWith("@s.whatsapp.net", StringComparison.OrdinalIgnoreCase))
             {
@@ -126,11 +126,17 @@ namespace Unison.Core.Helpers
 
         /// <summary>
         /// Whether the address is a LID — the identity WhatsApp uses in place of a number.
+        /// Includes Meta-hosted LID endpoints (<c>@hosted.lid</c>).
         /// </summary>
         public static bool IsLidJid(string jid)
         {
             string normalized = Normalize(jid);
-            return !string.IsNullOrEmpty(normalized) &&
+            if (string.IsNullOrEmpty(normalized))
+            {
+                return false;
+            }
+
+            return normalized.EndsWith("@hosted.lid", StringComparison.OrdinalIgnoreCase) ||
                    normalized.EndsWith("@lid", StringComparison.OrdinalIgnoreCase);
         }
 
@@ -141,12 +147,75 @@ namespace Unison.Core.Helpers
         /// Asked together with <see cref="IsLidJid"/> to sort a pair into its two sides, so
         /// both have to agree on casing. The server is not consistent about it, and a
         /// case-sensitive test here sorts a pair into two copies of the same address.
+        /// Includes Meta-hosted PN endpoints (<c>@hosted</c>).
         /// </remarks>
         public static bool IsPhoneJid(string jid)
         {
             string normalized = Normalize(jid);
-            return !string.IsNullOrEmpty(normalized) &&
-                   normalized.EndsWith("@s.whatsapp.net", StringComparison.OrdinalIgnoreCase);
+            if (string.IsNullOrEmpty(normalized))
+            {
+                return false;
+            }
+
+            return normalized.EndsWith("@s.whatsapp.net", StringComparison.OrdinalIgnoreCase) ||
+                   normalized.EndsWith("@hosted", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Folds Meta-hosted servers onto the plain chat servers used by history sync and the
+        /// chat list: <c>@hosted</c> → <c>@s.whatsapp.net</c>, <c>@hosted.lid</c> → <c>@lid</c>.
+        /// Device suffixes are already stripped by <see cref="Normalize"/>. Signal session keys
+        /// must keep the hosted form — only chat identity should call this.
+        /// </summary>
+        public static string ToPlainChatServer(string jid)
+        {
+            string normalized = Normalize(jid);
+            if (string.IsNullOrEmpty(normalized))
+            {
+                return normalized;
+            }
+
+            int at = normalized.IndexOf('@');
+            if (at <= 0 || at >= normalized.Length - 1)
+            {
+                return normalized;
+            }
+
+            string user = normalized.Substring(0, at);
+            string server = normalized.Substring(at + 1);
+            if (server.Equals("hosted", StringComparison.OrdinalIgnoreCase))
+            {
+                return user + "@s.whatsapp.net";
+            }
+
+            if (server.Equals("hosted.lid", StringComparison.OrdinalIgnoreCase))
+            {
+                return user + "@lid";
+            }
+
+            return normalized;
+        }
+
+        /// <summary>
+        /// Call-relay addresses (<c>@call</c> / <c>@call.*</c>) — not a person or group chat.
+        /// </summary>
+        public static bool IsCallRelayJid(string jid)
+        {
+            string normalized = Normalize(jid);
+            if (string.IsNullOrEmpty(normalized))
+            {
+                return false;
+            }
+
+            int at = normalized.IndexOf('@');
+            if (at < 0 || at >= normalized.Length - 1)
+            {
+                return false;
+            }
+
+            string server = normalized.Substring(at + 1);
+            return server.Equals("call", StringComparison.OrdinalIgnoreCase) ||
+                   server.StartsWith("call.", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>

@@ -1,46 +1,38 @@
 using System;
-using System.Diagnostics;
 using System.Threading.Tasks;
-using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Models;
 using Unison.Core.State;
 using Unison.WhatsAppClient.Abstractions;
 using Unison.WhatsAppClient.Helpers;
 using Proto;
+using Unison.WhatsAppClient.Messages;
 
 namespace Unison.Uwp.Services.WhatsApp
 {
     /// <summary>
     /// Thin host ports for placeholder resend and bound mutation. The decrypted
-    /// queue/drain live on <see cref="IncomingMessagePump"/>; offline-replay flush
+    /// queue/drain live on the injected <see cref="IncomingMessagePump"/>; offline-replay flush
     /// ownership is <see cref="OfflineReplayFlush"/>.
     /// </summary>
     public partial class WhatsAppService : IBoundMutationGate
     {
-        void IIncomingMessageEnqueueHost.EnqueueRecoveredDecryptedMessage(
-            string fromJid,
-            string participant,
-            string messageId,
-            Message message,
-            DateTime timestampUtc,
-            bool isFromMe,
-            string pushName) =>
-            _incomingPump.EnqueueRecoveredDecryptedMessage(
-                fromJid,
-                participant,
-                messageId,
-                message,
-                timestampUtc,
-                isFromMe,
-                pushName);
-
         bool IPlaceholderResendSocket.IsHandshakeComplete =>
-            _socket != null && _socket.IsHandshakeComplete;
+            _socketSlot.Current != null && _socketSlot.Current.IsHandshakeComplete;
 
-        string IPlaceholderResendSocket.GenerateMessageId() => _socket.GenerateMessageId();
+        string IPlaceholderResendSocket.GenerateMessageId() => _socketSlot.Current.GenerateMessageId();
 
-        Task<string> IPlaceholderResendSocket.RequestPlaceholderResendAsync(Proto.MessageKey key, string stanzaId) =>
-            _socket.RequestPlaceholderResendAsync(key, stanzaId);
+        Task<string> IPlaceholderResendSocket.RequestPlaceholderResendAsync(
+            MissingMessageCandidate target,
+            string stanzaId) =>
+            _socketSlot.Current.RequestPlaceholderResendAsync(
+                new Proto.MessageKey
+                {
+                    RemoteJid = target.ChatJid,
+                    Id = target.MessageId,
+                    FromMe = target.IsFromMe,
+                    Participant = target.Participant ?? string.Empty
+                },
+                stanzaId);
 
         async Task IBoundMutationGate.RunAsync(Action action)
         {
@@ -59,36 +51,17 @@ namespace Unison.Uwp.Services.WhatsApp
             }
         }
 
-        private void EnqueueDecryptedMessage(IncomingDecryptedNotifyRequest message) =>
-            _incomingPump.Enqueue(message);
-
-        private void RestartIncomingMessagePumpIfNeeded() =>
-            _incomingPump.RestartIfNeeded();
-
-        private void ResetIncomingMessagePump(string reason, bool requeueCurrent) =>
-            _incomingPump.Reset(reason, requeueCurrent);
-
-        private bool IsIncomingMessagePumpStalled(TimeSpan limit) =>
-            _incomingPump.IsStalled(limit);
-
-        private Task WaitForIncomingMessageQueueDrainAsync(int timeoutMs) =>
-            _incomingPump.WaitForDrainAsync(timeoutMs);
-
-        /// <summary>Stage string for connection-health stall diagnostics.</summary>
-        internal string IncomingPumpStage =>
-            _incomingPump != null ? _incomingPump.Stage : "idle";
-
         bool IOfflineReplayHost.IsActiveChat(string canonicalJid) => IsActiveChatJid(canonicalJid);
 
         bool IOfflineReplayHost.IsWindowVisible => IsAppWindowVisible;
 
-        void IOfflineReplayHost.NoteCatchUpProgress(string reason) => NoteFullHistoryCatchUpProgress(reason);
+        void IOfflineReplayHost.NoteCatchUpProgress(string reason) => _historyCatchUp.NoteFullHistoryCatchUpProgress(reason);
 
         void IOfflineReplayHost.SchedulePersist() => SchedulePersist();
 
         void IOfflineReplayHost.ReportFlushFailure(string reason, Exception error)
         {
-            RuntimeDiagnosticsService.Instance.RecordException(
+            _diagnostics.RecordException(
                 "messages",
                 "offline-summary-apply-failed",
                 error,
@@ -97,9 +70,9 @@ namespace Unison.Uwp.Services.WhatsApp
 
         void IOfflineReplayHost.CompleteFirstOfflineRelease(string reason)
         {
-            PublishConnectionUpdate("synced");
+            PublishConnectionUpdateDispatch.Run(this, "synced");
             EnableScheduledPersist("offline completion (" + reason + ")");
-            _ = TryConsumeMessageStoreForceHistoryRepairAsync(reason);
+            _ = _historyCatchUp.TryConsumeMessageStoreForceHistoryRepairAsync(reason);
         }
     }
 }

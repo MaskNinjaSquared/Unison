@@ -7,6 +7,7 @@ using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Helpers;
 using Unison.Core.Models;
 using Unison.Uwp.Client;
+using Unison.WhatsAppClient.Abstractions;
 
 namespace Unison.Uwp.Services.WhatsApp
 {
@@ -26,23 +27,24 @@ namespace Unison.Uwp.Services.WhatsApp
 
         Task IOutgoingMessageHost.SendImageAsync(string jid, byte[] imageBytes, string caption, string messageId)
         {
-            return Task.Run(async () => await _socket.SendImageMessageAsync(jid, imageBytes, caption, messageId));
+            return Task.Run(async () => await _socketSlot.Current.SendImageMessageAsync(jid, imageBytes, caption, messageId));
         }
 
         Task IOutgoingMessageHost.SendAudioAsync(string jid, OutgoingAudio audio, string messageId)
         {
-            return _socket.SendAudioMessageAsync(
+            return _socketSlot.Current.SendAudioMessageAsync(
                 jid,
                 audio.Bytes,
                 audio.MimeType,
                 audio.DurationSeconds,
                 audio.IsVoiceMessage,
-                messageId);
+                messageId,
+                audio.ViewOnce);
         }
 
         Task IOutgoingMessageHost.SendDocumentAsync(string jid, OutgoingDocument document, string messageId)
         {
-            return _socket.SendDocumentMessageAsync(
+            return _socketSlot.Current.SendDocumentMessageAsync(
                 jid,
                 document.Bytes,
                 document.MimeType,
@@ -51,10 +53,8 @@ namespace Unison.Uwp.Services.WhatsApp
                 messageId);
         }
 
-        Task IOutgoingMessageHost.PersistLiveAsync(string chatJid, ChatMessage message)
-        {
-            return PersistLiveMessagesAsync(chatJid, new[] { message });
-        }
+        Task IOutgoingMessageHost.PersistLiveAsync(string chatJid, ChatMessage message) =>
+            _liveMessages.PersistLiveAsync(chatJid, message);
 
         void IOutgoingMessageHost.QueueForPersist(string chatJid, ChatMessage message)
         {
@@ -71,7 +71,7 @@ namespace Unison.Uwp.Services.WhatsApp
                 // is a transport failure (StatusFailed), not an uncaught throw that leaves
                 // the bubble pending (1.8.3 SendTextMessageAsync catch behaviour).
                 await EnsureConnectedAsync((int)request.ConnectTimeout.TotalMilliseconds);
-                socket = _socket;
+                socket = _socketSlot.Current;
                 if (socket == null || !socket.IsConnected || !socket.IsHandshakeComplete)
                 {
                     return new OutgoingSendAttempt
@@ -106,7 +106,7 @@ namespace Unison.Uwp.Services.WhatsApp
             }
             catch (Exception ex)
             {
-                RuntimeDiagnosticsService.Instance.RecordException(
+                _diagnostics.RecordException(
                     "send",
                     "text-transport-attempt-failed",
                     ex,
@@ -126,14 +126,14 @@ namespace Unison.Uwp.Services.WhatsApp
 
         void IOutgoingMessageHost.InvalidateTransport(OutgoingSendAttempt attempt, string reason)
         {
-            InvalidateCurrentSocket(attempt?.TransportToken as IWhatsAppSocket, reason);
+            _connectionSession.InvalidateSocket.Run(attempt?.TransportToken as IWhatsAppSocket, reason);
         }
 
         void IOutgoingMessageHost.RecordSendAttempt(string messageId)
         {
             Interlocked.Increment(ref _diagnosticsSendAttemptCount);
             Interlocked.Exchange(ref _diagnosticsLastSendAttemptUtcTicks, DateTime.UtcNow.Ticks);
-            RuntimeDiagnosticsService.Instance.Write(
+            _diagnostics.Write(
                 "send",
                 "text-attempt",
                 "messageId=" + messageId + "; connected=" + IsConnected);
@@ -143,14 +143,14 @@ namespace Unison.Uwp.Services.WhatsApp
         {
             Interlocked.Increment(ref _diagnosticsSendSuccessCount);
             Interlocked.Exchange(ref _diagnosticsLastSendSuccessUtcTicks, DateTime.UtcNow.Ticks);
-            RuntimeDiagnosticsService.Instance.Write("send", "text-accepted", "messageId=" + messageId);
+            _diagnostics.Write("send", "text-accepted", "messageId=" + messageId);
         }
 
         void IOutgoingMessageHost.RecordSendFailure(string messageId, Exception error)
         {
             Interlocked.Increment(ref _diagnosticsSendFailureCount);
             Interlocked.Exchange(ref _diagnosticsLastSendFailureUtcTicks, DateTime.UtcNow.Ticks);
-            RuntimeDiagnosticsService.Instance.RecordException(
+            _diagnostics.RecordException(
                 "send",
                 "text-failed",
                 error,
@@ -158,6 +158,6 @@ namespace Unison.Uwp.Services.WhatsApp
             Debug.WriteLine($"[WhatsAppService] Message {messageId} failed before/while leaving client: {error?.Message}");
         }
 
-        void IOutgoingMessageHost.ReportError(Exception error) => OnError?.Invoke(this, error);
+        void IOutgoingMessageHost.ReportError(Exception error) => _events.RaiseError(error);
     }
 }

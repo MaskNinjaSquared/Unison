@@ -15,16 +15,19 @@ using Unison.Core.Constants;
 using Unison.Core.Contracts;
 using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Factories;
+using Unison.Core.Helpers;
 using Unison.Core.Models;
 using Unison.Core.State;
 using Unison.Core.ViewModels;
+using Unison.Uwp.UI.Helpers;
 using Unison.Uwp.UI.Views;
 
 namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
 {
     /// <summary>
     /// Legacy shell: pivot hosts each section after its index is opened.
-    /// ContentFrame is Settings / Debug / Profile overlay only.
+    /// ContentFrame is the full-screen frame (Settings / Debug / status composer, via
+    /// <see cref="INavigator.NavigateFullScreen"/>) and the Profile overlay.
     /// </summary>
     public sealed partial class ShellView : Page
     {
@@ -38,6 +41,7 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
 
         private ShellViewModel _shell;
         private INavigator _navigator;
+        private ShellCameraPickHost _cameraPickHost;
         private IDialogService _dialogs;
         private INewChatDialogViewModelFactory _newChatFactory;
         private IChatService _chats;
@@ -53,9 +57,14 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
         private ChannelsView _hookedChannels;
         private LegacyPivotPlaceholderView _hookedPlaceholder;
         private FavoritesView _hookedFavorites;
+        private CallsView _hookedCalls;
         private StatusView _hookedStatusBar;
         private bool _detailOpen;
+        private bool _statusDetailHostOpen;
+        private bool _callDetailHostOpen;
         private bool _detailHooked;
+        private ChatDetailView _chatDetailCache;
+        private bool _chatDetailMaterialized;
         private bool _overlayOpen;
         private StatusView _statusSection;
         private int _sectionLoadGeneration;
@@ -92,6 +101,16 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
             _navigator?.AttachShellFrame(ContentFrame);
+            _navigator?.AttachFullScreenFrame(ContentFrame);
+            if (_navigator != null)
+            {
+                _navigator.FullScreenChanged -= Navigator_FullScreenChanged;
+                _navigator.FullScreenChanged += Navigator_FullScreenChanged;
+                _navigator.LocalBackChanged -= Navigator_LocalBackChanged;
+                _navigator.LocalBackChanged += Navigator_LocalBackChanged;
+            }
+
+            AttachCameraPickHost();
             _pivotReady = true;
             ApplyPivotHeaders();
             EnsureBrandUppercase();
@@ -124,9 +143,88 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
                 _shell.PropertyChanged -= Shell_PropertyChanged;
             }
 
+            if (_navigator != null)
+            {
+                _navigator.FullScreenChanged -= Navigator_FullScreenChanged;
+                _navigator.LocalBackChanged -= Navigator_LocalBackChanged;
+            }
+
+            DetachCameraPickHost();
             UnhookListChrome();
             UnhookDetail();
             SystemNavigationManager.GetForCurrentView().BackRequested -= ShellView_BackRequested;
+        }
+
+        private void AttachCameraPickHost()
+        {
+            if (_cameraPickHost != null || _shell == null || App.Services == null)
+            {
+                return;
+            }
+
+            ICameraPickService camera = App.Services.GetService<ICameraPickService>();
+            if (camera == null)
+            {
+                return;
+            }
+
+            _cameraPickHost = new ShellCameraPickHost(
+                _shell,
+                camera,
+                _navigator,
+                () => CameraPickPresenter);
+            _cameraPickHost.Attach();
+        }
+
+        private void DetachCameraPickHost()
+        {
+            _cameraPickHost?.Detach();
+            _cameraPickHost = null;
+        }
+
+        private void Navigator_FullScreenChanged(object sender, EventArgs e)
+        {
+            if (_navigator != null && _navigator.IsFullScreenOpen)
+            {
+                SyncOverlayFromFrame();
+            }
+            else
+            {
+                DismissOverlay();
+            }
+        }
+
+        private void Navigator_LocalBackChanged(object sender, EventArgs e) => ApplyShellChrome();
+
+        
+        public bool IsChatDetailMaterialized => _chatDetailMaterialized;
+
+        private bool _statusPickerMaterialized;
+
+        /// <summary>x:Load gate for NewStatusPickerOverlay.</summary>
+        public bool IsStatusPickerMaterialized => _statusPickerMaterialized;
+
+        private void MaterializeChatDetail()
+        {
+            if (_chatDetailMaterialized)
+            {
+                return;
+            }
+
+            _chatDetailMaterialized = true;
+            Bindings.Update();
+        }
+
+        private ChatDetailView EnsureShellChatDetail()
+        {
+            return DeferredXaml.Ensure(
+                ref _chatDetailCache,
+                _chatDetailMaterialized,
+                MaterializeChatDetail,
+                () => ShellChatDetail,
+                this,
+                "ShellChatDetail",
+                onFirstRealize: _ => HookDetail());
         }
 
         private void HookDetail()
@@ -137,6 +235,17 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             }
 
             ShellChatDetail.BackRequested += ShellChatDetail_BackRequested;
+            if (ShellStatusDetail != null)
+            {
+                ShellStatusDetail.BackRequested += ShellStatusDetail_BackRequested;
+            }
+
+            if (ShellCallDetails != null)
+            {
+                ShellCallDetails.BackRequested += ShellCallDetails_BackRequested;
+                ShellCallDetails.OpenChatRequested += ShellCallDetails_OpenChatRequested;
+            }
+
             _detailHooked = true;
         }
 
@@ -148,6 +257,17 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             }
 
             ShellChatDetail.BackRequested -= ShellChatDetail_BackRequested;
+            if (ShellStatusDetail != null)
+            {
+                ShellStatusDetail.BackRequested -= ShellStatusDetail_BackRequested;
+            }
+
+            if (ShellCallDetails != null)
+            {
+                ShellCallDetails.BackRequested -= ShellCallDetails_BackRequested;
+                ShellCallDetails.OpenChatRequested -= ShellCallDetails_OpenChatRequested;
+            }
+
             _detailHooked = false;
         }
 
@@ -169,6 +289,13 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
 
         private void ShellView_BackRequested(object sender, BackRequestedEventArgs e)
         {
+            // Virtual overlay backs (New Conversation, share/favorites pickers) before Frame chrome.
+            if (_navigator != null && _navigator.TryHandleLocalBack())
+            {
+                e.Handled = true;
+                return;
+            }
+
             // Overlay first: Settings/Debug sit above the list and any open chat. Checking
             // _detailOpen before them left the hardware back closing the chat underneath
             // while the overlay stayed up (CloseDetailAsync is async and can still be mid-flight).
@@ -192,14 +319,30 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
                 return;
             }
 
-            if (ActivePivotContent() is IConversationShellPage conversation &&
-                conversation.TryHandleBack())
+            if (_statusDetailHostOpen)
+            {
+                e.Handled = true;
+                _ = CloseStatusDetailAsync();
+                return;
+            }
+
+            if (_callDetailHostOpen)
+            {
+                e.Handled = true;
+                _ = CloseCallDetailAsync();
+                return;
+            }
+
+            if (ActivePivotContent() is StatusView statusSection &&
+                statusSection.ListChrome != null &&
+                statusSection.ListChrome.TryHandleBack())
             {
                 e.Handled = true;
                 return;
             }
 
-            if (ActivePivotContent() is StatusView status && status.TryHandleBack())
+            if (ActivePivotContent() is IConversationShellPage conversation &&
+                conversation.TryHandleBack())
             {
                 e.Handled = true;
             }
@@ -231,6 +374,16 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             if (_overlayOpen && ContentFrame?.Content is DebugView)
             {
                 DismissOverlay();
+                return true;
+            }
+
+            if (_overlayOpen && ContentFrame?.Content is IFullScreenShellPage page)
+            {
+                if (!page.TryHandleBack())
+                {
+                    _navigator?.CloseFullScreen();
+                }
+
                 return true;
             }
 
@@ -291,6 +444,7 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
 
             if (e.PropertyName == nameof(ShellViewModel.HidesLegacyShellChrome) ||
                 e.PropertyName == nameof(ShellViewModel.HasOpenStatusDetail) ||
+                e.PropertyName == nameof(ShellViewModel.HasOpenCallDetail) ||
                 e.PropertyName == nameof(ShellViewModel.ChatPane) ||
                 e.PropertyName == nameof(ShellViewModel.IsNarrowWindow) ||
                 e.PropertyName == nameof(ShellViewModel.ShowSystemBackButton) ||
@@ -328,23 +482,16 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             }
 
             string jid = _shell.PendingOpenChatJid;
-            ChatItem chat = null;
-            for (int i = 0; i < 50; i++)
+            if (string.IsNullOrWhiteSpace(jid))
             {
-                jid = _shell.PendingOpenChatJid;
-                if (string.IsNullOrWhiteSpace(jid))
-                {
-                    return;
-                }
-
-                chat = FindChatByJid(jid);
-                if (chat != null)
-                {
-                    break;
-                }
-
-                await Task.Delay(100);
+                return;
             }
+
+            ChatItem chat = await ChatListDeepLinkWait.WaitForChatAsync(
+                FindChatByJid,
+                TryGetActiveChatListViewModel(),
+                jid,
+                TimeSpan.FromSeconds(5));
 
             if (chat == null)
             {
@@ -377,21 +524,13 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
 
         private async Task TryApplyPendingShareAsync()
         {
-            IncomingSharePayload share = _shell?.TakeShareAwaitingChatApply();
-            if (share == null || share.IsEmpty || ShellChatDetail?.ViewModel == null)
+            EnsureShellChatDetail();
+            if (_shell == null || ShellChatDetail?.ViewModel == null)
             {
                 return;
             }
 
-            try
-            {
-                await ShellChatDetail.ViewModel.ApplyIncomingShareAsync(share);
-                _shell?.NotifyShareContentApplied(share);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("[WhatsAppLegacy] ApplyIncomingShare failed: " + ex.Message);
-            }
+            await _shell.ApplyShareToChatDetailAsync(ShellChatDetail.ViewModel);
         }
 
         private void EnsureOpenPendingProfileFromActivation()
@@ -503,20 +642,11 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
 
             if (_shell != null && _shell.HidesLegacyShellChrome)
             {
+                // Chat / status / calls detail all live in DetailHost — collapse the pivot.
                 BrandHeader.Visibility = Visibility.Collapsed;
                 SearchHeader.Visibility = Visibility.Collapsed;
-                // Chat detail lives in DetailHost — collapse the whole pivot.
-                // Status detail lives inside StatusView in the pivot — keep the body, hide tabs.
-                if (_shell.HasOpenStatusDetail)
-                {
-                    SectionPivot.Visibility = Visibility.Visible;
-                    SetPivotHeadersVisible(false);
-                }
-                else
-                {
-                    SectionPivot.Visibility = Visibility.Collapsed;
-                    SetPivotHeadersVisible(true);
-                }
+                SectionPivot.Visibility = Visibility.Collapsed;
+                SetPivotHeadersVisible(true);
             }
             else if (_overlayOpen)
             {
@@ -543,7 +673,9 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
 
             try
             {
-                bool showBack = hideChrome || _searchState || _detailOpen || settingsPage ||
+                bool showBack = hideChrome || _searchState || _detailOpen ||
+                    _statusDetailHostOpen || _callDetailHostOpen || settingsPage ||
+                    (_navigator != null && _navigator.HasLocalBack) ||
                     (_shell != null && _shell.ShowSystemBackButton);
                 SystemNavigationManager.GetForCurrentView().AppViewBackButtonVisibility =
                     showBack
@@ -558,7 +690,8 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
         private void ApplyDetailLayout()
         {
             bool narrow = _shell == null || _shell.IsNarrowWindow;
-            if (!_detailOpen)
+            bool showHost = IsShellDetailHostOpen(narrow);
+            if (!showHost)
             {
                 DetailColumn.Width = new GridLength(0);
                 ListColumn.MinWidth = 0;
@@ -566,14 +699,42 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
                 ListColumn.Width = new GridLength(1, GridUnitType.Star);
                 DetailHost.Visibility = Visibility.Collapsed;
                 ListChromeRoot.Visibility = Visibility.Visible;
+                if (ShellStatusDetail != null && !_statusDetailHostOpen)
+                {
+                    ShellStatusDetail.Visibility = Visibility.Collapsed;
+                }
+
                 ApplyListDesktopDivider(narrow);
                 return;
             }
 
-            DetailHost.Visibility = Visibility.Visible;
-            if (narrow)
+            // Wide Calls/Status with no selection still shows the empty pane beside the list.
+            if (!_detailOpen && !_statusDetailHostOpen && !_callDetailHostOpen)
             {
-                // Fullscreen chat: list column gone, pivot hidden via HidesLegacyShellChrome.
+                if (IsCallsSectionActive())
+                {
+                    ShowCallsDetailSurface(detailsOpen: false);
+                }
+                else if (IsStatusSectionActive())
+                {
+                    ShowStatusDetailSurface();
+                }
+            }
+
+            // Status viewer is a shell overlay (ColumnSpan 2) — always cover list + detail.
+            if (ShellStatusDetail != null)
+            {
+                ShellStatusDetail.Visibility = _statusDetailHostOpen
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+            }
+
+            DetailHost.Visibility = Visibility.Visible;
+            bool fullscreenDetail = _statusDetailHostOpen ||
+                (narrow && (_detailOpen || _callDetailHostOpen));
+            if (fullscreenDetail)
+            {
+                // Fullscreen detail / status overlay: list column gone, pivot hidden via chrome.
                 ListColumn.MinWidth = 0;
                 ListColumn.MaxWidth = 10000;
                 ListColumn.Width = new GridLength(0);
@@ -593,6 +754,94 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             UpdateSplitterPosition();
         }
 
+        private bool IsShellDetailHostOpen(bool narrow)
+        {
+            if (_detailOpen || _statusDetailHostOpen || _callDetailHostOpen)
+            {
+                return true;
+            }
+
+            // Desktop Calls/Status: keep the empty right pane visible (icon + title + body).
+            return !narrow && (IsCallsSectionActive() || IsStatusSectionActive());
+        }
+
+        private bool IsCallsSectionActive()
+        {
+            return string.Equals(_loadedSection, "calls", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private bool IsStatusSectionActive()
+        {
+            return string.Equals(_loadedSection, "status", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private void ShowChatDetailSurface()
+        {
+            if (ShellChatDetail != null)
+            {
+                ShellChatDetail.Visibility = Visibility.Visible;
+            }
+
+            if (ShellStatusPaneEmpty != null)
+            {
+                ShellStatusPaneEmpty.Visibility = Visibility.Collapsed;
+            }
+
+            if (ShellCallsDetailRoot != null)
+            {
+                ShellCallsDetailRoot.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        /// <summary>
+        /// Wide empty Status pane in DetailHost. Open viewer uses <see cref="ShellStatusDetail"/> overlay.
+        /// </summary>
+        private void ShowStatusDetailSurface()
+        {
+            if (ShellChatDetail != null)
+            {
+                ShellChatDetail.Visibility = Visibility.Collapsed;
+            }
+
+            if (ShellStatusPaneEmpty != null)
+            {
+                ShellStatusPaneEmpty.Visibility = Visibility.Visible;
+            }
+
+            if (ShellCallsDetailRoot != null)
+            {
+                ShellCallsDetailRoot.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private void ShowCallsDetailSurface(bool detailsOpen)
+        {
+            if (ShellChatDetail != null)
+            {
+                ShellChatDetail.Visibility = Visibility.Collapsed;
+            }
+
+            if (ShellStatusPaneEmpty != null)
+            {
+                ShellStatusPaneEmpty.Visibility = Visibility.Collapsed;
+            }
+
+            if (ShellCallsDetailRoot != null)
+            {
+                ShellCallsDetailRoot.Visibility = Visibility.Visible;
+            }
+
+            if (ShellCallsEmpty != null)
+            {
+                ShellCallsEmpty.Visibility = detailsOpen ? Visibility.Collapsed : Visibility.Visible;
+            }
+
+            if (ShellCallDetails != null)
+            {
+                ShellCallDetails.Visibility = detailsOpen ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
         /// <summary>Hairline on the list's right edge. Desktop only; the phone list stays full-bleed.</summary>
         private void ApplyListDesktopDivider(bool narrow)
         {
@@ -603,7 +852,7 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
 
             bool listOnScreen = ListChromeRoot != null &&
                 ListChromeRoot.Visibility == Visibility.Visible;
-            bool sideBySide = !narrow && listOnScreen && _detailOpen;
+            bool sideBySide = !narrow && listOnScreen && IsShellDetailHostOpen(narrow);
             ListDesktopDivider.Visibility = sideBySide
                 ? Visibility.Visible
                 : Visibility.Collapsed;
@@ -823,8 +1072,29 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             await CloseDetailAsync();
         }
 
+        private async void ShellStatusDetail_BackRequested(object sender, EventArgs e)
+        {
+            await CloseStatusDetailAsync();
+        }
+
+        private async void ShellCallDetails_BackRequested(object sender, EventArgs e)
+        {
+            await CloseCallDetailAsync();
+        }
+
+        private void ShellCallDetails_OpenChatRequested(object sender, EventArgs e)
+        {
+            CallsView calls = _hookedCalls ?? ActivePivotContent() as CallsView;
+            if (calls?.ViewModel?.OpenChatCommand != null &&
+                calls.ViewModel.OpenChatCommand.CanExecute(null))
+            {
+                calls.ViewModel.OpenChatCommand.Execute(null);
+            }
+        }
+
         private async Task OpenDetailAsync(ChatItem chat)
         {
+            EnsureShellChatDetail();
             if (chat == null || ShellChatDetail == null)
             {
                 return;
@@ -832,6 +1102,9 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
 
             try
             {
+                await CloseStatusDetailAsync();
+                await CloseCallDetailAsync();
+
                 bool alreadyOpen = _detailOpen &&
                     ShellChatDetail.HasActiveChat &&
                     IsSameConversation(ShellChatDetail.ActiveChatItem, chat);
@@ -851,6 +1124,7 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
                 }
 
                 _shell?.ReportActiveChat(true);
+                ShowChatDetailSurface();
                 _detailOpen = true;
                 ApplyDetailLayout();
                 ApplyShellChrome();
@@ -867,6 +1141,149 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
                 // Toast deep-link: conversation first, then chat-list x:Load.
                 _shell?.ReleaseDeepLinkListHold("deep-link-detail-done");
             }
+        }
+
+        private async Task OpenStatusDetailAsync(StatusAuthorItem author, string startMessageId = null)
+        {
+            if (author == null || ShellStatusDetail == null)
+            {
+                return;
+            }
+
+            try
+            {
+                if (_detailOpen)
+                {
+                    await CloseDetailAsync();
+                }
+
+                await CloseCallDetailAsync();
+
+                if (ShellStatusPaneEmpty != null)
+                {
+                    ShellStatusPaneEmpty.Visibility = Visibility.Collapsed;
+                }
+
+                _shell?.SelectStatusDetail(true);
+                _statusDetailHostOpen = true;
+                ApplyDetailLayout();
+                ApplyShellChrome();
+
+                await ShellStatusDetail.OpenAuthorAsync(author, startMessageId);
+                if (!ShellStatusDetail.HasOpenAuthor)
+                {
+                    _hookedStatusBar?.ClearSelection();
+                    await CloseStatusDetailAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[WhatsAppLegacy] OpenStatusDetail: " + ex.Message);
+                _hookedStatusBar?.ClearSelection();
+                await CloseStatusDetailAsync();
+            }
+        }
+
+        private async Task CloseStatusDetailAsync()
+        {
+            if (!_statusDetailHostOpen && (ShellStatusDetail == null || !ShellStatusDetail.HasOpenAuthor))
+            {
+                _shell?.SelectStatusDetail(false);
+                return;
+            }
+
+            try
+            {
+                if (ShellStatusDetail != null)
+                {
+                    await ShellStatusDetail.ClearAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[WhatsAppLegacy] CloseStatusDetail: " + ex.Message);
+            }
+
+            _hookedStatusBar?.ClearSelection();
+            _shell?.SelectStatusDetail(false);
+            _statusDetailHostOpen = false;
+            ApplyDetailLayout();
+            ApplyShellChrome();
+        }
+
+        private Task OpenCallDetailAsync()
+        {
+            CallsView calls = _hookedCalls ?? ActivePivotContent() as CallsView;
+            CallsViewModel vm = calls?.ViewModel;
+            if (vm == null || !vm.IsCallDetailsOpen)
+            {
+                return Task.CompletedTask;
+            }
+
+            return OpenCallDetailCoreAsync(vm);
+        }
+
+        private async Task OpenCallDetailCoreAsync(CallsViewModel vm)
+        {
+            if (vm == null || ShellCallDetails == null)
+            {
+                return;
+            }
+
+            try
+            {
+                if (_detailOpen)
+                {
+                    await CloseDetailAsync();
+                }
+
+                await CloseStatusDetailAsync();
+
+                ShowCallsDetailSurface(detailsOpen: true);
+                ShellCallDetails.BindSubject(
+                    vm.SelectedSubject,
+                    vm.SelectedLatest,
+                    vm.SelectedHistoryRest,
+                    vm.HistorySectionTitle);
+                _shell?.SelectCallDetail(true);
+                _callDetailHostOpen = true;
+                ApplyDetailLayout();
+                ApplyShellChrome();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[WhatsAppLegacy] OpenCallDetail: " + ex.Message);
+            }
+        }
+
+        private Task CloseCallDetailAsync()
+        {
+            CallsView calls = _hookedCalls ?? ActivePivotContent() as CallsView;
+            if (calls?.ViewModel != null && calls.ViewModel.IsCallDetailsOpen)
+            {
+                calls.ViewModel.CloseDetailsCommand?.Execute(null);
+            }
+
+            return CloseCallDetailHostAsync();
+        }
+
+        private Task CloseCallDetailHostAsync()
+        {
+            if (ShellCallDetails != null)
+            {
+                ShellCallDetails.BindSubject(null);
+            }
+
+            _shell?.SelectCallDetail(false);
+            _callDetailHostOpen = false;
+            if (IsCallsSectionActive() && _shell != null && !_shell.IsNarrowWindow)
+            {
+                ShowCallsDetailSurface(detailsOpen: false);
+            }
+
+            ApplyDetailLayout();
+            ApplyShellChrome();
+            return Task.CompletedTask;
         }
 
         private bool IsSameConversation(ChatItem active, ChatItem chat)
@@ -934,10 +1351,22 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
 
             _overlayOpen = content is SettingsView
                 || content is DebugView
+                || content is IFullScreenShellPage
                 || IsLegacyProfilePage(content);
-            if (_overlayOpen && _detailOpen)
+            if (_overlayOpen && (_detailOpen || _statusDetailHostOpen || _callDetailHostOpen))
             {
-                _ = CloseDetailAsync();
+                if (_detailOpen)
+                {
+                    _ = CloseDetailAsync();
+                }
+                else if (_statusDetailHostOpen)
+                {
+                    _ = CloseStatusDetailAsync();
+                }
+                else if (_callDetailHostOpen)
+                {
+                    _ = CloseCallDetailAsync();
+                }
             }
 
             ApplyShellChrome();
@@ -949,6 +1378,8 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
                 || content is ArchivedChatsView
                 || content is ChannelsView
                 || content is StatusView
+                || content is CallsView
+                || content is FavoritesView
                 || content is LegacyPivotPlaceholderView;
         }
 
@@ -987,6 +1418,20 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             {
                 _hookedFavorites = favorites;
                 favorites.ChatSelected += LegacyFavorites_ChatSelected;
+                favorites.SearchRequested += List_SearchRequested;
+                favorites.ProfileRequested += List_ProfileRequested;
+                favorites.DebugRequested += List_DebugRequested;
+                favorites.SettingsRequested += List_SettingsRequested;
+            }
+            else if (content is CallsView calls)
+            {
+                _hookedCalls = calls;
+                calls.SearchRequested += List_SearchRequested;
+                calls.ProfileRequested += List_ProfileRequested;
+                calls.DebugRequested += List_DebugRequested;
+                calls.SettingsRequested += List_SettingsRequested;
+                calls.CallDetailRequested += Calls_CallDetailRequested;
+                calls.CallDetailClosed += Calls_CallDetailClosed;
             }
             else if (content is StatusView status)
             {
@@ -995,6 +1440,10 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
                 status.ProfileRequested += List_ProfileRequested;
                 status.DebugRequested += List_DebugRequested;
                 status.SettingsRequested += List_SettingsRequested;
+                status.AuthorOpenRequested += Status_AuthorOpenRequested;
+                status.StatusClosed += Status_StatusClosed;
+                status.NewStatusPickerOpenChanged += Status_NewStatusPickerOpenChanged;
+                BindNewStatusPicker(status);
             }
 
             if (_hookedList != null)
@@ -1039,7 +1488,22 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             if (_hookedFavorites != null)
             {
                 _hookedFavorites.ChatSelected -= LegacyFavorites_ChatSelected;
+                _hookedFavorites.SearchRequested -= List_SearchRequested;
+                _hookedFavorites.ProfileRequested -= List_ProfileRequested;
+                _hookedFavorites.DebugRequested -= List_DebugRequested;
+                _hookedFavorites.SettingsRequested -= List_SettingsRequested;
                 _hookedFavorites = null;
+            }
+
+            if (_hookedCalls != null)
+            {
+                _hookedCalls.SearchRequested -= List_SearchRequested;
+                _hookedCalls.ProfileRequested -= List_ProfileRequested;
+                _hookedCalls.DebugRequested -= List_DebugRequested;
+                _hookedCalls.SettingsRequested -= List_SettingsRequested;
+                _hookedCalls.CallDetailRequested -= Calls_CallDetailRequested;
+                _hookedCalls.CallDetailClosed -= Calls_CallDetailClosed;
+                _hookedCalls = null;
             }
 
             if (_hookedStatusBar != null)
@@ -1048,7 +1512,14 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
                 _hookedStatusBar.ProfileRequested -= List_ProfileRequested;
                 _hookedStatusBar.DebugRequested -= List_DebugRequested;
                 _hookedStatusBar.SettingsRequested -= List_SettingsRequested;
+                _hookedStatusBar.AuthorOpenRequested -= Status_AuthorOpenRequested;
+                _hookedStatusBar.StatusClosed -= Status_StatusClosed;
+                _hookedStatusBar.NewStatusPickerOpenChanged -= Status_NewStatusPickerOpenChanged;
                 _hookedStatusBar = null;
+                if (NewStatusPickerOverlay != null)
+                {
+                    NewStatusPickerOverlay.ViewModel = null;
+                }
             }
 
             if (_hookedList != null)
@@ -1071,6 +1542,67 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             }
 
             _ = OpenDetailAsync(e.SelectedChat);
+        }
+
+        private void Status_AuthorOpenRequested(object sender, StatusAuthorSelectedEventArgs e)
+        {
+            if (e?.Author == null)
+            {
+                _ = CloseStatusDetailAsync();
+                return;
+            }
+
+            _ = OpenStatusDetailAsync(e.Author, e.StartMessageId);
+        }
+
+        private void Status_StatusClosed(object sender, EventArgs e)
+        {
+            _ = CloseStatusDetailAsync();
+        }
+
+        private void Status_NewStatusPickerOpenChanged(object sender, bool isOpen)
+        {
+            // Overlay already watches IsNewStatusPickerOpen on the list VM; keep ViewModel wired.
+            if (sender is StatusView status)
+            {
+                BindNewStatusPicker(status);
+            }
+            else if (!isOpen && NewStatusPickerOverlay != null && _hookedStatusBar == null)
+            {
+                NewStatusPickerOverlay.ViewModel = null;
+            }
+        }
+
+        private void BindNewStatusPicker(StatusView status)
+        {
+            if (!_statusPickerMaterialized)
+            {
+                _statusPickerMaterialized = true;
+                Bindings.Update();
+            }
+
+            var overlay = NewStatusPickerOverlay
+                ?? FindName("NewStatusPickerOverlay") as FrameworkElement;
+            if (overlay == null)
+            {
+                return;
+            }
+
+            // Typed field after x:Load
+            if (NewStatusPickerOverlay != null)
+            {
+                NewStatusPickerOverlay.ViewModel = status?.ListChrome?.ViewModel;
+            }
+        }
+
+        private void Calls_CallDetailRequested(object sender, EventArgs e)
+        {
+            _ = OpenCallDetailAsync();
+        }
+
+        private void Calls_CallDetailClosed(object sender, EventArgs e)
+        {
+            _ = CloseCallDetailHostAsync();
         }
 
         private void Archived_ChatOpenRequested(object sender, ChatSelectedEventArgs e)
@@ -1260,10 +1792,23 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             SelectPivotIndex(tag);
 
             if (string.Equals(previous, "status", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(tag, "status", StringComparison.OrdinalIgnoreCase) &&
-                _statusSection != null)
+                !string.Equals(tag, "status", StringComparison.OrdinalIgnoreCase))
             {
-                await _statusSection.LeaveAsync();
+                await CloseStatusDetailAsync();
+                if (_statusSection != null)
+                {
+                    await _statusSection.LeaveAsync();
+                }
+            }
+
+            if (string.Equals(previous, "calls", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(tag, "calls", StringComparison.OrdinalIgnoreCase))
+            {
+                await CloseCallDetailAsync();
+                if (_hookedCalls != null)
+                {
+                    await _hookedCalls.LeaveAsync();
+                }
             }
 
             if (generation != _sectionLoadGeneration)
@@ -1334,13 +1879,24 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
                     await openStatus.InitAsync(_shell);
                     _statusSection = openStatus;
                 }
+                else if (presenter.Content is CallsView openCalls)
+                {
+                    await openCalls.InitAsync(_shell);
+                }
 
                 return;
             }
 
-            SetSectionLoadingVisible(true);
             try
             {
+                // Chrome (empty presenter) first on Low/Unsupported, then spinner, then create.
+                SurfacePaintPolicy policy = SurfacePaintSchedule.ResolvePolicy();
+                if (policy.ShowLoadingAfterFirstPaint)
+                {
+                    await SurfacePaintSchedule.YieldForSectionPaintAsync(policy);
+                }
+
+                SetSectionLoadingVisible(true, tag);
                 await YieldForSectionPaintAsync();
                 FrameworkElement section = CreateSectionView(tag);
                 presenter.Content = section;
@@ -1354,7 +1910,7 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             }
             finally
             {
-                SetSectionLoadingVisible(false);
+                SetSectionLoadingVisible(false, tag);
             }
         }
 
@@ -1377,7 +1933,7 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
 
             if (string.Equals(tag, "calls", StringComparison.OrdinalIgnoreCase))
             {
-                return new LegacyPivotPlaceholderView();
+                return new CallsView();
             }
 
             if (string.Equals(tag, "favorites", StringComparison.OrdinalIgnoreCase))
@@ -1393,6 +1949,11 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             if (section is StatusView status)
             {
                 return status.InitAsync(_shell);
+            }
+
+            if (section is CallsView calls)
+            {
+                return calls.InitAsync(_shell);
             }
 
             if (section is ArchivedChatsView archived)
@@ -1418,31 +1979,40 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             return Task.CompletedTask;
         }
 
-        private void SetSectionLoadingVisible(bool visible)
+        /// <param name="visible">Show spinner.</param>
+        /// <param name="tag">
+        /// First materialize of any tab uses the global <see cref="SectionLoadingOverlay"/>
+        /// (sibling of the Pivot — in-item rings never painted during the pivot switch).
+        /// </param>
+        private void SetSectionLoadingVisible(bool visible, string tag = null)
         {
             if (SectionLoadingOverlay == null)
             {
                 return;
             }
 
+            bool chats = string.Equals(tag, "chats", StringComparison.OrdinalIgnoreCase);
+            if (SectionLoadingText != null)
+            {
+                SectionLoadingText.Visibility = chats ? Visibility.Visible : Visibility.Collapsed;
+            }
+
             SectionLoadingOverlay.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            if (SectionLoadingRing != null)
+            {
+                // Toggle so the ring starts when the overlay becomes visible (Collapsed→Visible alone is flaky).
+                SectionLoadingRing.IsActive = visible;
+            }
         }
 
         /// <summary>
         /// Lets the pivot spinner paint before InitializeComponent / Attach freeze the UI thread.
-        /// Mobile needs a real delay — one dispatcher turn is not enough (same as chat detail).
+        /// A real delay is required on all SKUs — one dispatcher turn is not enough.
         /// </summary>
         private async Task YieldForSectionPaintAsync()
         {
-            await Dispatcher.RunAsync(CoreDispatcherPriority.Low, () => { });
-            if (_isWindowsMobile)
-            {
-                await Task.Delay(48);
-            }
-            else
-            {
-                await Task.Yield();
-            }
+            await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () => { });
+            await SurfacePaintSchedule.YieldForSectionPaintAsync();
         }
 
         private void SelectPivotIndex(string tag)
@@ -1664,7 +2234,7 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
 
         private void ExitSearchState()
         {
-            _shell?.InvokeFromPivotCommand(ReadSelectedTag(), string.Empty, TryGetActiveChatListViewModel());
+            DispatchPivotSearch(string.Empty);
             ShellSearchBox.Text = string.Empty;
             ApplySearchState(false);
             ApplyShellChrome();
@@ -1683,10 +2253,20 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             }
 
             e.Handled = true;
-            _shell?.InvokeFromPivotCommand(
-                ReadSelectedTag(),
-                ShellSearchBox.Text,
-                TryGetActiveChatListViewModel());
+            DispatchPivotSearch(ShellSearchBox.Text);
+        }
+
+        private void DispatchPivotSearch(string query)
+        {
+            string tag = ReadSelectedTag();
+            if (LegacyPivotSearch.AppliesToFavorites(tag))
+            {
+                FavoritesViewModel favoritesVm = TryGetActiveFavoritesViewModel();
+                _shell?.InvokeFavoritesSearch(tag, query, favoritesVm);
+                return;
+            }
+
+            _shell?.InvokeFromPivotCommand(tag, query, TryGetActiveChatListViewModel());
         }
 
         private ChatListViewModel TryGetActiveChatListViewModel()
@@ -1709,7 +2289,50 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             return null;
         }
 
-        private async Task StartNewChatAsync()
+        private FavoritesViewModel TryGetActiveFavoritesViewModel()
+        {
+            var favorites = ActivePivotContent() as FavoritesView;
+            return favorites?.ViewModel;
+        }
+
+        private Task StartNewChatAsync()
+        {
+            try
+            {
+                if (!string.Equals(_loadedSection, "chats", StringComparison.OrdinalIgnoreCase) &&
+                    SectionPivot != null)
+                {
+                    SectionPivot.SelectedIndex = 0;
+                }
+
+                if (_shell?.NewConversation != null)
+                {
+                    _shell.NewConversation.Open();
+                    return Task.CompletedTask;
+                }
+
+                return StartNewChatViaPhoneDialogAsync();
+            }
+            catch (Exception ex)
+            {
+                return StartNewChatFailedAsync(ex);
+            }
+        }
+
+        private async Task StartNewChatFailedAsync(Exception ex)
+        {
+            try
+            {
+                System.Diagnostics.Debug.WriteLine("[NewConversation] Open failed: " + ex?.Message);
+            }
+            catch
+            {
+            }
+
+            await Task.CompletedTask;
+        }
+
+        private async Task StartNewChatViaPhoneDialogAsync()
         {
             if (_dialogs == null || _newChatFactory == null || _chats == null || _chatState == null)
             {
@@ -1764,7 +2387,7 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             }
 
             await CloseDetailAsync();
-            _navigator?.NavigateInShell(NavigationDestination.Debug);
+            _navigator?.NavigateFullScreen(NavigationDestination.Debug);
             SyncOverlayFromFrame();
         }
 
@@ -1776,7 +2399,7 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             }
 
             await CloseDetailAsync();
-            _navigator?.OpenSettings();
+            _navigator?.NavigateFullScreen(NavigationDestination.Settings);
             SyncOverlayFromFrame();
         }
 

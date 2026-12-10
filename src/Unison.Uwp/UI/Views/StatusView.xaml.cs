@@ -366,8 +366,18 @@ namespace Unison.Uwp.UI.Views
             {
                 _shell?.SelectStatusDetail(true);
                 ApplyChatPaneState();
+                // NarrowDetail may still report ActualWidth 0 until layout runs — force a pass
+                // so StatusDetailView MediaElement measures before ApplyMedia/Play.
+                try
+                {
+                    StatusDetailPart?.UpdateLayout();
+                    UpdateLayout();
+                }
+                catch
+                {
+                }
 
-                await StatusDetailPart.OpenAuthorAsync(e.Author);
+                await StatusDetailPart.OpenAuthorAsync(e.Author, e.StartMessageId);
                 if (!StatusDetailPart.HasOpenAuthor)
                 {
                     Debug.WriteLine("[StatusView] Open status did not activate UI for " + e.Author.Jid);
@@ -442,7 +452,7 @@ namespace Unison.Uwp.UI.Views
                 return true;
             }
 
-            return false;
+            return StatusListPart != null && StatusListPart.TryHandleBack();
         }
     }
 }

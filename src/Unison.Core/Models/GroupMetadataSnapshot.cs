@@ -11,6 +11,15 @@ namespace Unison.Core.Models
         /// <summary>Null when the reply carried none, which a single-group query often does not.</summary>
         public string Subject { get; set; }
 
+        /// <summary>
+        /// Group description (<c>description/body</c>). Null when the reply carried no
+        /// <c>description</c> node at all; empty when it carried one with no body.
+        /// </summary>
+        public string Description { get; set; }
+
+        /// <summary>Wire <c>description/@id</c>. Null when the reply omitted it.</summary>
+        public string DescriptionId { get; set; }
+
         public bool AnnounceOnly { get; set; }
 
         /// <summary>
@@ -40,6 +49,15 @@ namespace Unison.Core.Models
 
         /// <summary>0 when the reply said nothing usable.</summary>
         public int MemberCount { get; set; }
+
+        /// <summary>Wire <c>creator</c> (often LID). Null when the reply omitted it.</summary>
+        public string Owner { get; set; }
+
+        /// <summary>Wire <c>creator_pn</c>. Null when the reply omitted it.</summary>
+        public string OwnerPn { get; set; }
+
+        /// <summary>Wire <c>creation</c> unix seconds. 0 when missing.</summary>
+        public long CreationUnixSeconds { get; set; }
 
         public List<GroupMemberDraft> Members { get; set; } = new List<GroupMemberDraft>();
     }

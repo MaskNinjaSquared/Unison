@@ -66,6 +66,7 @@ namespace Unison.WhatsAppClient.Helpers
                 LinkedParentJid = chat.LinkedParentJid,
                 Status = chat.Status,
                 UnreadCount = Math.Max(0, chat.UnreadCount),
+                HasCitation = chat.HasCitation,
                 LastMessage = chat.LastMessage,
                 LastMessageAuthor = chat.LastMessageAuthor,
                 LastMessageIsFromMe = chat.LastMessageIsFromMe,
@@ -119,9 +120,14 @@ namespace Unison.WhatsAppClient.Helpers
                 LastMessageTimestampUtc = preview.LastMessageTimestampUtc,
                 LastMessageId = preview.LastMessageId,
                 UnreadCount = Math.Max(0, preview.UnreadCount),
-                Status = preview.Status
+                HasCitation = preview.HasCitation,
+                Status = preview.Status,
+                Timestamp = preview.LastMessageTimestampUtc.HasValue
+                    ? WhatsAppMapper.FormatTimestamp(preview.LastMessageTimestampUtc, yesterdayLabel)
+                    : null
             };
             ApplyCommunityFields(preview, chat);
+            ApplyLocalFlags(preview, chat);
             return chat;
         }
         /// <summary>
@@ -144,6 +150,36 @@ namespace Unison.WhatsAppClient.Helpers
             return HistorySyncContentFilter.HasRenderableContent(
                 preview.LastMessage,
                 preview.LastMessageKind);
+        }
+
+        /// <summary>
+        /// Empty conversation with an activity timestamp for list order (no tip body).
+        /// </summary>
+        public static bool IsEmptyOrderSeed(HistoryChatPreview preview)
+        {
+            return preview != null &&
+                !string.IsNullOrWhiteSpace(preview.Jid) &&
+                preview.LastMessageTimestampUtc.HasValue &&
+                !IsListable(preview);
+        }
+
+        /// <summary>
+        /// Stamps order on a row that still has no tip. Never overwrites an existing timestamp.
+        /// </summary>
+        public static bool TryApplyEmptyOrderSeed(
+            HistoryChatPreview preview,
+            ChatItem target,
+            string yesterdayLabel = null)
+        {
+            if (!IsEmptyOrderSeed(preview) || target == null || target.LastMessageTimestampUtc.HasValue)
+            {
+                return false;
+            }
+
+            DateTime seed = WhatsAppMapper.ToUtc(preview.LastMessageTimestampUtc.Value);
+            target.LastMessageTimestampUtc = seed;
+            target.Timestamp = WhatsAppMapper.FormatTimestamp(seed, yesterdayLabel);
+            return true;
         }
 
         public static ChatItem ToChatItem(
@@ -172,6 +208,7 @@ namespace Unison.WhatsAppClient.Helpers
                 LastMessageTimestampUtc = preview.LastMessageTimestampUtc,
                 LastMessageId = preview.LastMessageId,
                 UnreadCount = Math.Max(0, preview.UnreadCount),
+                HasCitation = preview.HasCitation,
                 Status = preview.Status,
                 Timestamp = WhatsAppMapper.FormatTimestamp(preview.LastMessageTimestampUtc, yesterdayLabel)
             };
@@ -248,12 +285,20 @@ namespace Unison.WhatsAppClient.Helpers
                 return string.Empty;
             }
 
+            // Body already carries the actor for join/leave/rename/call tips.
+            if (preview.LastMessageKind == ChatPreviewKind.GroupJoin ||
+                preview.LastMessageKind == ChatPreviewKind.CallEvent)
+            {
+                return string.Empty;
+            }
+
             string composed = ChatPreviewNormalizer.FormatListAuthorPrefix(
                 new ChatMessage
                 {
                     IsFromMe = preview.LastMessageIsFromMe,
                     SenderName = IsGroupTitleMisuse(preview) ? null : preview.LastMessageSenderName,
-                    ParticipantJid = preview.LastMessageParticipantJid
+                    ParticipantJid = preview.LastMessageParticipantJid,
+                    Kind = ChatPreviewNormalizer.FromPreviewKind(preview.LastMessageKind)
                 },
                 true,
                 selfDisplayName,
@@ -454,6 +499,12 @@ namespace Unison.WhatsAppClient.Helpers
                 changed = true;
             }
 
+            if (target.HasCitation != preview.HasCitation)
+            {
+                target.HasCitation = preview.HasCitation;
+                changed = true;
+            }
+
             if (preview.IsCommunityParent)
             {
                 if (!target.IsCommunityParent)
@@ -468,9 +519,11 @@ namespace Unison.WhatsAppClient.Helpers
                 changed = true;
             }
 
-            if (preview.IsCommunityAnnounce != target.IsCommunityAnnounce)
+            // Sticky like IsCommunityParent / LinkedParentJid: history chunks often omit
+            // default_sub_group, and a false preview must not wipe a flag metadata already set.
+            if (preview.IsCommunityAnnounce && !target.IsCommunityAnnounce)
             {
-                target.IsCommunityAnnounce = preview.IsCommunityAnnounce;
+                target.IsCommunityAnnounce = true;
                 changed = true;
             }
 

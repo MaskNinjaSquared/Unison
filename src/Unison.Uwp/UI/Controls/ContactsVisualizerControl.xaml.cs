@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Windows.Input;
 using Microsoft.Extensions.DependencyInjection;
 using Unison.Core.Contracts;
@@ -18,6 +19,7 @@ namespace Unison.Uwp.UI.Controls
     /// Generic contact/chat picker overlay. Hosts pass a title, collection, and click command —
     /// open presentation (compact rows, deferred bind, fade) comes from the active shell theme strategy.
     /// Always groups A–Z for SemanticZoom (no category) so jump letters match Favourites.
+    /// System Back via <see cref="INavigator.PushLocalBack"/> (share / favorites pickers).
     /// </summary>
     public sealed partial class ContactsVisualizerControl : UserControl
     {
@@ -61,7 +63,7 @@ namespace Unison.Uwp.UI.Controls
             IsSourceGrouped = true
         };
 
-        private bool _backHooked;
+        private IDisposable _localBackRegistration;
         private bool _openInProgress;
         private bool _clickBusy;
         private ModernProgressRing _rowBusyRing;
@@ -285,48 +287,46 @@ namespace Unison.Uwp.UI.Controls
 
         private void HookBack()
         {
-            if (_backHooked)
+            if (_localBackRegistration != null)
             {
                 return;
             }
 
-            SystemNavigationManager.GetForCurrentView().BackRequested += OnBackRequested;
-            _backHooked = true;
+            INavigator navigator = App.Services?.GetService<INavigator>();
+            if (navigator == null)
+            {
+                return;
+            }
+
+            _localBackRegistration = navigator.PushLocalBack(TryHandleLocalBack);
         }
 
         private void UnhookBack()
         {
-            if (!_backHooked)
-            {
-                return;
-            }
-
-            SystemNavigationManager.GetForCurrentView().BackRequested -= OnBackRequested;
-            _backHooked = false;
+            _localBackRegistration?.Dispose();
+            _localBackRegistration = null;
         }
 
-        private void OnBackRequested(object sender, BackRequestedEventArgs e)
+        private bool TryHandleLocalBack()
         {
             if (!IsOpen)
             {
-                return;
+                return false;
             }
 
             if (_clickBusy)
             {
-                e.Handled = true;
-                return;
+                return true;
             }
 
             if (!ContactsZoom.IsZoomedInViewActive)
             {
-                e.Handled = true;
                 ContactsZoom.IsZoomedInViewActive = true;
-                return;
+                return true;
             }
 
-            e.Handled = true;
             RequestClose();
+            return true;
         }
 
         private void ContactsVisualizerControl_Unloaded(object sender, RoutedEventArgs e)
@@ -460,15 +460,25 @@ namespace Unison.Uwp.UI.Controls
                     {
                         ItemClickCommand.Execute(selected);
                     }
+                    else
+                    {
+                        Debug.WriteLine(
+                            "[ContactsVisualizer] ItemClickCommand skipped; null=" +
+                            (ItemClickCommand == null) +
+                            " canExecute=" +
+                            (ItemClickCommand != null && ItemClickCommand.CanExecute(selected)));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine("[ContactsVisualizer] ItemClickCommand failed: " + ex.Message);
                 }
                 finally
                 {
-                    // Picker usually closes via IsOpen; if the command left it open, clear busy.
-                    if (IsOpen)
-                    {
-                        _clickBusy = false;
-                        HideClickBusy();
-                    }
+                    // Always clear busy — Favourites closes the overlay inside the command;
+                    // leaving _clickBusy stuck made the next open look dead.
+                    _clickBusy = false;
+                    HideClickBusy();
                 }
             });
         }
