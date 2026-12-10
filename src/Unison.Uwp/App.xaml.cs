@@ -1331,7 +1331,8 @@ namespace Unison.Uwp
                 sp.GetRequiredService<CallScreenViewModel>(),
                 jid => sp.GetRequiredService<ShellViewModel>().QueueOpenChatFromActivation(
                     "chat=" + Uri.EscapeDataString(jid),
-                    delayChatListUntilConversationReady: false)));
+                    delayChatListUntilConversationReady: false),
+                sp.GetRequiredService<ISystemInfoProvider>()));
             services.AddSingleton<IVoipSystemCallHost, UwpVoipSystemCallHost>();
             services.AddSingleton(sp => new VoipIncomingCallWakeBridge(
                 sp.GetRequiredService<ICallService>(),
