@@ -25,5 +25,6 @@ namespace Unison.WhatsAppClient.Messages
         public bool SuppressToast { get; set; }
         public Message.Types.StickerMessage Sticker { get; set; }
         public Message.Types.ImageMessage Image { get; set; }
+        public Message.Types.VideoMessage Video { get; set; }
     }
 }

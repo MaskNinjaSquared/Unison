@@ -98,6 +98,7 @@ namespace Unison.WhatsAppClient.Messages
         private const int ReceiptBatchTraceMin = 10;
         private readonly IRuntimeDiagnostics _diagnostics;
         private readonly ICallLogService _callLog;
+        private readonly Func<ICallService> _resolveCalls;
         private readonly int _sqlOpenPageSize;
         private readonly int _sqlLoadMorePageSize;
         private readonly int _thinTimelineThreshold;
@@ -150,12 +151,14 @@ namespace Unison.WhatsAppClient.Messages
             IGroupNaming groupNaming = null,
             ICallLogService callLog = null,
             HeldStatusPersist heldStatusPersist = null,
-            ISyncLoadMode loadMode = null)
+            ISyncLoadMode loadMode = null,
+            Func<ICallService> resolveCalls = null)
         {
             _loadMode = loadMode;
             _diagnostics = diagnostics;
             _heldStatusPersist = heldStatusPersist;
             _callLog = callLog;
+            _resolveCalls = resolveCalls;
             _ui = ui ?? throw new ArgumentNullException(nameof(ui));
             _syncWork = syncWork ?? throw new ArgumentNullException(nameof(syncWork));
             _initialSync = initialSync ?? throw new ArgumentNullException(nameof(initialSync));
@@ -1729,11 +1732,21 @@ namespace Unison.WhatsAppClient.Messages
             return _availability.HydrateStickerAsync(message, sticker, messageId, chatJid);
         }
 
+        public Task HydrateIncomingVideoAsync(
+            ChatMessage message,
+            Message.Types.VideoMessage video,
+            string messageId,
+            string chatJid)
+        {
+            return _availability.HydrateVideoAsync(message, video, messageId, chatJid);
+        }
+
         /// <inheritdoc />
         public void ScheduleIncomingMediaHydration(
             ChatMessage message,
             Message.Types.StickerMessage sticker,
             Message.Types.ImageMessage image,
+            Message.Types.VideoMessage video,
             string messageId,
             string chatJid)
         {
@@ -1750,6 +1763,14 @@ namespace Unison.WhatsAppClient.Messages
                 ObserveIncomingWork(
                     HydrateIncomingImageAsync(message, image, messageId, chatJid),
                     "hydrate-image",
+                    messageId);
+            }
+
+            if (video != null)
+            {
+                ObserveIncomingWork(
+                    HydrateIncomingVideoAsync(message, video, messageId, chatJid),
+                    "hydrate-video",
                     messageId);
             }
         }
@@ -3867,7 +3888,8 @@ namespace Unison.WhatsAppClient.Messages
                 CountsAsUnread = attention.CountsAsUnread,
                 SuppressToast = attention.SuppressToast,
                 Sticker = mediaPlan.HasSticker ? mediaPlan.Sticker : null,
-                Image = mediaPlan.HasImage ? mediaPlan.Image : null
+                Image = mediaPlan.HasImage ? mediaPlan.Image : null,
+                Video = mediaPlan.HasVideo ? mediaPlan.Video : null
             }).ConfigureAwait(false);
         }
 
@@ -4069,6 +4091,7 @@ namespace Unison.WhatsAppClient.Messages
                 chatMessage,
                 request.Sticker,
                 request.Image,
+                request.Video,
                 chatMessage.Id,
                 jid);
 
@@ -4482,13 +4505,35 @@ namespace Unison.WhatsAppClient.Messages
                     _jids != null &&
                     _jids.IsSelfLinked(callEvent.CallerJid);
 
+                ICallService calls = _resolveCalls != null ? _resolveCalls() : null;
+                bool answeredHere = calls != null &&
+                    calls.WasJoinedOnThisDevice(callEvent.CallId);
+                bool? localIsInbound = null;
+                bool localInbound;
+                if (calls != null &&
+                    calls.TryGetLocalCallIsInbound(callEvent.CallId, out localInbound))
+                {
+                    localIsInbound = localInbound;
+                }
+
+                // Accept/Terminate put the peer in from= — for our outbound dials that is not "self".
+                bool effectiveCallerIsSelf = callerIsSelf ||
+                    (localIsInbound.HasValue && !localIsInbound.Value);
+
                 CallEventChromeKind kind = Unison.Core.Helpers.Calls.CallEventChromeMap.RefineForCaller(
                     callEvent.Kind,
-                    callerIsSelf);
+                    effectiveCallerIsSelf,
+                    answeredHere);
                 callEvent.Kind = kind;
 
+                int durationSeconds = callEvent.DurationSeconds;
+                if (durationSeconds <= 0 && answeredHere && calls != null)
+                {
+                    durationSeconds = calls.GetJoinedDurationSeconds(callEvent.CallId);
+                }
+
                 ChatItem existingChat = FindExistingDirectChat(chatJid);
-                RaiseCallAlertIfNeeded(callEvent, chatJid, callerIsSelf, existingChat);
+                RaiseCallAlertIfNeeded(callEvent, chatJid, effectiveCallerIsSelf, existingChat);
 
                 if (!Unison.Core.Helpers.Calls.CallAlertPolicy.ShouldPersistCallLog(kind))
                 {
@@ -4497,9 +4542,10 @@ namespace Unison.WhatsAppClient.Messages
 
                 CallDirection direction = Unison.Core.Helpers.Calls.CallDirectionMap.FromChrome(
                     kind,
-                    callerIsSelf);
+                    effectiveCallerIsSelf,
+                    localIsInbound);
 
-                string category = ResolveCallDirectionLabel(direction);
+                string category = ResolveCallHistoryCategoryLabel(kind, direction, durationSeconds);
                 string timeLabel = FormatCallTimestampLabel(stamp);
 
                 if (_callLog != null)
@@ -4514,7 +4560,7 @@ namespace Unison.WhatsAppClient.Messages
                             callEvent.IsVideo),
                         ChromeKind = kind,
                         IsVideo = callEvent.IsVideo,
-                        DurationSeconds = callEvent.DurationSeconds,
+                        DurationSeconds = durationSeconds,
                         TimestampUtc = stamp,
                         CategoryLabel = category,
                         TimestampLabel = timeLabel
@@ -4542,7 +4588,7 @@ namespace Unison.WhatsAppClient.Messages
                     _strings);
                 string subtitle = Unison.Core.Helpers.Calls.CallEventChromeMap.ResolveSubtitle(
                     kind,
-                    callEvent.DurationSeconds,
+                    durationSeconds,
                     _strings);
                 string id = "call-" +
                     (string.IsNullOrWhiteSpace(callEvent.CallId)
@@ -4556,10 +4602,10 @@ namespace Unison.WhatsAppClient.Messages
                     Kind = ChatMessageKind.CallEvent,
                     Content = content,
                     Timestamp = stamp,
-                    IsFromMe = callerIsSelf,
+                    IsFromMe = effectiveCallerIsSelf,
                     IsCallVideo = callEvent.IsVideo,
                     CallChromeKind = kind,
-                    CallDurationSeconds = callEvent.DurationSeconds,
+                    CallDurationSeconds = durationSeconds,
                     CallTitle = title,
                     CallSubtitle = subtitle,
                     CallGlyph = Unison.Core.Helpers.Calls.CallDirectionGlyphs.For(
@@ -4578,7 +4624,7 @@ namespace Unison.WhatsAppClient.Messages
 
                 existingChat.LastMessage = content;
                 existingChat.LastMessageKind = ChatPreviewKind.CallEvent;
-                existingChat.LastMessageIsFromMe = callerIsSelf;
+                existingChat.LastMessageIsFromMe = effectiveCallerIsSelf;
                 existingChat.LastMessageId = id;
                 existingChat.LastMessageTimestampUtc = stamp;
                 existingChat.LastPreview.IsMissedCall = kind == CallEventChromeKind.Missed;
@@ -4744,6 +4790,37 @@ namespace Unison.WhatsAppClient.Messages
                 default:
                     return string.Empty;
             }
+        }
+
+        /// <summary>
+        /// Recents / Call info category: duration for completed calls, answered-elsewhere text,
+        /// otherwise Incoming / Outgoing / Missed.
+        /// </summary>
+        private string ResolveCallHistoryCategoryLabel(
+            CallEventChromeKind kind,
+            CallDirection direction,
+            int durationSeconds)
+        {
+            if (kind == CallEventChromeKind.AnsweredElsewhere)
+            {
+                return _strings?.Get(
+                           "Message_CallAnsweredElsewhere",
+                           "Answered on another device")
+                       ?? "Answered on another device";
+            }
+
+            if (kind == CallEventChromeKind.Completed && durationSeconds > 0)
+            {
+                string duration = Unison.Core.Helpers.Calls.CallDurationFormatter.Format(
+                    durationSeconds,
+                    _strings);
+                if (!string.IsNullOrWhiteSpace(duration))
+                {
+                    return duration;
+                }
+            }
+
+            return ResolveCallDirectionLabel(direction);
         }
 
         private static string FormatCallTimestampLabel(DateTime utc)

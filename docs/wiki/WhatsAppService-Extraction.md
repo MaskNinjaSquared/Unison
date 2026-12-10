@@ -1736,3 +1736,4 @@ Build `Unison.Uwp` (not only Core). Update this page (tick the phase), [Changelo
 - [Coding standards](Coding-Standards) — do not grow `IWhatsAppService` for UI
 - [Netstandard WhatsApp client](Netstandard-WhatsApp-Client) — product policy, coordinators, Opus vs cheaper-model boundaries
 - [Migration](Migration) — SQLite history, broker, `ChatsModule`, `SocketClient` on disk
+- [VoIP](Voip) — calls stay on `ICallService` / `Unison.Voip` (not `WhatsAppService`). A relay loop that dies on its own, and suspend/logout, both hang the call up through that façade.

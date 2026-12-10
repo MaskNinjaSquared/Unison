@@ -11,6 +11,18 @@ namespace Unison.Core.Helpers.Calls
     {
         public static CallDirection FromChrome(CallEventChromeKind kind, bool callerIsSelf)
         {
+            return FromChrome(kind, callerIsSelf, localIsInbound: null);
+        }
+
+        /// <param name="localIsInbound">
+        /// When set, this device's call-screen origin wins over wire <c>from=</c>
+        /// (peer Accept on an outbound dial otherwise looks Incoming).
+        /// </param>
+        public static CallDirection FromChrome(
+            CallEventChromeKind kind,
+            bool callerIsSelf,
+            bool? localIsInbound)
+        {
             if (kind == CallEventChromeKind.Missed)
             {
                 return CallDirection.Missed;
@@ -20,6 +32,11 @@ namespace Unison.Core.Helpers.Calls
             if (kind == CallEventChromeKind.AnsweredElsewhere)
             {
                 return CallDirection.Incoming;
+            }
+
+            if (localIsInbound.HasValue)
+            {
+                return localIsInbound.Value ? CallDirection.Incoming : CallDirection.Outgoing;
             }
 
             return callerIsSelf ? CallDirection.Outgoing : CallDirection.Incoming;

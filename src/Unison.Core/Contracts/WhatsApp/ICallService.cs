@@ -40,6 +40,25 @@ namespace Unison.Core.Contracts.WhatsApp
         /// <summary>The call the screen shows, or null when none is up.</summary>
         ActiveCallSnapshot ActiveCall { get; }
 
+        /// <summary>
+        /// True when this device reached Connecting/Active for <paramref name="callId"/>
+        /// (sticky after hangup so call-log chrome can tell local answer from answered-elsewhere).
+        /// </summary>
+        bool WasJoinedOnThisDevice(string callId);
+
+        /// <summary>
+        /// Local wall-clock duration for a joined call when the wire stanza omitted
+        /// <c>duration</c>/<c>secs</c>. 0 when unknown.
+        /// </summary>
+        int GetJoinedDurationSeconds(string callId);
+
+        /// <summary>
+        /// Whether the call screen on this device treated <paramref name="callId"/> as inbound.
+        /// Sticky for the last dialed/rung call — Accept stanzas put the peer in
+        /// <c>from=</c>, so Recents must not trust that alone for Outgoing vs Incoming.
+        /// </summary>
+        bool TryGetLocalCallIsInbound(string callId, out bool isInbound);
+
         /// <summary>Raised off the UI thread whenever <see cref="ActiveCall"/> changes.</summary>
         event EventHandler ActiveCallChanged;
 

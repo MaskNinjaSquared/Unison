@@ -121,7 +121,9 @@ Do **not** treat `Window.Current.Activate()` alone as the Mobile fix — it does
 - [x] Reject stanza: Baileys companion shape (`from=me`, `count="0"`) + meowcaller `id` on `<call>`
 - [x] Terminate (hangup after accept): meowcaller shape — wrapper `to`+`id` only (no `from`), no reason on plain hang-up
 - [x] End signals **before** clearing ActiveCall; failures land in Runtime Health as `call|facade` / `call|signaling` (`[Call] …`) — chat `send=*` counters ignore `<call>` nodes
-- [x] Preaccept on ring; Accept deferred to first `mute_v2` after Answer (meowcaller); terminate uses `SignalingToJid` = outer `from`
+- [x] Preaccept on ring; Answer sends **accept at once** (a caller may never send `mute_v2`); terminate uses `SignalingToJid` = outer `from`
+- [x] Relay media loop that stops on its own (not a local hang-up) ends the call: terminate on the wire, then clear ActiveCall (`CallEngine.MediaLost`)
+- [x] Suspend and logout end the active call through `ICallService` before the socket is handed off or wiped
 - [x] Outbound: offer-ack `<relay>` → media when callKey+relay ready; first `mute_v2` mute-state=0 after media start; dialing ignores bare Completed; health pins `call|*` + active-call snapshot
 - [x] Ports are Source/Sink/UDP — not a fake browser WebRTC peer connection API
 - [x] `IsMediaReady` only after first successfully decoded inbound RTP (not on bare relay packet / not hardcoded false)

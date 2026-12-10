@@ -39,13 +39,17 @@ namespace Unison.Core.Helpers.Calls
         }
 
         /// <summary>
-        /// Incoming Accept/Terminate on Unison (no local answer) → AnsweredElsewhere.
+        /// Incoming Accept/Terminate when this companion never joined → AnsweredElsewhere.
+        /// When <paramref name="answeredOnThisDevice"/> is true, keep Completed (local answer).
         /// </summary>
         public static CallEventChromeKind RefineForCaller(
             CallEventChromeKind kind,
-            bool callerIsSelf)
+            bool callerIsSelf,
+            bool answeredOnThisDevice = false)
         {
-            if (kind == CallEventChromeKind.Completed && !callerIsSelf)
+            if (kind == CallEventChromeKind.Completed &&
+                !callerIsSelf &&
+                !answeredOnThisDevice)
             {
                 return CallEventChromeKind.AnsweredElsewhere;
             }

@@ -975,7 +975,8 @@ namespace Unison.Uwp
                 sp.GetRequiredService<IGroupNaming>(),
                 sp.GetRequiredService<ICallLogService>(),
                 sp.GetRequiredService<HeldStatusPersist>(),
-                sp.GetRequiredService<ISyncLoadMode>()));
+                sp.GetRequiredService<ISyncLoadMode>(),
+                () => sp.GetRequiredService<ICallService>()));
             // AttachedUiDispatcher (not IDispatcher/DispatcherService): PropertyChanged from the
             // incoming pump must marshal onto the live frame dispatcher, or IsRevoked/HasReactions
             // bindings throw RPC_E_WRONG_THREAD on Mobile.
@@ -1274,7 +1275,8 @@ namespace Unison.Uwp
                 sp.GetRequiredService<IConnectionLifecycleHost>(),
                 sp.GetRequiredService<IConnectionEventSource>(),
                 sp.GetRequiredService<IConnectionSessionHost>(),
-                sp.GetRequiredService<IRuntimeDiagnostics>()));
+                sp.GetRequiredService<IRuntimeDiagnostics>(),
+                sp.GetRequiredService<ICallService>()));
             services.AddSingleton<IConnectionService>(sp => sp.GetRequiredService<ConnectionFacade>());
             services.AddSingleton<IConnectionSoftReconnect>(sp => sp.GetRequiredService<ConnectionFacade>());
             services.AddSingleton<ISystemInfoProvider, SystemInfoProvider>();
@@ -2358,6 +2360,20 @@ namespace Unison.Uwp
                 {
                     System.Diagnostics.Debug.WriteLine(
                         "[App] Held receipt flush on suspend failed: " + statusEx.Message);
+                }
+
+                try
+                {
+                    ICallService calls = Services?.GetService<ICallService>();
+                    if (calls != null && calls.ActiveCall != null)
+                    {
+                        await calls.EndActiveCallAsync();
+                    }
+                }
+                catch (Exception callEx)
+                {
+                    System.Diagnostics.Debug.WriteLine(
+                        "[App] End call on suspend failed: " + callEx.Message);
                 }
 
                 var connection = App.GetConnectionService();

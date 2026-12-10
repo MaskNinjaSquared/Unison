@@ -40,6 +40,17 @@ namespace Unison.Core.Tests.Helpers
         }
 
         [Fact]
+        public void RefineForCaller_incoming_completed_on_this_device_stays_completed()
+        {
+            Assert.Equal(
+                CallEventChromeKind.Completed,
+                CallEventChromeMap.RefineForCaller(
+                    CallEventChromeKind.Completed,
+                    callerIsSelf: false,
+                    answeredOnThisDevice: true));
+        }
+
+        [Fact]
         public void RefineForCaller_outgoing_completed_stays_completed()
         {
             Assert.Equal(

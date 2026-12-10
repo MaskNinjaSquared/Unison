@@ -54,6 +54,16 @@ namespace Unison.Core.Tests.Helpers
 
             public bool IsMediaAvailable => false;
 
+            public bool WasJoinedOnThisDevice(string callId) => false;
+
+            public int GetJoinedDurationSeconds(string callId) => 0;
+
+            public bool TryGetLocalCallIsInbound(string callId, out bool isInbound)
+            {
+                isInbound = false;
+                return false;
+            }
+
             public void Publish(ActiveCallSnapshot call)
             {
                 ActiveCall = call;

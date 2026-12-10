@@ -36,6 +36,7 @@ namespace Unison.WhatsAppClient.Connection
         private readonly IConnectionLifecycleHost _lifecycleHost;
         private readonly IConnectionEventSource _events;
         private readonly IConnectionSessionHost _session;
+        private readonly ICallService _calls;
         private int _handlingRelink;
         private int _logoutBusy;
 
@@ -57,7 +58,8 @@ namespace Unison.WhatsAppClient.Connection
             IConnectionLifecycleHost lifecycleHost,
             IConnectionEventSource events,
             IConnectionSessionHost session,
-            IRuntimeDiagnostics diagnostics = null)
+            IRuntimeDiagnostics diagnostics = null,
+            ICallService calls = null)
         {
             _localSettings = localSettings ?? throw new ArgumentNullException(nameof(localSettings));
             _notificationService = notificationService ?? throw new ArgumentNullException(nameof(notificationService));
@@ -79,6 +81,7 @@ namespace Unison.WhatsAppClient.Connection
             _events = events ?? throw new ArgumentNullException(nameof(events));
             _session = session ?? throw new ArgumentNullException(nameof(session));
             _diagnostics = diagnostics;
+            _calls = calls;
 
             _events.OnQRCodeReceived += Client_OnQrCodeReceived;
             _events.OnQrExpired += Client_OnQrExpired;
@@ -189,12 +192,24 @@ namespace Unison.WhatsAppClient.Connection
             }
         }
 
-        public Task LogoutAsync(string reason = null)
+        public async Task LogoutAsync(string reason = null)
         {
             _diagnostics?.Write(
                 "connection",
                 "logout-requested",
                 "reason=" + (reason ?? "user-initiated"));
+
+            if (_calls != null && _calls.ActiveCall != null)
+            {
+                try
+                {
+                    await _calls.EndActiveCallAsync().ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _diagnostics?.Write("connection", "logout-call-end-failed", ex.Message);
+                }
+            }
 
             var owner = new UserLogoutOwner(
                 TryBeginLogout,
@@ -205,7 +220,7 @@ namespace Unison.WhatsAppClient.Connection
                 ClearPublishedContactsBestEffortAsync,
                 AutoRestoreDefaultAsync);
 
-            return owner.RunAsync(reason);
+            await owner.RunAsync(reason).ConfigureAwait(false);
         }
 
         private bool TryBeginLogout() =>
