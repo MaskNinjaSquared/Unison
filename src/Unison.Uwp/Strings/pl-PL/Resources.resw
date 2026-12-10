@@ -713,7 +713,7 @@ Wyłącz po zakończeniu diagnozy: pozostawienie włączonego spowalnia aplikacj
     <value>Pokazuje stan synchronizacji na liście czatów.</value>
   </data>
   <data name="Settings_IconitoMode.Header" xml:space="preserve">
-    <value>Iconito Mode</value>
+    <value>Incognito Mode</value>
   </data>
   <data name="Settings_IconitoMode.Text" xml:space="preserve">
     <value>Open and read chats without sending read receipts to WhatsApp.</value>
