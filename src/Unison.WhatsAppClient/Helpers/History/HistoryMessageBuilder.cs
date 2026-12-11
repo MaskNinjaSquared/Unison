@@ -26,6 +26,19 @@ namespace Unison.WhatsAppClient.Helpers
 
         public static HistoryMessageWriteBatch Build(HistorySync sync, string syncId, int maxMessagesPerConversation)
         {
+            return Build(sync, syncId, maxMessagesPerConversation, preferHdDualUpload: false);
+        }
+
+        /// <param name="preferHdDualUpload">
+        /// When true, an HD dual-upload copy's media replaces the standard copy's media on the
+        /// standard row (one bubble either way). HEVC copies never replace.
+        /// </param>
+        public static HistoryMessageWriteBatch Build(
+            HistorySync sync,
+            string syncId,
+            int maxMessagesPerConversation,
+            bool preferHdDualUpload)
+        {
             var batch = new HistoryMessageWriteBatch();
             if (sync?.Conversations == null || sync.Conversations.Count == 0)
             {
@@ -71,6 +84,9 @@ namespace Unison.WhatsAppClient.Helpers
                         .Where(m => m?.Message?.Key != null && !string.IsNullOrWhiteSpace(m.Message.Key.Id))
                         .Select(m => m.Message.Key.Id.Trim()),
                     StringComparer.Ordinal);
+                Dictionary<string, WebMessageInfo> hdChildByParent = preferHdDualUpload
+                    ? CollectHdChildren(conv.Messages, idsInConversation)
+                    : null;
 
                 foreach (var info in newestFirst)
                 {
@@ -94,6 +110,14 @@ namespace Unison.WhatsAppClient.Helpers
                         continue;
                     }
 
+                    if (hdChildByParent != null &&
+                        hdChildByParent.TryGetValue(row.MessageId, out WebMessageInfo hdInfo))
+                    {
+                        CopyHdMedia(
+                            row,
+                            ToRow(hdInfo, chatJid, isGroup, pushNames, syncId, syncType, now));
+                    }
+
                     acceptedNewestFirst.Add(row);
                     byId[row.MessageId] = row;
                     kept++;
@@ -107,6 +131,60 @@ namespace Unison.WhatsAppClient.Helpers
             }
 
             return batch;
+        }
+
+        private static Dictionary<string, WebMessageInfo> CollectHdChildren(
+            IEnumerable<HistorySyncMsg> messages,
+            HashSet<string> idsInConversation)
+        {
+            var byParent = new Dictionary<string, WebMessageInfo>(StringComparer.Ordinal);
+            foreach (var wrapper in messages)
+            {
+                WebMessageInfo info = wrapper?.Message;
+                if (info?.Message == null)
+                {
+                    continue;
+                }
+
+                DualUploadChild child = IncomingMediaAssociation.ReadDualUploadChild(info.Message);
+                if (child.CanReplaceParent && idsInConversation.Contains(child.ParentMessageId))
+                {
+                    byParent[child.ParentMessageId] = info;
+                }
+            }
+
+            return byParent;
+        }
+
+        private static void CopyHdMedia(HistoryMessage standard, HistoryMessage hd)
+        {
+            if (standard == null ||
+                hd == null ||
+                standard.Kind != hd.Kind ||
+                string.IsNullOrWhiteSpace(hd.MediaKeyBase64))
+            {
+                return;
+            }
+
+            standard.MediaUrl = hd.MediaUrl;
+            standard.MediaDirectPath = hd.MediaDirectPath;
+            standard.MediaKeyBase64 = hd.MediaKeyBase64;
+            standard.MediaFileEncSha256Base64 = hd.MediaFileEncSha256Base64;
+            standard.MediaMimeType = hd.MediaMimeType ?? standard.MediaMimeType;
+            if (hd.MediaDurationSeconds > 0)
+            {
+                standard.MediaDurationSeconds = hd.MediaDurationSeconds;
+            }
+
+            if (hd.MediaFileLengthBytes > 0)
+            {
+                standard.MediaFileLengthBytes = hd.MediaFileLengthBytes;
+            }
+
+            if (standard.MediaThumbnailJpeg == null || standard.MediaThumbnailJpeg.Length == 0)
+            {
+                standard.MediaThumbnailJpeg = hd.MediaThumbnailJpeg;
+            }
         }
 
         private static void CollectSideEffects(

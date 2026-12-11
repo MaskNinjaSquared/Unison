@@ -15,7 +15,7 @@ namespace Unison.Core.Tests.Helpers
                 {
                     Message = new Message
                     {
-                        VideoMessage = new Message.Types.VideoMessage { Mimetype = "video/mp4" },
+                        VideoMessage = Video(2),
                         MessageContextInfo = new MessageContextInfo
                         {
                             MessageAssociation = new MessageAssociation
@@ -26,6 +26,15 @@ namespace Unison.Core.Tests.Helpers
                         }
                     }
                 }
+            };
+        }
+
+        private static Message.Types.VideoMessage Video(byte key)
+        {
+            return new Message.Types.VideoMessage
+            {
+                Mimetype = "video/mp4",
+                MediaKey = Google.Protobuf.ByteString.CopyFrom(new[] { key })
             };
         }
 
@@ -83,6 +92,31 @@ namespace Unison.Core.Tests.Helpers
             Assert.Contains("PARENT1", ids);
             Assert.DoesNotContain("CHILD1", ids);
             Assert.Contains("ORPHAN1", ids);
+        }
+
+        [Theory]
+        [InlineData(true, MessageAssociation.Types.AssociationType.HdVideoDualUpload, 2)]
+        [InlineData(false, MessageAssociation.Types.AssociationType.HdVideoDualUpload, 1)]
+        [InlineData(true, MessageAssociation.Types.AssociationType.HevcVideoDualUpload, 1)]
+        public void History_moves_hd_media_onto_the_standard_row_only_when_preferred(
+            bool preferHd,
+            MessageAssociation.Types.AssociationType type,
+            byte expectedKey)
+        {
+            var conv = new Conversation { Id = "15550001111@s.whatsapp.net" };
+            conv.Messages.Add(new HistorySyncMsg
+            {
+                Message = Info("PARENT1", 100, new Message { VideoMessage = Video(1) })
+            });
+            conv.Messages.Add(new HistorySyncMsg { Message = Info("CHILD1", 110, HdChild("PARENT1", type)) });
+            var sync = new HistorySync();
+            sync.Conversations.Add(conv);
+
+            var rows = HistoryMessageBuilder.Build(sync, "s1", 50, preferHd).Messages;
+
+            var row = Assert.Single(rows);
+            Assert.Equal("PARENT1", row.MessageId);
+            Assert.Equal(System.Convert.ToBase64String(new[] { expectedKey }), row.MediaKeyBase64);
         }
     }
 }
