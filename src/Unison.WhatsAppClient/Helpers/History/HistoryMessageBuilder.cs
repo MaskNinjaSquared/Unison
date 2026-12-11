@@ -66,12 +66,24 @@ namespace Unison.WhatsAppClient.Helpers
                 int kept = 0;
                 var acceptedNewestFirst = new List<HistoryMessage>(messageCap);
                 var byId = new Dictionary<string, HistoryMessage>(StringComparer.Ordinal);
+                var idsInConversation = new HashSet<string>(
+                    conv.Messages
+                        .Where(m => m?.Message?.Key != null && !string.IsNullOrWhiteSpace(m.Message.Key.Id))
+                        .Select(m => m.Message.Key.Id.Trim()),
+                    StringComparer.Ordinal);
 
                 foreach (var info in newestFirst)
                 {
                     CollectSideEffects(info, chatJid, isGroup, pushNames, batch);
 
                     if (kept >= messageCap)
+                    {
+                        continue;
+                    }
+
+                    // HD copy of a photo / video whose standard copy is in this conversation.
+                    DualUploadChild dualUpload = IncomingMediaAssociation.ReadDualUploadChild(info.Message);
+                    if (dualUpload.IsChild && idsInConversation.Contains(dualUpload.ParentMessageId))
                     {
                         continue;
                     }

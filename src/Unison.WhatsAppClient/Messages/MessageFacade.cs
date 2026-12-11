@@ -3618,6 +3618,12 @@ namespace Unison.WhatsAppClient.Messages
                 return true;
             }
 
+            if (await TryConsumeDualUploadChildAsync(message, chatJid, messageId, isGroup)
+                    .ConfigureAwait(false))
+            {
+                return true;
+            }
+
             // Ordinary chat content must not await the bound-mutation gate here: tip strip
             // runs Urgent and used to park every envelope at route:control for 18s+
             // (health-stall → requeue) while High UI work drained.
@@ -3638,6 +3644,64 @@ namespace Unison.WhatsAppClient.Messages
                     selfDisplayName,
                     timestampUtc)
                 .ConfigureAwait(false);
+            return true;
+        }
+
+        /// <summary>
+        /// HD dual upload: the second (HD) copy of a photo / video points at the standard copy.
+        /// Official clients show one bubble, so drop the child once its parent is on file.
+        /// Without the parent we keep the child so the media is not lost.
+        /// </summary>
+        private async Task<bool> TryConsumeDualUploadChildAsync(
+            Message message,
+            string chatJid,
+            string messageId,
+            bool isGroup)
+        {
+            DualUploadChild child = IncomingMediaAssociation.ReadDualUploadChild(message);
+            if (!child.IsChild)
+            {
+                return false;
+            }
+
+            bool parentKnown = HasCachedMessageId(chatJid, child.ParentMessageId, isGroup);
+            if (!parentKnown)
+            {
+                try
+                {
+                    parentKnown = await FindPersistedMessageAsync(chatJid, child.ParentMessageId)
+                        .ConfigureAwait(false) != null;
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine("[MessageFacade] Dual-upload parent lookup failed: " + ex.Message);
+                }
+            }
+
+            try
+            {
+                _diagnostics?.Write(
+                    "messages",
+                    parentKnown ? "dual-upload-child-skipped" : "dual-upload-child-kept",
+                    "chat=" + DiagnosticJidMask.Apply(chatJid) +
+                    "; id=" + messageId +
+                    "; parent=" + child.ParentMessageId +
+                    "; type=" + child.Type);
+            }
+            catch
+            {
+            }
+
+            if (!parentKnown)
+            {
+                return false;
+            }
+
+            if (!string.IsNullOrEmpty(messageId))
+            {
+                ResolveMissingMessage(chatJid, messageId, "dual-upload-child");
+            }
+
             return true;
         }
 
