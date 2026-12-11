@@ -59,6 +59,34 @@ namespace Unison.Core.Tests.Helpers
         }
 
         [Fact]
+        public void Self_sent_hd_child_keeps_its_parent_link_after_device_sent_unwrap()
+        {
+            var wire = new Message
+            {
+                DeviceSentMessage = new Message.Types.DeviceSentMessage
+                {
+                    DestinationJid = "15550001111@s.whatsapp.net",
+                    Message = new Message { VideoMessage = Video(2) }
+                },
+                MessageContextInfo = new MessageContextInfo
+                {
+                    MessageAssociation = new MessageAssociation
+                    {
+                        AssociationType = MessageAssociation.Types.AssociationType.HdVideoDualUpload,
+                        ParentMessageKey = new MessageKey { Id = "PARENT1" }
+                    }
+                }
+            };
+
+            Message unwrapped = Unison.Socket.Messages.MessageDecryptor.UnwrapDeviceSent(wire);
+            DualUploadChild child = IncomingMediaAssociation.ReadDualUploadChild(unwrapped);
+
+            Assert.NotNull(unwrapped.VideoMessage);
+            Assert.True(child.IsChild);
+            Assert.Equal("PARENT1", child.ParentMessageId);
+        }
+
+        [Fact]
         public void Media_album_association_is_not_a_dual_upload_child()
         {
             DualUploadChild child = IncomingMediaAssociation.ReadDualUploadChild(
