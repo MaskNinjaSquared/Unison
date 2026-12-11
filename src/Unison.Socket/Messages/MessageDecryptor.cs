@@ -51,6 +51,35 @@ namespace Unison.Socket.Messages
         }
 
         /// <summary>
+        /// Opens a message sent from one of our own devices. The context (HD dual-upload parent,
+        /// message secret) can sit on the outer envelope, so keep it when the inner one has none.
+        /// </summary>
+        internal static global::Proto.Message UnwrapDeviceSent(global::Proto.Message message)
+        {
+            global::Proto.Message inner = message?.DeviceSentMessage?.Message;
+            if (inner == null)
+            {
+                return message;
+            }
+
+            global::Proto.MessageContextInfo outer = message.MessageContextInfo;
+            if (outer != null)
+            {
+                if (inner.MessageContextInfo == null)
+                {
+                    inner.MessageContextInfo = outer;
+                }
+                else if (inner.MessageContextInfo.MessageAssociation == null &&
+                         outer.MessageAssociation != null)
+                {
+                    inner.MessageContextInfo.MessageAssociation = outer.MessageAssociation;
+                }
+            }
+
+            return inner;
+        }
+
+        /// <summary>
         /// Decrypts in place. Never throws for a message that could not be read: the envelope is
         /// marked as a ciphertext stub instead, and the caller decides whether to ask for a retry.
         /// </summary>
@@ -128,10 +157,7 @@ namespace Unison.Socket.Messages
 
                     // A message from one of our own devices arrives wrapped, with the real chat
                     // named inside it.
-                    if (message.DeviceSentMessage != null && message.DeviceSentMessage.Message != null)
-                    {
-                        message = message.DeviceSentMessage.Message;
-                    }
+                    message = UnwrapDeviceSent(message);
 
                     if (message.SenderKeyDistributionMessage != null)
                     {

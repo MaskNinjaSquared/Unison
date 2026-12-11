@@ -83,6 +83,7 @@ namespace Unison.WhatsAppClient.History
         private readonly InitialSyncProgressState _initialSync;
         private readonly ISyncLoadMode _loadMode;
         private readonly IHistorySyncTuning _tuning;
+        private readonly IMediaQualityTuning _mediaQuality;
         private readonly IDisplayKeepAwakeService _displayKeepAwake;
         private readonly ChatListInitialPaintGate _listPaintGate;
         private readonly IAppVisibility _visibility;
@@ -141,8 +142,10 @@ namespace Unison.WhatsAppClient.History
             IHistoryMessageThumbnailMaterializer messageThumbs = null,
             IStatusThumbnailMaterializer statusThumbs = null,
             ILidMappingDiskPersistGate lidDiskPersist = null,
-            Func<IChatService> resolveChats = null)
+            Func<IChatService> resolveChats = null,
+            IMediaQualityTuning mediaQuality = null)
         {
+            _mediaQuality = mediaQuality;
             if (sessions == null)
             {
                 throw new ArgumentNullException(nameof(sessions));
@@ -770,7 +773,11 @@ namespace Unison.WhatsAppClient.History
             string syncId = CurrentSyncId();
             int messageCap = _tuning.MaxMessagesPerConversation;
             HistoryMessageWriteBatch batch = await Task.Run(
-                    () => HistoryMessageBuilder.Build(sync, syncId ?? string.Empty, messageCap))
+                    () => HistoryMessageBuilder.Build(
+                        sync,
+                        syncId ?? string.Empty,
+                        messageCap,
+                        _mediaQuality != null && _mediaQuality.PreferHdDualUpload))
                 .ConfigureAwait(false);
 
             if (batch == null || batch.IsEmpty)

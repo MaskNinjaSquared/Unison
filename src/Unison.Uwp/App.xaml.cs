@@ -424,6 +424,8 @@ namespace Unison.Uwp
                 () => sp.GetRequiredService<SyncBudget>().IsFrugal));
             services.AddSingleton<ISyncLoadMode>(sp => sp.GetRequiredService<SyncProductPolicy>());
             services.AddSingleton<IHistorySyncTuning>(sp => sp.GetRequiredService<SyncProductPolicy>());
+            services.AddSingleton<IMediaQualityTuning>(sp => new MediaQualityPolicy(
+                sp.GetRequiredService<ISystemInfoProvider>().IsMobile()));
             services.AddSingleton<IEnrichmentTuning>(sp => sp.GetRequiredService<SyncProductPolicy>());
             services.AddSingleton<IStartupMaintenanceTuning>(sp => sp.GetRequiredService<SyncProductPolicy>());
             services.AddSingleton<ISocketBootstrapTuning>(sp => sp.GetRequiredService<SyncProductPolicy>());
@@ -831,7 +833,8 @@ namespace Unison.Uwp
                 sp.GetRequiredService<IHistoryMessageThumbnailMaterializer>(),
                 sp.GetRequiredService<IStatusThumbnailMaterializer>(),
                 sp.GetRequiredService<ILidMappingDiskPersistGate>(),
-                () => sp.GetService<IChatService>()));
+                () => sp.GetService<IChatService>(),
+                sp.GetRequiredService<IMediaQualityTuning>()));
             services.AddSingleton<IHistoryService>(sp => sp.GetRequiredService<HistoryFacade>());
             services.AddSingleton<IHistoryWireIngress>(sp => sp.GetRequiredService<HistoryFacade>());
 
@@ -982,7 +985,8 @@ namespace Unison.Uwp
                 sp.GetRequiredService<ICallLogService>(),
                 sp.GetRequiredService<HeldStatusPersist>(),
                 sp.GetRequiredService<ISyncLoadMode>(),
-                () => sp.GetRequiredService<ICallService>()));
+                () => sp.GetRequiredService<ICallService>(),
+                sp.GetRequiredService<IMediaQualityTuning>()));
             // AttachedUiDispatcher (not IDispatcher/DispatcherService): PropertyChanged from the
             // incoming pump must marshal onto the live frame dispatcher, or IsRevoked/HasReactions
             // bindings throw RPC_E_WRONG_THREAD on Mobile.
