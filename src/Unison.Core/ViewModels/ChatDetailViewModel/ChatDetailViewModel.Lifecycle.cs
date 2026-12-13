@@ -73,6 +73,8 @@ namespace Unison.Core.ViewModels
                 vm.PinnedChanged += OnBubblePinnedChanged;
                 vm.ReplyRequested -= OnBubbleReplyRequested;
                 vm.ReplyRequested += OnBubbleReplyRequested;
+                vm.EditRequested -= OnBubbleEditRequested;
+                vm.EditRequested += OnBubbleEditRequested;
                 vm.CallBackRequested -= OnBubbleCallBackRequested;
                 vm.CallBackRequested += OnBubbleCallBackRequested;
                 vm.ForwardRequested -= OnBubbleForwardRequested;
@@ -235,6 +237,7 @@ namespace Unison.Core.ViewModels
 
             vm.PinnedChanged -= OnBubblePinnedChanged;
             vm.ReplyRequested -= OnBubbleReplyRequested;
+            vm.EditRequested -= OnBubbleEditRequested;
             vm.CallBackRequested -= OnBubbleCallBackRequested;
             vm.ForwardRequested -= OnBubbleForwardRequested;
             vm.DeletedForMe -= OnBubbleDeletedForMe;
@@ -250,6 +253,11 @@ namespace Unison.Core.ViewModels
         private void OnBubbleReplyRequested(object sender, EventArgs e)
         {
             BeginReply(sender as ChatMessageViewModel);
+        }
+
+        private void OnBubbleEditRequested(object sender, EventArgs e)
+        {
+            BeginEdit(sender as ChatMessageViewModel);
         }
 
         private void OnBubbleCallBackRequested(object sender, EventArgs e)
@@ -308,6 +316,7 @@ namespace Unison.Core.ViewModels
                 return;
             }
 
+            DismissEdit();
             ComposerReply = message;
             DismissMessageActions();
         }
@@ -315,6 +324,72 @@ namespace Unison.Core.ViewModels
         public void DismissReply()
         {
             ComposerReply = null;
+        }
+
+        private ChatMessageViewModel _composerEdit;
+        private string _draftBeforeEdit;
+
+        /// <summary>The own text bubble the composer is editing. Null when not editing.</summary>
+        public ChatMessageViewModel ComposerEdit
+        {
+            get => _composerEdit;
+            private set
+            {
+                if (ReferenceEquals(_composerEdit, value))
+                {
+                    return;
+                }
+
+                _composerEdit = value;
+                OnPropertyChanged(nameof(ComposerEdit));
+                OnPropertyChanged(nameof(IsEditBarOpen));
+                RaiseComposerCommandsChanged();
+            }
+        }
+
+        public bool IsEditBarOpen => _composerEdit != null;
+
+        public ICommand DismissEditCommand { get; }
+
+        /// <summary>
+        /// Loads this bubble's text into the composer for editing. Reply and edit are exclusive;
+        /// whatever the user was typing comes back when the edit is cancelled.
+        /// </summary>
+        public void BeginEdit(ChatMessageViewModel message)
+        {
+            if (!CanCompose ||
+                message == null ||
+                !MessageEditEligibility.CanEdit(message.Model, DateTime.UtcNow))
+            {
+                return;
+            }
+
+            DismissReply();
+            DismissMessageActions();
+            CloseMentionMenu();
+            if (_composerEdit == null)
+            {
+                _draftBeforeEdit = _mentions.Text;
+            }
+
+            _mentions.Clear();
+            ComposerEdit = message;
+            MessageText = message.Model.Content;
+        }
+
+        /// <summary>Leaves edit mode and puts back the draft the user had before editing.</summary>
+        public void DismissEdit()
+        {
+            if (_composerEdit == null)
+            {
+                return;
+            }
+
+            string draft = _draftBeforeEdit ?? string.Empty;
+            _draftBeforeEdit = null;
+            ComposerEdit = null;
+            _mentions.Clear();
+            MessageText = draft;
         }
 
         /// <summary>

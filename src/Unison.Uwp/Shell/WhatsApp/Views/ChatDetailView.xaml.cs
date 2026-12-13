@@ -395,6 +395,7 @@ private readonly IStringResources _strings;
         {
             e.Handled = true;
             ViewModel?.DismissReply();
+            ViewModel?.DismissEdit();
         }
 
         /// <summary>No tile tray in WhatsApp chrome; kept as no-op for shared call sites.</summary>

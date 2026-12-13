@@ -77,4 +77,27 @@ namespace Unison.Core.Exceptions
         {
         }
     }
+
+    /// <summary>Failed to edit a sent message, or its edit window has closed.</summary>
+    public sealed class MessageEditException : UnisonUserException
+    {
+        private MessageEditException(string resourceKey, string fallback, string technicalMessage, Exception innerException)
+            : base(resourceKey, fallback, technicalMessage, innerException)
+        {
+        }
+
+        public static MessageEditException SendFailed(string technicalMessage = null, Exception innerException = null) =>
+            new MessageEditException(
+                "ChatDetail_EditSendFailed",
+                "Could not edit the message.",
+                technicalMessage,
+                innerException);
+
+        public static MessageEditException WindowExpired() =>
+            new MessageEditException(
+                "ChatDetail_EditWindowExpired",
+                "This message can no longer be edited.",
+                null,
+                null);
+    }
 }

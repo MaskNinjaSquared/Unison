@@ -440,6 +440,18 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   <data name="ChatDetail_ReplyMessage" xml:space="preserve">
     <value>Responder</value>
   </data>
+  <data name="ChatDetail_EditMessage" xml:space="preserve">
+    <value>Editar</value>
+  </data>
+  <data name="ChatDetail_EditingMessage.Text" xml:space="preserve">
+    <value>Editar mensagem</value>
+  </data>
+  <data name="ChatDetail_EditSendFailed" xml:space="preserve">
+    <value>Não foi possível editar a mensagem.</value>
+  </data>
+  <data name="ChatDetail_EditWindowExpired" xml:space="preserve">
+    <value>Esta mensagem não pode mais ser editada.</value>
+  </data>
   <data name="ChatDetail_PinFor24Hours" xml:space="preserve">
     <value>Fixar por 24 horas</value>
   </data>

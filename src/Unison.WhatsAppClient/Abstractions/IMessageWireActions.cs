@@ -24,6 +24,9 @@ namespace Unison.WhatsAppClient.Abstractions
         /// <summary>Null socket — delete-for-everyone revoke cannot be sent.</summary>
         bool CanSendDeleteForEveryone { get; }
 
+        /// <summary>Null socket — message edit cannot be sent.</summary>
+        bool CanSendEdit { get; }
+
         /// <summary>Null socket — reaction cannot be sent.</summary>
         bool CanSendReaction { get; }
 
@@ -51,6 +54,9 @@ namespace Unison.WhatsAppClient.Abstractions
 
         /// <summary>Protocol revoke (delete for everyone) naming the target message key.</summary>
         Task SendDeleteForEveryoneAsync(string chatJid, MessageKey targetKey);
+
+        /// <summary>Protocol edit replacing the text of <paramref name="targetKey"/> (our own message).</summary>
+        Task SendEditAsync(string chatJid, MessageKey targetKey, string newText);
 
         /// <summary>
         /// Baileys reactionMessage: <paramref name="targetKey"/> is the reacted message;

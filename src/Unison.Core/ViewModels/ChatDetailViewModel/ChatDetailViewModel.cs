@@ -267,29 +267,29 @@ namespace Unison.Core.ViewModels
 
             AttachMediaCommand = new RelayCommand(
                 () => _ = RunSafeAsync(AttachMediaAsync, "attach"),
-                () => CanCompose);
+                () => CanAttach);
 
             AttachAudioCommand = new RelayCommand(
                 () => _ = RunSafeAsync(AttachAudioAsync, "attach-audio"),
-                () => CanCompose);
+                () => CanAttach);
 
             // Contact / location stay unavailable until each has a send route.
             // Camera uses Shell ICameraPickService; document attach is live.
             AttachCameraCommand = new RelayCommand(
                 () => _ = RunSafeAsync(AttachCameraAsync, "attach-camera"),
-                () => CanCompose && _cameraPick != null);
+                () => CanAttach && _cameraPick != null);
             AttachFileCommand = new RelayCommand(
                 () => _ = RunSafeAsync(AttachDocumentAsync, "attach-file"),
-                () => CanCompose);
+                () => CanAttach);
             AttachContactCommand = new RelayCommand(() => { }, () => false);
             AttachLocationCommand = new RelayCommand(() => { }, () => false);
             PasteClipboardCommand = new RelayCommand(
                 () => _ = RunSafeAsync(PasteClipboardAsync, "paste-clipboard"),
-                () => CanCompose && _copy != null);
+                () => CanAttach && _copy != null);
 
             StartRecordingCommand = new RelayCommand(
                 () => _ = RunSafeAsync(StartRecordingAsync, "record-start"),
-                () => CanCompose);
+                () => CanAttach);
 
             CancelRecordingCommand = new RelayCommand(
                 () => _ = RunSafeAsync(CancelRecordingCoreAsync, "record-cancel"),
@@ -360,6 +360,10 @@ namespace Unison.Core.ViewModels
                 },
                 () => _messageActions.CanForward);
             DismissReplyCommand = new RelayCommand(DismissReply);
+            EditSelectedMessageCommand = new RelayCommand(
+                () => BeginEdit(SelectedMessage),
+                () => CanCompose && _messageActions.CanEdit);
+            DismissEditCommand = new RelayCommand(DismissEdit);
             PinSelectedFor24HoursCommand = new RelayCommand(
                 () => _ = PinSelectedAsync(true, MessageActionSelection.PinFor24HoursSeconds),
                 () => _messageActions.CanPin);
@@ -514,6 +518,7 @@ namespace Unison.Core.ViewModels
                 CloseMentionMenu();
                 DismissMessageActions();
                 DismissReply();
+                DismissEdit();
             }
         }
 
@@ -596,6 +601,10 @@ namespace Unison.Core.ViewModels
 
         public bool CanDeleteSelectedMessage => _messageActions.CanDeleteForMe;
 
+        public bool CanEditSelectedMessage => _messageActions.CanEdit;
+
+        public ICommand EditSelectedMessageCommand { get; }
+
         public ICommand CopySelectedMessageCommand { get; }
 
         public ICommand ReplySelectedMessageCommand { get; }
@@ -635,6 +644,8 @@ namespace Unison.Core.ViewModels
             OnPropertyChanged(nameof(CanPinSelectedMessage));
             OnPropertyChanged(nameof(CanUnpinSelectedMessage));
             OnPropertyChanged(nameof(CanDeleteSelectedMessage));
+            OnPropertyChanged(nameof(CanEditSelectedMessage));
+            (EditSelectedMessageCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (CopySelectedMessageCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (ReplySelectedMessageCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (ForwardSelectedMessageCommand as RelayCommand)?.RaiseCanExecuteChanged();
@@ -1085,6 +1096,9 @@ namespace Unison.Core.ViewModels
             !_isSending &&
             !IsRecording &&
             !IsComposerLocked;
+
+        /// <summary>Media, voice and paste stay off while editing: an edit only replaces text.</summary>
+        public bool CanAttach => CanCompose && !IsEditBarOpen;
 
         // ── Commands ──────────────────────────────────────────────────────────
 

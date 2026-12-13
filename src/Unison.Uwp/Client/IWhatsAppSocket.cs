@@ -311,6 +311,12 @@ namespace Unison.Uwp.Client
             string jid,
             global::Proto.MessageKey targetKey);
 
+        /// <summary>Replaces the text of one of our own sent messages (protocol MessageEdit).</summary>
+        Task<string> SendEditMessageAsync(
+            string jid,
+            global::Proto.MessageKey targetKey,
+            string newText);
+
         /// <summary>
         /// Baileys reactionMessage on <paramref name="targetKey"/>. Empty emoji removes.
         /// </summary>

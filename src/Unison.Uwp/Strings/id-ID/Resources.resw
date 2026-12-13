@@ -431,6 +431,18 @@ Matikan setelah diagnosa: menjaga aplikasi tetap lambat.</value>
   <data name="ChatDetail_ReplyMessage" xml:space="preserve">
     <value>Balas</value>
   </data>
+  <data name="ChatDetail_EditMessage" xml:space="preserve">
+    <value>Edit</value>
+  </data>
+  <data name="ChatDetail_EditingMessage.Text" xml:space="preserve">
+    <value>Edit pesan</value>
+  </data>
+  <data name="ChatDetail_EditSendFailed" xml:space="preserve">
+    <value>Tidak dapat mengedit pesan.</value>
+  </data>
+  <data name="ChatDetail_EditWindowExpired" xml:space="preserve">
+    <value>Pesan ini tidak dapat diedit lagi.</value>
+  </data>
   <data name="ChatDetail_PinFor24Hours" xml:space="preserve">
     <value>Sematkan selama 24 jam</value>
   </data>

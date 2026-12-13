@@ -672,6 +672,8 @@
                 </Grid.RowDefinitions>
                 <reply:ReplyComposeBar Grid.Row="0"
                                        Visibility="{Binding IsReplyBarOpen, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                <reply:EditComposeBar Grid.Row="0"
+                                      Visibility="{Binding IsEditBarOpen, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                 <controls:MentionSuggestList Grid.Row="1"
                                              ItemClick="MentionSuggestList_ItemClick"
                                              SelectedIndex="{Binding MentionSelectedIndex, Mode=OneWay}"

@@ -443,6 +443,18 @@ Disable after diagnosing: keeping it on slows the app.</value>
   <data name="ChatDetail_ReplyMessage" xml:space="preserve">
     <value>Reply</value>
   </data>
+  <data name="ChatDetail_EditMessage" xml:space="preserve">
+    <value>Edit</value>
+  </data>
+  <data name="ChatDetail_EditingMessage.Text" xml:space="preserve">
+    <value>Edit message</value>
+  </data>
+  <data name="ChatDetail_EditSendFailed" xml:space="preserve">
+    <value>Could not edit the message.</value>
+  </data>
+  <data name="ChatDetail_EditWindowExpired" xml:space="preserve">
+    <value>This message can no longer be edited.</value>
+  </data>
   <data name="ChatDetail_ForwardMessage" xml:space="preserve">
     <value>Forward</value>
   </data>

@@ -690,6 +690,9 @@
       <DependentUpon>StatusListAvatarControl.xaml</DependentUpon>
     </Compile>
     <Compile Include="UI\Converters\ChatMessageKindVisibilityConverter.cs" />
+    <Compile Include="UI\Controls\Reply\EditComposeBar.xaml.cs">
+      <DependentUpon>EditComposeBar.xaml</DependentUpon>
+    </Compile>
     <Compile Include="UI\Controls\Reply\ReplyComposeBar.xaml.cs">
       <DependentUpon>ReplyComposeBar.xaml</DependentUpon>
     </Compile>
@@ -1054,6 +1057,10 @@
     <Page Include="UI\Controls\MentionSuggestList.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
+    </Page>
+    <Page Include="UI\Controls\Reply\EditComposeBar.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="UI\Controls\Reply\ReplyComposeBar.xaml">
       <Generator>MSBuild:Compile</Generator>

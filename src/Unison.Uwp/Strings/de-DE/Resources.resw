@@ -431,6 +431,18 @@ Nach der Diagnose deaktivieren: Wenn es aktiviert bleibt, wird die App langsamer
   <data name="ChatDetail_ReplyMessage" xml:space="preserve">
     <value>Antworten</value>
   </data>
+  <data name="ChatDetail_EditMessage" xml:space="preserve">
+    <value>Bearbeiten</value>
+  </data>
+  <data name="ChatDetail_EditingMessage.Text" xml:space="preserve">
+    <value>Nachricht bearbeiten</value>
+  </data>
+  <data name="ChatDetail_EditSendFailed" xml:space="preserve">
+    <value>Die Nachricht konnte nicht bearbeitet werden.</value>
+  </data>
+  <data name="ChatDetail_EditWindowExpired" xml:space="preserve">
+    <value>Diese Nachricht kann nicht mehr bearbeitet werden.</value>
+  </data>
   <data name="ChatDetail_PinFor24Hours" xml:space="preserve">
     <value>24 Stunden anheften</value>
   </data>
