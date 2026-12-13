@@ -67,6 +67,9 @@ namespace Unison.Core.Models
 
         public bool IsRevoked { get; set; }
 
+        /// <summary>Body holds the sender's edited text, not the original.</summary>
+        public bool IsEdited { get; set; }
+
         /// <summary>ContextInfo.isForwarded — independent of <see cref="Kind"/>.</summary>
         public bool IsForwarded { get; set; }
 

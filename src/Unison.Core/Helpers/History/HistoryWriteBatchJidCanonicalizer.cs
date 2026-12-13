@@ -66,6 +66,17 @@ namespace Unison.Core.Helpers
 
                 row.ChatJid = CanonicalOrNormalized(row.ChatJid, getCanonical);
             }
+
+            for (int i = 0; i < batch.Edits.Count; i++)
+            {
+                HistoryMessageEdit row = batch.Edits[i];
+                if (row == null)
+                {
+                    continue;
+                }
+
+                row.ChatJid = CanonicalOrNormalized(row.ChatJid, getCanonical);
+            }
         }
 
         private static string CanonicalOrNormalized(string jid, Func<string, string> getCanonical)

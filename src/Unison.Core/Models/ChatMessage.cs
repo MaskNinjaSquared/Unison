@@ -1073,6 +1073,19 @@ namespace Unison.Core.Models
             }
         }
 
+        private bool _isEdited;
+        /// <summary>The sender edited the text (or caption) after sending.</summary>
+        public bool IsEdited
+        {
+            get => _isEdited;
+            set
+            {
+                if (_isEdited == value) return;
+                _isEdited = value;
+                OnPropertyChanged();
+            }
+        }
+
         private bool _isForwarded;
         /// <summary>ContextInfo.isForwarded — orthogonal to media <see cref="Kind"/>.</summary>
         public bool IsForwarded

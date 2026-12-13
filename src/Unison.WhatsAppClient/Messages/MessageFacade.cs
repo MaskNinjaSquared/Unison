@@ -2333,6 +2333,89 @@ namespace Unison.WhatsAppClient.Messages
             }
         }
 
+        /// <summary>
+        /// Sender edited an earlier message: rewrite the existing bubble (text or caption) in place.
+        /// An edit whose original never arrived is dropped — there is nothing to show it on.
+        /// </summary>
+        private async Task ApplyIncomingEditAsync(
+            string chatJid,
+            string targetMessageId,
+            string newText,
+            bool isFromMe)
+        {
+            if (string.IsNullOrWhiteSpace(chatJid) ||
+                string.IsNullOrWhiteSpace(targetMessageId) ||
+                newText == null)
+            {
+                _diagnostics?.Write("edit", "ignored", "missing target or text; target=" + targetMessageId);
+                return;
+            }
+
+            string canonical = _jids.GetCanonicalJid(chatJid);
+            ChatMessageCache cache = _chatState.MessagesByChat;
+            IReadOnlyList<string> aliasKeys = GetAliasCacheKeys(canonical);
+
+            ChatMessage target;
+            AliasLinkedMessageFind.TryFind(cache, aliasKeys, targetMessageId, out _, out target);
+            if (target == null)
+            {
+                target = await FindPersistedMessageAsync(canonical, targetMessageId).ConfigureAwait(false);
+            }
+
+            if (target == null)
+            {
+                _diagnostics?.Write("edit", "original-missing", "id=" + targetMessageId);
+                return;
+            }
+
+            // Only the author can edit; a mismatched direction means a spoofed or misrouted key.
+            if (target.IsFromMe != isFromMe)
+            {
+                _diagnostics?.Write("edit", "sender-mismatch", "id=" + targetMessageId);
+                return;
+            }
+
+            bool applied = false;
+            await _boundMutations.RunAsync(() =>
+            {
+                applied = MessageEditContent.Apply(target, newText);
+            }).ConfigureAwait(false);
+
+            if (!applied)
+            {
+                _diagnostics?.Write("edit", "not-applicable", "id=" + targetMessageId + "; kind=" + target.Kind);
+                return;
+            }
+
+            _diagnostics?.Write("edit", "applied", "id=" + targetMessageId + "; kind=" + target.Kind);
+
+            try
+            {
+                await _livePersist.PersistLiveAsync(canonical, target).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MessageFacade] Failed to persist edited message: " + ex.Message);
+            }
+
+            if (_activeChat.IsOpen(canonical))
+            {
+                NotifyChatMessagesChanged(canonical);
+            }
+
+            ChatMessage latest = null;
+            List<ChatMessage> tipSource;
+            if (cache.TryGet(canonical, out tipSource))
+            {
+                latest = ChatPreviewTip.PickLatest(tipSource);
+            }
+
+            if (latest != null && string.Equals(latest.Id, target.Id, StringComparison.Ordinal))
+            {
+                await RefreshChatPreviewFromMessageAsync(canonical, target).ConfigureAwait(false);
+            }
+        }
+
         /// <inheritdoc />
         public void AcceptOutgoingTimeline(string chatJid, ChatMessage message)
         {
@@ -3601,6 +3684,17 @@ namespace Unison.WhatsAppClient.Messages
                         chatJid,
                         message.ProtocolMessage?.Key?.Id,
                         messageId)
+                    .ConfigureAwait(false);
+                return true;
+            }
+
+            if (chatControl == IncomingEnvelopeKind.MessageEdit)
+            {
+                // Always consume: an edit envelope must never become a fresh timeline row.
+                string editTargetId;
+                string editText;
+                IncomingMessageEdit.TryRead(message, out editTargetId, out editText);
+                await ApplyIncomingEditAsync(chatJid, editTargetId, editText, isFromMe)
                     .ConfigureAwait(false);
                 return true;
             }

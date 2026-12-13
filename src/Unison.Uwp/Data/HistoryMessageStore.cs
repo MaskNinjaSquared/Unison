@@ -30,7 +30,7 @@ namespace Unison.Uwp.Data
         private const string TimelineSelectSql =
             "SELECT Id, ChatJid, MessageId, IsFromMe, IsRead, ParticipantJid, SenderName, Body, Kind, SendState, LocalMediaBatchId, LocalMediaBatchIndex, LocalMediaBatchCount, " +
             "MediaUrl, MediaDirectPath, MediaKeyBase64, MediaFileEncSha256Base64, MediaMimeType, " +
-            "MediaDurationSeconds, MediaFileName, MediaFileLengthBytes, IsVoiceNote, IsAnimated, IsRevoked, IsForwarded, IsPinned, " +
+            "MediaDurationSeconds, MediaFileName, MediaFileLengthBytes, IsVoiceNote, IsAnimated, IsRevoked, IsEdited, IsForwarded, IsPinned, " +
             "PinnedAtUtc, PinExpiresAtUtc, QuotedMessageId, QuotedChatJid, QuotedParticipantJid, " +
             "QuotedSenderName, QuotedBody, QuotedKind, MediaLocalUri, MediaPosterUri, MentionedJids, " +
             "TimestampUtc, SyncId, SyncType, UpdatedAtUtc FROM history_message ";
@@ -73,6 +73,7 @@ namespace Unison.Uwp.Data
                 await EnsureFlagDeletedColumnAsync().ConfigureAwait(false);
                 await EnsureIsAnimatedColumnAsync().ConfigureAwait(false);
                 await EnsureIsReadColumnAsync().ConfigureAwait(false);
+                await AddColumnIfMissingAsync("IsEdited", "INTEGER NOT NULL DEFAULT 0").ConfigureAwait(false);
                 await DropLegacyThumbnailColumnAsync().ConfigureAwait(false);
                 await EnsureIndexesAsync().ConfigureAwait(false);
                 await StaleOutgoingSweep.EnsureRanAsync(_connection).ConfigureAwait(false);
@@ -206,6 +207,7 @@ namespace Unison.Uwp.Data
                     WriteReactions(conn, batch.Reactions, chats);
                     WritePins(conn, batch.Pins, chats);
                     WriteRevokes(conn, batch.Revokes, chats);
+                    WriteEdits(conn, batch.Edits, chats);
                 }).ConfigureAwait(false);
             }
             finally
@@ -222,6 +224,7 @@ namespace Unison.Uwp.Data
                     " reactions=" + (batch.Reactions?.Count ?? 0) +
                     " pins=" + (batch.Pins?.Count ?? 0) +
                     " revokes=" + (batch.Revokes?.Count ?? 0) +
+                    " edits=" + (batch.Edits?.Count ?? 0) +
                     " chats=" + chats.Count +
                     " delta=" + batch.PreferDeltaSkipExistingBodies +
                     " syncId=" + (syncId ?? "") +
@@ -1152,6 +1155,13 @@ namespace Unison.Uwp.Data
                         row.IsRevoked = true;
                     }
 
+                    // A history resend of the original must not undo an edit already applied.
+                    if (existing.IsEdited && !row.IsEdited)
+                    {
+                        row.IsEdited = true;
+                        row.Body = existing.Body;
+                    }
+
                     if (existing.FlagDeleted)
                     {
                         row.FlagDeleted = true;
@@ -1340,6 +1350,44 @@ namespace Unison.Uwp.Data
                 }
 
                 row.IsRevoked = true;
+                row.UpdatedAtUtc = now;
+                conn.Update(row);
+                chats.Add(chatJid);
+            }
+        }
+
+        private static void WriteEdits(
+            SQLiteConnection conn,
+            List<HistoryMessageEdit> edits,
+            HashSet<string> chats)
+        {
+            if (edits == null)
+            {
+                return;
+            }
+
+            DateTime now = DateTime.UtcNow;
+            for (int i = 0; i < edits.Count; i++)
+            {
+                HistoryMessageEdit edit = edits[i];
+                if (edit == null ||
+                    edit.Text == null ||
+                    string.IsNullOrWhiteSpace(edit.ChatJid) ||
+                    string.IsNullOrWhiteSpace(edit.MessageId))
+                {
+                    continue;
+                }
+
+                string chatJid = JidHelper.Normalize(edit.ChatJid);
+                string id = HistoryMessageRow.MakeId(chatJid, edit.MessageId.Trim());
+                var row = conn.Find<HistoryMessageRow>(id);
+                if (row == null || row.IsRevoked)
+                {
+                    continue;
+                }
+
+                row.Body = edit.Text;
+                row.IsEdited = true;
                 row.UpdatedAtUtc = now;
                 conn.Update(row);
                 chats.Add(chatJid);
@@ -1590,6 +1638,7 @@ namespace Unison.Uwp.Data
                 IsVoiceNote = model.IsVoiceNote,
                 IsAnimated = model.IsAnimated,
                 IsRevoked = model.IsRevoked,
+                IsEdited = model.IsEdited,
                 IsForwarded = model.IsForwarded,
                 IsPinned = model.IsPinned,
                 PinnedAtUtc = model.PinnedAtUtc,
@@ -1662,6 +1711,7 @@ namespace Unison.Uwp.Data
                 IsVoiceNote = row.IsVoiceNote,
                 IsAnimated = row.IsAnimated,
                 IsRevoked = row.IsRevoked,
+                IsEdited = row.IsEdited,
                 IsForwarded = row.IsForwarded,
                 IsPinned = row.IsPinned,
                 PinnedAtUtc = row.PinnedAtUtc,

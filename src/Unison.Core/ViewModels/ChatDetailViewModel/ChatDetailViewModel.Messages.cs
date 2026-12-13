@@ -533,6 +533,12 @@ namespace Unison.Core.ViewModels
                 target.Content = source.Content;
                 target.Kind = source.Kind;
             }
+            else if (source.IsEdited)
+            {
+                target.Content = source.Content;
+                target.Caption = source.Caption;
+                target.IsEdited = true;
+            }
 
             if (!string.IsNullOrWhiteSpace(source.QuotedMessageId) ||
                 !string.IsNullOrWhiteSpace(source.QuotedText) ||
