@@ -69,6 +69,9 @@ namespace Unison.Uwp.Data
                 _connection = new SQLiteAsyncConnection(dbPath);
                 await _connection.CreateTableAsync<HistoryMessageRow>().ConfigureAwait(false);
                 await _connection.CreateTableAsync<HistoryMessageReactionRow>().ConfigureAwait(false);
+                await _connection.CreateTableAsync<HistoryPendingEditRow>().ConfigureAwait(false);
+                await _connection.CreateTableAsync<MessageSecretRow>().ConfigureAwait(false);
+                await PrunePendingEditsAsync().ConfigureAwait(false);
                 await EnsureMediaBatchColumnsAsync().ConfigureAwait(false);
                 await EnsureFlagDeletedColumnAsync().ConfigureAwait(false);
                 await EnsureIsAnimatedColumnAsync().ConfigureAwait(false);
@@ -166,6 +169,36 @@ namespace Unison.Uwp.Data
             return list[0];
         }
 
+        /// <inheritdoc />
+        public async Task<byte[]> GetMessageSecretAsync(string messageId)
+        {
+            if (string.IsNullOrWhiteSpace(messageId))
+            {
+                return null;
+            }
+
+            await EnsureInitializedAsync().ConfigureAwait(false);
+            MessageSecretRow row = await _connection.FindAsync<MessageSecretRow>(messageId.Trim())
+                .ConfigureAwait(false);
+            return row?.Secret;
+        }
+
+        /// <summary>Edits whose original never arrived: give up after a month.</summary>
+        private async Task PrunePendingEditsAsync()
+        {
+            try
+            {
+                await _connection.ExecuteAsync(
+                        "DELETE FROM history_pending_edit WHERE CreatedAtUtc < ?",
+                        DateTime.UtcNow.AddDays(-30))
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[HistoryMessageStore] Pending edit prune failed: " + ex.Message);
+            }
+        }
+
         public async Task<HistoryWriteBatchResult> PersistWriteBatchAsync(HistoryMessageWriteBatch batch)
         {
             var empty = new HistoryWriteBatchResult();
@@ -191,6 +224,7 @@ namespace Unison.Uwp.Data
                         existingBodyIds = LoadExistingMessageIds(conn, batch);
                     }
 
+                    var pendingApplied = new HashSet<string>(StringComparer.Ordinal);
                     upserted += WriteMessages(
                         conn,
                         batch.Messages,
@@ -198,6 +232,7 @@ namespace Unison.Uwp.Data
                         ref syncId,
                         ref syncType,
                         existingBodyIds,
+                        pendingApplied,
                         out skippedExisting);
                     if (batch.ReplaceExistingReactions)
                     {
@@ -207,7 +242,8 @@ namespace Unison.Uwp.Data
                     WriteReactions(conn, batch.Reactions, chats);
                     WritePins(conn, batch.Pins, chats);
                     WriteRevokes(conn, batch.Revokes, chats);
-                    WriteEdits(conn, batch.Edits, chats);
+                    WriteEdits(conn, batch.Edits, chats, pendingApplied);
+                    WriteSecrets(conn, batch.Secrets);
                 }).ConfigureAwait(false);
             }
             finally
@@ -775,6 +811,8 @@ namespace Unison.Uwp.Data
             {
                 await _connection.DeleteAllAsync<HistoryMessageRow>().ConfigureAwait(false);
                 await _connection.DeleteAllAsync<HistoryMessageReactionRow>().ConfigureAwait(false);
+                await _connection.DeleteAllAsync<HistoryPendingEditRow>().ConfigureAwait(false);
+                await _connection.DeleteAllAsync<MessageSecretRow>().ConfigureAwait(false);
                 Debug.WriteLine("[HistoryMessageStore] Cleared reason=" + (reason ?? ""));
             }
             finally
@@ -1080,16 +1118,18 @@ namespace Unison.Uwp.Data
             ref string syncId,
             ref string syncType,
             HashSet<string> existingBodyIds,
+            HashSet<string> pendingApplied,
             out int skippedExisting)
         {
             int upserted = 0;
             skippedExisting = 0;
-            if (rows == null)
+            if (rows == null || rows.Count == 0)
             {
                 return 0;
             }
 
             bool delta = existingBodyIds != null;
+            Dictionary<string, HistoryPendingEditRow> pendingEdits = LoadPendingEdits(conn);
 
             for (int i = 0; i < rows.Count; i++)
             {
@@ -1179,6 +1219,7 @@ namespace Unison.Uwp.Data
                 }
 
                 // Never persist fat protocol thumbnails in SQLite (disk URI is enough).
+                ApplyPendingEdit(conn, pendingEdits, row, pendingApplied);
                 conn.InsertOrReplace(row);
                 upserted++;
                 if (delta)
@@ -1359,7 +1400,8 @@ namespace Unison.Uwp.Data
         private static void WriteEdits(
             SQLiteConnection conn,
             List<HistoryMessageEdit> edits,
-            HashSet<string> chats)
+            HashSet<string> chats,
+            HashSet<string> pendingApplied)
         {
             if (edits == null)
             {
@@ -1380,8 +1422,25 @@ namespace Unison.Uwp.Data
 
                 string chatJid = JidHelper.Normalize(edit.ChatJid);
                 string id = HistoryMessageRow.MakeId(chatJid, edit.MessageId.Trim());
+                // A newer edit (held from an earlier, newer chunk) just landed on this row.
+                if (pendingApplied != null && pendingApplied.Contains(id))
+                {
+                    continue;
+                }
+
                 var row = conn.Find<HistoryMessageRow>(id);
-                if (row == null || row.IsRevoked)
+                if (row == null)
+                {
+                    conn.InsertOrReplace(new HistoryPendingEditRow
+                    {
+                        Id = id,
+                        Text = edit.Text,
+                        CreatedAtUtc = now
+                    });
+                    continue;
+                }
+
+                if (row.IsRevoked)
                 {
                     continue;
                 }
@@ -1392,6 +1451,79 @@ namespace Unison.Uwp.Data
                 conn.Update(row);
                 chats.Add(chatJid);
             }
+        }
+
+        private static void WriteSecrets(SQLiteConnection conn, List<HistoryMessageSecret> secrets)
+        {
+            if (secrets == null || secrets.Count == 0)
+            {
+                return;
+            }
+
+            DateTime now = DateTime.UtcNow;
+            for (int i = 0; i < secrets.Count; i++)
+            {
+                HistoryMessageSecret secret = secrets[i];
+                if (secret?.Secret == null ||
+                    secret.Secret.Length == 0 ||
+                    string.IsNullOrWhiteSpace(secret.MessageId))
+                {
+                    continue;
+                }
+
+                conn.InsertOrReplace(new MessageSecretRow
+                {
+                    Id = secret.MessageId.Trim(),
+                    Secret = secret.Secret,
+                    CreatedAtUtc = now
+                });
+            }
+        }
+
+        /// <summary>
+        /// Edits that arrived before their original, keyed by <see cref="HistoryMessageRow.MakeId"/>.
+        /// Null when there are none (the common case: one cheap count, no per-row lookups).
+        /// </summary>
+        private static Dictionary<string, HistoryPendingEditRow> LoadPendingEdits(SQLiteConnection conn)
+        {
+            if (conn.ExecuteScalar<int>("SELECT COUNT(*) FROM history_pending_edit") == 0)
+            {
+                return null;
+            }
+
+            var map = new Dictionary<string, HistoryPendingEditRow>(StringComparer.Ordinal);
+            foreach (HistoryPendingEditRow pending in conn.Table<HistoryPendingEditRow>())
+            {
+                if (pending?.Id != null)
+                {
+                    map[pending.Id] = pending;
+                }
+            }
+
+            return map;
+        }
+
+        private static void ApplyPendingEdit(
+            SQLiteConnection conn,
+            Dictionary<string, HistoryPendingEditRow> pendingEdits,
+            HistoryMessageRow row,
+            HashSet<string> pendingApplied)
+        {
+            HistoryPendingEditRow pending;
+            if (pendingEdits == null || !pendingEdits.TryGetValue(row.Id, out pending))
+            {
+                return;
+            }
+
+            if (!row.IsRevoked && pending.Text != null)
+            {
+                row.Body = pending.Text;
+                row.IsEdited = true;
+                pendingApplied.Add(row.Id);
+            }
+
+            conn.Delete<HistoryPendingEditRow>(pending.Id);
+            pendingEdits.Remove(pending.Id);
         }
 
         public async Task<IReadOnlyList<CachedMediaEntry>> ListCachedMediaAsync()

@@ -80,7 +80,7 @@ namespace Unison.WhatsAppClient.Helpers
                 return IncomingEnvelopeKind.Revoke;
             }
 
-            if (IncomingMessageEdit.IsPayload(message))
+            if (IncomingMessageEdit.IsPayload(message) || MessageSecretEdit.IsPayload(message))
             {
                 return IncomingEnvelopeKind.MessageEdit;
             }

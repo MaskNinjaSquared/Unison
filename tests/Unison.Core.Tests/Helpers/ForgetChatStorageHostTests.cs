@@ -162,6 +162,9 @@ namespace Unison.Core.Tests.Helpers
             public Task<HistoryMessage> GetAsync(string chatJid, string messageId) =>
                 Task.FromResult<HistoryMessage>(null);
 
+            public Task<byte[]> GetMessageSecretAsync(string messageId) =>
+                Task.FromResult<byte[]>(null);
+
             public Task<IReadOnlyList<HistoryMessage>> GetForChatAsync(
                 string chatJid,
                 int limit = 100,

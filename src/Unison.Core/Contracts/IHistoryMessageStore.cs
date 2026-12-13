@@ -44,6 +44,12 @@ namespace Unison.Core.Contracts
         Task<HistoryMessage> GetAsync(string chatJid, string messageId);
 
         /// <summary>
+        /// The <c>messageSecret</c> stored for an original message, or null. Keyed by message id
+        /// only: the edit that needs it may route under the other half of a PN/LID pair.
+        /// </summary>
+        Task<byte[]> GetMessageSecretAsync(string messageId);
+
+        /// <summary>
         /// Newest-first page, returned chronological. When <paramref name="beforeUtc"/> is set,
         /// rows strictly older than that cursor (load-more).
         /// </summary>

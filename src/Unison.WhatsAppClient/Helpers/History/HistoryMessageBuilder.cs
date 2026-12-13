@@ -112,6 +112,7 @@ namespace Unison.WhatsAppClient.Helpers
 
             CollectInlineReactions(info, chatJid, isGroup, pushNames, batch);
             CollectInlinePin(info, chatJid, batch);
+            CollectSecret(info, batch);
 
             Message msg = HistorySyncContentFilter.Unwrap(info.Message);
             if (msg == null)
@@ -158,6 +159,29 @@ namespace Unison.WhatsAppClient.Helpers
             }
 
             CollectEdit(info.Message, chatJid, batch);
+        }
+
+        /// <summary>
+        /// Keeps each original's messageSecret so a live secret-encrypted edit of a message that
+        /// only arrived through history can still be decrypted.
+        /// </summary>
+        private static void CollectSecret(WebMessageInfo info, HistoryMessageWriteBatch batch)
+        {
+            string id = info.Key?.Id;
+            if (string.IsNullOrWhiteSpace(id) || MessageSecretEdit.IsPayload(info.Message))
+            {
+                return;
+            }
+
+            byte[] secret = info.MessageSecret != null && info.MessageSecret.Length > 0
+                ? info.MessageSecret.ToByteArray()
+                : MessageSecretEdit.ReadSecret(info.Message);
+            if (secret == null)
+            {
+                return;
+            }
+
+            batch.Secrets.Add(new HistoryMessageSecret { MessageId = id.Trim(), Secret = secret });
         }
 
         /// <summary>

@@ -382,6 +382,8 @@
     <Compile Include="Data\Entities\HistoryChatPreviewRow.cs" />
     <Compile Include="Data\Entities\HistoryMessageRow.cs" />
     <Compile Include="Data\Entities\HistoryMessageReactionRow.cs" />
+    <Compile Include="Data\Entities\HistoryPendingEditRow.cs" />
+    <Compile Include="Data\Entities\MessageSecretRow.cs" />
     <Compile Include="Data\Entities\HistoryStatusRow.cs" />
     <Compile Include="Data\Entities\HistoryStatusViewerRow.cs" />
     <Compile Include="Data\Entities\CallLogRow.cs" />

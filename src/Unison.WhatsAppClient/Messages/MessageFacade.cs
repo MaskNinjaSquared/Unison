@@ -74,6 +74,7 @@ namespace Unison.WhatsAppClient.Messages
         private readonly ChatRowIndex _chatRows;
         private readonly PendingMessageState _pendingMessageState;
         private readonly MissingMessageLedger _missing = new MissingMessageLedger();
+        private readonly MessageSecretCache _messageSecrets = new MessageSecretCache(2000);
         private readonly IPlaceholderResendSocket _placeholderSocket;
         private PlaceholderResendDispatch _placeholderResends;
         private readonly IIncomingMessageEnqueueHost _incomingEnqueue;
@@ -2335,7 +2336,7 @@ namespace Unison.WhatsAppClient.Messages
 
         /// <summary>
         /// Sender edited an earlier message: rewrite the existing bubble (text or caption) in place.
-        /// An edit whose original never arrived is dropped — there is nothing to show it on.
+        /// An edit whose original is not here yet is held in SQLite and applied when it arrives.
         /// </summary>
         private async Task ApplyIncomingEditAsync(
             string chatJid,
@@ -2365,6 +2366,7 @@ namespace Unison.WhatsAppClient.Messages
             if (target == null)
             {
                 _diagnostics?.Write("edit", "original-missing", "id=" + targetMessageId);
+                await HoldEditForMissingOriginalAsync(canonical, targetMessageId, newText).ConfigureAwait(false);
                 return;
             }
 
@@ -2413,6 +2415,166 @@ namespace Unison.WhatsAppClient.Messages
             if (latest != null && string.Equals(latest.Id, target.Id, StringComparison.Ordinal))
             {
                 await RefreshChatPreviewFromMessageAsync(canonical, target).ConfigureAwait(false);
+            }
+        }
+
+        private async Task HoldEditForMissingOriginalAsync(string chatJid, string targetMessageId, string newText)
+        {
+            if (_historyMessageStore == null)
+            {
+                return;
+            }
+
+            var batch = new HistoryMessageWriteBatch();
+            batch.Edits.Add(new HistoryMessageEdit
+            {
+                ChatJid = chatJid,
+                MessageId = targetMessageId,
+                Text = newText
+            });
+            try
+            {
+                await _historyMessageStore.PersistWriteBatchAsync(batch).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MessageFacade] Failed to hold edit: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Keeps the original's messageSecret: a later secret-encrypted edit of it cannot be read
+        /// without it. Cached for the immediate case, persisted for edits after a restart.
+        /// </summary>
+        private void RememberMessageSecret(Message message, string messageId)
+        {
+            if (string.IsNullOrWhiteSpace(messageId) || MessageSecretEdit.IsPayload(message))
+            {
+                return;
+            }
+
+            byte[] secret = MessageSecretEdit.ReadSecret(message);
+            if (secret == null)
+            {
+                return;
+            }
+
+            _messageSecrets.Put(messageId, secret);
+            if (_historyMessageStore == null)
+            {
+                return;
+            }
+
+            var batch = new HistoryMessageWriteBatch();
+            batch.Secrets.Add(new HistoryMessageSecret { MessageId = messageId, Secret = secret });
+            _ = PersistSecretsAsync(batch);
+        }
+
+        private async Task PersistSecretsAsync(HistoryMessageWriteBatch batch)
+        {
+            try
+            {
+                await _historyMessageStore.PersistWriteBatchAsync(batch).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MessageFacade] Failed to persist message secret: " + ex.Message);
+            }
+        }
+
+        private async Task<string> DecryptSecretEditAsync(
+            Message.Types.SecretEncryptedMessage edit,
+            string targetMessageId,
+            string chatJid,
+            bool isGroup,
+            bool isFromMe,
+            string participantJid)
+        {
+            if (string.IsNullOrWhiteSpace(targetMessageId))
+            {
+                _diagnostics?.Write("edit", "secret-no-target", string.Empty);
+                return null;
+            }
+
+            byte[] secret = _messageSecrets.Get(targetMessageId);
+            if (secret == null && _historyMessageStore != null)
+            {
+                try
+                {
+                    secret = await _historyMessageStore.GetMessageSecretAsync(targetMessageId).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine("[MessageFacade] Message secret lookup failed: " + ex.Message);
+                }
+            }
+
+            if (secret == null)
+            {
+                _diagnostics?.Write("edit", "secret-missing", "id=" + targetMessageId);
+                return null;
+            }
+
+            var senders = new List<string>();
+            if (isFromMe)
+            {
+                Profile self = _jids.Self;
+                AddSenderCandidate(senders, self?.Id);
+                AddSenderCandidate(senders, self?.Lid);
+                if (!string.IsNullOrWhiteSpace(self?.Phone))
+                {
+                    AddSenderCandidate(senders, self.Phone.Contains("@") ? self.Phone : self.Phone + "@s.whatsapp.net");
+                }
+            }
+            else if (isGroup)
+            {
+                AddSenderCandidate(senders, participantJid);
+                AddSenderCandidate(senders, edit.TargetMessageKey?.Participant);
+            }
+            else
+            {
+                AddSenderCandidate(senders, chatJid);
+                AddSenderCandidate(senders, edit.TargetMessageKey?.RemoteJid);
+            }
+
+            Message decrypted = MessageSecretEdit.TryDecrypt(edit, targetMessageId, secret, senders);
+            if (decrypted == null)
+            {
+                _diagnostics?.Write(
+                    "edit",
+                    "secret-decrypt-failed",
+                    "id=" + targetMessageId + "; senders=" + senders.Count);
+                return null;
+            }
+
+            string text = MessageSecretEdit.ReadText(decrypted);
+            _diagnostics?.Write(
+                "edit",
+                "secret-decrypted",
+                "id=" + targetMessageId + "; hasText=" + (text != null));
+            return text;
+        }
+
+        /// <summary>Adds the JID and its PN/LID twin: the sender may have keyed the edit with either.</summary>
+        private void AddSenderCandidate(List<string> senders, string jid)
+        {
+            string normalized = JidHelper.Normalize(jid);
+            if (string.IsNullOrWhiteSpace(normalized) || JidHelper.IsGroupJid(normalized))
+            {
+                return;
+            }
+
+            if (!senders.Contains(normalized))
+            {
+                senders.Add(normalized);
+            }
+
+            string alias;
+            if (_jids.TryGetAlias(normalized, out alias) &&
+                !string.IsNullOrWhiteSpace(alias) &&
+                !senders.Contains(alias))
+            {
+                senders.Add(alias);
             }
         }
 
@@ -3569,6 +3731,7 @@ namespace Unison.WhatsAppClient.Messages
             }
 
             trace?.Mark("control");
+            RememberMessageSecret(request.Message, request.MessageId);
             if (await TryApplyIncomingEnvelopeControlAsync(
                     request.Message,
                     jid,
@@ -3693,7 +3856,24 @@ namespace Unison.WhatsAppClient.Messages
                 // Always consume: an edit envelope must never become a fresh timeline row.
                 string editTargetId;
                 string editText;
-                IncomingMessageEdit.TryRead(message, out editTargetId, out editText);
+                Message.Types.SecretEncryptedMessage secretEdit = MessageSecretEdit.GetEdit(message);
+                if (secretEdit != null)
+                {
+                    editTargetId = secretEdit.TargetMessageKey?.Id;
+                    editText = await DecryptSecretEditAsync(
+                            secretEdit,
+                            editTargetId,
+                            chatJid,
+                            isGroup,
+                            isFromMe,
+                            participantJid)
+                        .ConfigureAwait(false);
+                }
+                else
+                {
+                    IncomingMessageEdit.TryRead(message, out editTargetId, out editText);
+                }
+
                 await ApplyIncomingEditAsync(chatJid, editTargetId, editText, isFromMe)
                     .ConfigureAwait(false);
                 return true;
