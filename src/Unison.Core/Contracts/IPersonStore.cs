@@ -40,6 +40,12 @@ namespace Unison.Core.Contracts
             string phone,
             PersonSource source);
 
+        /// <summary>
+        /// Drops an address-book name whose number is no longer saved on the device, so WhatsApp
+        /// names can show again. No-op (false) unless the row's source is address book.
+        /// </summary>
+        Task<bool> ForgetAddressBookNameAsync(string jid);
+
         /// <summary>Indexed lookup: people whose stored phone digits equal <paramref name="digits"/>.</summary>
         Task<IReadOnlyList<Person>> FindByPhoneAsync(string digits);
 
