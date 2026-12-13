@@ -61,6 +61,7 @@ namespace Unison.WhatsAppClient.Helpers
                     .Where(m => m?.Message != null && m.Message.Key != null &&
                                 !string.IsNullOrWhiteSpace(m.Message.Key.Id))
                     .Select(m => m.Message)
+                    .Concat(HistoryEditStandIn.Build(conv))
                     .OrderByDescending(m => m.MessageTimestamp);
 
                 int kept = 0;

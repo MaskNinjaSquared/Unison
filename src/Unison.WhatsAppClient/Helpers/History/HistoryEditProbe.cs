@@ -89,7 +89,9 @@ namespace Unison.WhatsAppClient.Helpers
                             ",fromMe=" + (info.Key?.FromMe ?? false) +
                             ",dsm=" + (message.DeviceSentMessage != null) +
                             ",wrapped=" + (message.EditedMessage != null) +
-                            ",textLen=" + (text?.Length ?? -1));
+                            ",textLen=" + (text?.Length ?? -1) +
+                            ",envTs=" + info.MessageTimestamp +
+                            ",editTsMs=" + ReadEditTimestampMs(message));
                     }
                 }
             }
@@ -112,6 +114,12 @@ namespace Unison.WhatsAppClient.Helpers
             }
 
             return sb.ToString();
+        }
+
+        private static long ReadEditTimestampMs(Message message)
+        {
+            Message.Types.ProtocolMessage protocol = ProtoMessageUnwrap.Run(message)?.ProtocolMessage;
+            return protocol != null && protocol.HasTimestampMs ? (long)protocol.TimestampMs : 0;
         }
 
         private static HashSet<string> CollectIds(Conversation conv)

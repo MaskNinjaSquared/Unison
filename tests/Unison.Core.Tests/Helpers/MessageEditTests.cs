@@ -127,6 +127,49 @@ namespace Unison.Core.Tests.Helpers
             Assert.Equal("second edit", edit.Text);
         }
 
+        [Fact]
+        public void History_edit_without_its_original_still_lands_as_an_edited_message()
+        {
+            var conv = new Conversation { Id = Chat };
+            HistorySyncMsg mine = Msg("edit-1", 1_700_000_100,
+                Wrapped(EditProtocol("orig", new Message { Conversation = "first edit" })));
+            mine.Message.Key.FromMe = true;
+            mine.Message.Status = WebMessageInfo.Types.Status.Read;
+            HistorySyncMsg newer = Msg("edit-2", 1_700_000_200,
+                Wrapped(EditProtocol("orig", new Message { Conversation = "second edit" })));
+            newer.Message.Key.FromMe = true;
+            conv.Messages.Add(mine);
+            conv.Messages.Add(newer);
+            conv.Messages.Add(Msg("other", 1_700_000_050, new Message { Conversation = "unrelated" }));
+            var sync = new HistorySync();
+            sync.Conversations.Add(conv);
+
+            HistoryMessageWriteBatch batch = HistoryMessageBuilder.Build(sync, "sync-1");
+
+            HistoryMessage row = batch.Messages.Single(m => m.MessageId == "orig");
+            Assert.Equal("second edit", row.Body);
+            Assert.True(row.IsEdited);
+            Assert.True(row.IsFromMe);
+            Assert.Equal(2, batch.Messages.Count);
+            Assert.Equal("orig", HistorySyncContentFilter.FindNewestListable(conv).Key.Id);
+        }
+
+        [Fact]
+        public void History_caption_edit_without_its_original_is_not_a_message()
+        {
+            var conv = new Conversation { Id = Chat };
+            conv.Messages.Add(Msg("edit-1", 1_700_000_100, EditProtocol(
+                "orig",
+                new Message { ImageMessage = new Message.Types.ImageMessage { Caption = "new caption" } })));
+            var sync = new HistorySync();
+            sync.Conversations.Add(conv);
+
+            HistoryMessageWriteBatch batch = HistoryMessageBuilder.Build(sync, "sync-1");
+
+            Assert.Empty(batch.Messages);
+            Assert.Single(batch.Edits);
+        }
+
         private static HistorySyncMsg Msg(string id, ulong unix, Message message)
         {
             return new HistorySyncMsg
