@@ -35,6 +35,14 @@ namespace Unison.Core.Helpers
 
             // Protocol / explicit hint is the only source of kind.
             kind = kindHint ?? ChatPreviewKind.Text;
+            if (kind == ChatPreviewKind.Revoked)
+            {
+                // Soft delete keeps the original body for "view original"; the strip shows only
+                // the localized "deleted" chip, never the retained text.
+                text = string.Empty;
+                return;
+            }
+
             StripPlaceholders(ref s, kind);
             text = Truncate(CollapseSpaces(s).Trim());
             if (capped && text.Length > 0 && !text.EndsWith("...", StringComparison.Ordinal))

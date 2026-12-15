@@ -126,6 +126,26 @@ namespace Unison.Core.Tests.Helpers
         }
 
         [Fact]
+        public void A_Revoked_strip_never_shows_the_retained_original_text()
+        {
+            ChatPreviewNormalizer.Normalize("8901 secret original", ChatPreviewKind.Revoked, out var kind, out var text);
+
+            Assert.Equal(ChatPreviewKind.Revoked, kind);
+            Assert.Equal(string.Empty, text);
+        }
+
+        [Fact]
+        public void A_loaded_chat_row_with_a_Revoked_tip_drops_its_stale_text()
+        {
+            var chat = new ChatItem { LastMessage = "8901 secret original", LastMessageKind = ChatPreviewKind.Revoked };
+
+            ChatPreviewNormalizer.ApplyToChatItem(chat);
+
+            Assert.Equal(ChatPreviewKind.Revoked, chat.LastMessageKind);
+            Assert.Equal(string.Empty, chat.LastMessage);
+        }
+
+        [Fact]
         public void A_revoked_message_has_no_text_body_to_show()
         {
             var message = new ChatMessage { Kind = ChatMessageKind.Text };
