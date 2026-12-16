@@ -36,8 +36,8 @@ No behaviour change for users. Prep so later diffs are one cluster, not a 16k-li
 
 | File | Cluster |
 |---|---|
-| `WhatsAppService.cs` | Fields, properties, ctor/`Create`/`Func<>` façades, leftovers (~320 lines + ~210 in `CtorWiring.cs`; whole type ~1.8k, four files) |
-| `WhatsAppService.Connection.cs` | Connect / resume / pairing / reconnect / suspend / broker transfer (~1.27k lines; pump, health timers, broker and auto-reconnect stay here) |
+| `WhatsAppService.cs` | Fields, properties, ctor/`Create`/`Func<>` façades, leftovers (whole type ~1.2k lines, four files) |
+| `WhatsAppService.Connection.cs` | Connect / pairing / initialize / ensure / connect gates + public lifecycle entry points (~0.7k lines). Health is `ConnectionHealthHost`; resume + broker reclaim `ConnectionResumeHost`; broker transfer `ConnectionBrokerTransferHost`; suspend/shutdown `ConnectionLifecycleHost`; reconnect port `ReconnectLifecycleOwner` (all WhatsAppClient, DI). Broker reconnect consume is `BrokerReconnectConsumeHost` (UWP, WinRT) |
 | ~~`WhatsAppService.Media.cs`~~ | Removed earlier — media on façades / cache services |
 | ~~`WhatsAppService.StartupPhases.cs`~~ | Removed — `StartupQuietWaits` (WhatsAppClient) |
 | `WhatsAppService.Identity.cs` | `ResolveDisplayName` / `GetCanonicalJid` only. Self PN<->LID filing is `SelfIdentityAliases`; label rejection log is `ContactLabelDecisionLog`; account reads are `SelfAccountReader` |
@@ -46,10 +46,10 @@ No behaviour change for users. Prep so later diffs are one cluster, not a 16k-li
 | ~~`WhatsAppService.Receipts.cs`~~ | Removed — `IOutgoingReceiptHost` is the UWP `OutgoingReceiptHost` (DI) |
 | ~~`WhatsAppService.IncomingPump.cs`~~ | Removed — `PlaceholderResendSocketOwner`, `UiBoundMutationGate` (UWP, needs the dispatcher), `OfflineReplayHostOwner` |
 | ~~`WhatsAppService.HostAdapters.cs`~~ | Removed — post-sync I/O is `PostSyncMaintenanceIo`; socket events go through the DI `SocketEventHandlerWiring` over the wire owners |
-| ~~`WhatsAppService.SessionFlagsHost.cs`~~ | Removed — the two resume flags sit with the other `IConnectionResumeHost` members in `Connection.cs` |
+| ~~`WhatsAppService.SessionFlagsHost.cs`~~ | Removed — resume lives on `ConnectionResumeHost`; the force-fresh latch is on `ConnectionSessionFlags` |
 | ~~`WhatsAppService.HistoryHosts.cs`~~ | Removed — `HistoryCatchUpHostPortOwner`, `SoftReconnectHostOwner` |
 | ~~`WhatsAppService.OutgoingHost.cs`~~ | Removed — `OutgoingMessageOwner` (WhatsAppClient) |
-| `ConnectionHealthSocketHost.cs` | Health-monitor socket adapter (Phase D) on the socket slot + `IConnectionHealthOwnerPort` |
+| ~~`ConnectionHealthSocketHost.cs`~~ | Moved to WhatsAppClient (`Helpers/Connection`); `IConnectionHealthOwnerPort` is in `Abstractions` |
 | `CurrentSocketHealthHost.cs` | On-demand socket health probe host over socket slot + flags |
 | ~~`ReconnectHostAdapter.cs` + `IReconnectLifecyclePort.cs`~~ | Moved to WhatsAppClient as `ReconnectHost` (`Helpers/Connection`) + `Abstractions/IReconnectLifecyclePort.cs` |
 
@@ -176,9 +176,23 @@ see [Netstandard WhatsApp client — Product policy / coordinators](Netstandard-
 when the host shrinks to connection-only (Phase D).
 
 **Cheaper-model safe on this page:** extract another **Owner** only when a host interface
-already exists, the wiki lists it as a next step, and the path is **not** the incoming pump
-or auto-reconnect / health timers. Those two stay until Opus + on-device + explicit ask.
+already exists and the wiki lists it as a next step. Health, resume / broker reclaim, broker
+transfer / consume, suspend / shutdown and the reconnect port already left the host (see the
+slice below); changing their behaviour still needs Opus + on-device + explicit ask.
 Full agent boundary table: [Netstandard WhatsApp client — Agent execution boundaries](Netstandard-WhatsApp-Client#agent-execution-boundaries-opus-vs-cheaper-models).
+
+### Recent slice (connection ports out of the host)
+
+One commit each, revertable on its own, in this order:
+
+1. `ConnectionHealthHost` (WhatsAppClient) — health monitor start/stop, silent FULL_HISTORY chain arm/disarm, loop bodies, `IConnectionHealthOwnerPort`. The host no longer holds `SyncProductPolicy` or `IUsyncGate`.
+2. `BrokerReconnectConsumeHost` (UWP, `SocketActivityInformation` is WinRT) — lease, ownership snapshot, broker socket + Noise teardown.
+3. `ConnectionBrokerTransferHost` — `IConnectionBrokerTransferHost`. Still answers true only when the socket reports ownership moved.
+4. `ConnectionLifecycleHost` — suspend / shutdown, pump drain / reset, persist tail budget. Force-fresh-on-resume latch moved into `ConnectionSessionFlags`.
+5. `ConnectionResumeHost` — resume, broker reclaim, consume (through a delegate to the UWP host). The host no longer holds `IncomingMessagePump`.
+6. `ReconnectLifecycleOwner` — `IReconnectLifecyclePort` for `ReconnectHost`. Initialize / connect / pairing stage 2 stay host entry points behind lazy delegates.
+
+All build-verified; the only new unit test is the flags latch. Smoke on device: cold start, QR pairing, background → broker transfer → resume reclaim, suspend / resume, network drop → auto-reconnect, 515 pairing stage 2.
 
 ### Recent slice (host diet — 20 steps after `PostSyncMaintenanceIo`)
 
