@@ -56,7 +56,6 @@ namespace Unison.Uwp.Services.WhatsApp
             Func<IChatService> resolveChats = null,
             Func<IHistoryWireIngress> resolveHistory = null,
             Func<IDeferredAvatarResolution> resolveDeferredAvatars = null,
-            IncomingMessagePump incomingPump = null,
             IRuntimeDiagnostics diagnostics = null,
             InitGateOwner initGate = null,
             ConnectionSessionFlags sessionFlags = null,
@@ -107,7 +106,7 @@ namespace Unison.Uwp.Services.WhatsApp
             _reconnectHost = wire.Reconnect;
             _softReconnect = _reconnectHost.Coordinator;
             _health = wire.Health;
-            _brokerReconnect = wire.BrokerReconnect;
+            _resume = wire.Resume;
             _brokerTransfer = wire.BrokerTransfer;
             _lifecycle = wire.Lifecycle;
             _chatState = chatState;
@@ -119,7 +118,6 @@ namespace Unison.Uwp.Services.WhatsApp
             _resolveChats = resolveChats;
             _resolveHistory = resolveHistory;
             _resolveDeferredAvatars = resolveDeferredAvatars;
-            _incomingPump = incomingPump ?? throw new ArgumentNullException(nameof(incomingPump));
             _ui = ui ?? throw new ArgumentNullException(nameof(ui));
             _chatRows = chatRows ?? throw new ArgumentNullException(nameof(chatRows));
             _syncWork = syncWork ?? throw new ArgumentNullException(nameof(syncWork));

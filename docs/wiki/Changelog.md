@@ -2,6 +2,10 @@
 
 Newest first.
 
+## ConnectionResumeHost owns resume and the broker reclaim
+
+IConnectionResumeHost (broker reclaim, broker reconnect consume, force-fresh latch, pump restart, soft reconnect, journal) moves from WhatsAppService to Unison.WhatsAppClient ConnectionResumeHost (DI). Registration, ensure-connected and the shared key store check stay on the host as lazy delegates. The service no longer holds IncomingMessagePump.
+
 ## ConnectionLifecycleHost owns suspend and shutdown
 
 IConnectionLifecycleHost (journal flush, pump drain/reset, health stop, background cancel, socket teardown, persist tail budget) moves from WhatsAppService to Unison.WhatsAppClient ConnectionLifecycleHost (DI). The force-fresh-on-resume latch moves into ConnectionSessionFlags so lifecycle and resume share it.

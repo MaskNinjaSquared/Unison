@@ -34,13 +34,13 @@ namespace Unison.Uwp.Services.WhatsApp
             SelfIdentityAliases selfAliases,
             ContactLabelDecisionLog contactLabelLog,
             ConnectionHealthHost health,
-            BrokerReconnectConsumeHost brokerReconnect,
+            ConnectionResumeHost resume,
             ConnectionBrokerTransferHost brokerTransfer,
             ConnectionLifecycleHost lifecycle)
         {
             Lifecycle = lifecycle ?? throw new ArgumentNullException(nameof(lifecycle));
             BrokerTransfer = brokerTransfer ?? throw new ArgumentNullException(nameof(brokerTransfer));
-            BrokerReconnect = brokerReconnect ?? throw new ArgumentNullException(nameof(brokerReconnect));
+            Resume = resume ?? throw new ArgumentNullException(nameof(resume));
             Health = health ?? throw new ArgumentNullException(nameof(health));
             SelfAliases = selfAliases ?? throw new ArgumentNullException(nameof(selfAliases));
             ContactLabelLog = contactLabelLog ?? throw new ArgumentNullException(nameof(contactLabelLog));
@@ -104,7 +104,7 @@ namespace Unison.Uwp.Services.WhatsApp
 
         public ConnectionHealthHost Health { get; }
 
-        public BrokerReconnectConsumeHost BrokerReconnect { get; }
+        public ConnectionResumeHost Resume { get; }
 
         public ConnectionBrokerTransferHost BrokerTransfer { get; }
 

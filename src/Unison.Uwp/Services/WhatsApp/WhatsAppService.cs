@@ -47,7 +47,7 @@ using Unison.WhatsAppClient.Helpers;
 
 namespace Unison.Uwp.Services.WhatsApp
 {
-    public partial class WhatsAppService : INotifyPropertyChanged, IConnectionSessionHost, IConnectionEnsureHost, IConnectionResumeHost, IConnectionPairingStage2Host, IConnectionConnectGateSource, IConnectionConnectPrepareHost, IConnectionSocketAssignment, IConnectionAssignedSocketClearHost, IInitializeConnectionStateHost, IPublishConnectionUpdateHost, IDropCurrentSocketForFastResumeHost, IConnectAsyncHost, IStartupMaintenanceHostPort
+    public partial class WhatsAppService : INotifyPropertyChanged, IConnectionSessionHost, IConnectionEnsureHost, IConnectionPairingStage2Host, IConnectionConnectGateSource, IConnectionConnectPrepareHost, IConnectionSocketAssignment, IConnectionAssignedSocketClearHost, IInitializeConnectionStateHost, IPublishConnectionUpdateHost, IDropCurrentSocketForFastResumeHost, IConnectAsyncHost, IStartupMaintenanceHostPort
     {
         public event PropertyChangedEventHandler PropertyChanged;
         protected void OnPropertyChanged([CallerMemberName] string propertyName = null)
@@ -155,13 +155,10 @@ namespace Unison.Uwp.Services.WhatsApp
         /// </summary>
         private readonly SoftReconnectCoordinator _softReconnect;
         private readonly ReconnectHost _reconnectHost;
-        /// <summary>
-        /// Health-monitor + periodic FULL_HISTORY safety CTS / Task.Run live on
-        /// <see cref="ConnectionHealthMonitorOwner"/>. Client only implements
-        /// <see cref="IConnectionHealthMonitorIoHost"/> loop bodies.
-        /// </summary>
+        // Health, resume, broker transfer and suspend/shutdown ports are DI owners in
+        // Unison.WhatsAppClient; the host keeps only the public entry points.
         private readonly ConnectionHealthHost _health;
-        private readonly BrokerReconnectConsumeHost _brokerReconnect;
+        private readonly ConnectionResumeHost _resume;
         private readonly ConnectionBrokerTransferHost _brokerTransfer;
         private readonly ConnectionLifecycleHost _lifecycle;
         /// <summary>
@@ -176,8 +173,6 @@ namespace Unison.Uwp.Services.WhatsApp
         /// </summary>
         private readonly ConnectionGateLocks _connectionGates = new ConnectionGateLocks();
 
-        // Live/offline decrypted drain ? owned by IncomingMessagePump (WhatsAppClient).
-        private readonly IncomingMessagePump _incomingPump;
         private readonly AttachedUiDispatcher _ui;
         private readonly IRuntimeDiagnostics _diagnostics;
         private readonly ChatStateStore _chatState;
@@ -281,7 +276,6 @@ namespace Unison.Uwp.Services.WhatsApp
             Func<IChatService> resolveChats = null,
             Func<IHistoryWireIngress> resolveHistory = null,
             Func<IDeferredAvatarResolution> resolveDeferredAvatars = null,
-            IncomingMessagePump incomingPump = null,
             IRuntimeDiagnostics diagnostics = null,
             InitGateOwner initGate = null,
             ConnectionSessionFlags sessionFlags = null,
@@ -291,7 +285,7 @@ namespace Unison.Uwp.Services.WhatsApp
         {
             return new WhatsAppService(
                 chatState, chatRows, syncWork, jidAlias, displayNames, historyRequests,
-                selfProfile, messageStore, systemInfo, ui, lidMappings, socketSessions, appMemory, localSettings, resolveContacts, resolveMessages, resolveChats, resolveHistory, resolveDeferredAvatars, incomingPump, diagnostics, initGate, sessionFlags, socketSlot, authSlot, wire);
+                selfProfile, messageStore, systemInfo, ui, lidMappings, socketSessions, appMemory, localSettings, resolveContacts, resolveMessages, resolveChats, resolveHistory, resolveDeferredAvatars, diagnostics, initGate, sessionFlags, socketSlot, authSlot, wire);
         }
 
 

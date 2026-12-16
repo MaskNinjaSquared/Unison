@@ -453,85 +453,9 @@ namespace Unison.Uwp.Services.WhatsApp
         /// Orchestration lives in <see cref="ConnectionResume"/>. This entry is what
         /// App / <c>ConnectionFacade</c> still call on the client for foreground resume.
         /// </summary>
-        public Task ResumeAsync() => ConnectionResume.RunAsync(this);
+        public Task ResumeAsync() => _resume.RunAsync();
 
-        bool IConnectionResumeHost.IsFatalSessionEnded => _sessionFlags.FatalSessionEnded;
-
-        void IConnectionResumeHost.ClearSuppressReconnect() => _sessionFlags.SuppressReconnect = false;
-
-        Task<bool> IConnectionResumeHost.IsRegisteredAsync() => IsRegisteredAsync();
-
-        Task<bool> IConnectionResumeHost.ConsumeBrokerReconnectRequestAsync() =>
-            _brokerReconnect.ConsumeAsync();
-
-        void IConnectionResumeHost.MarkForceFreshConnectOnResume() =>
-                _sessionFlags.MarkForceFreshConnectOnResume();
-
-        async Task<bool> IConnectionResumeHost.TryReclaimBrokerOwnedSocketAsync()
-        {
-            var brokerSocket = _socketSlot.Current;
-            if (brokerSocket == null || !brokerSocket.IsSocketOwnedByBroker)
-            {
-                return false;
-            }
-
-                _diagnostics.Write(
-                    "socket-broker",
-                    "resume-reclaim-start",
-                    "transport=" + brokerSocket.TransportName);
-                try
-                {
-                    if (await brokerSocket.ReclaimSocketFromBrokerAsync())
-                    {
-                        _sessionFlags.ClearForceFreshConnectOnResume();
-                        StartConnectionHealthMonitor(brokerSocket);
-                        _incomingPump.RestartIfNeeded();
-                        PublishConnectionUpdateDispatch.Run(this, "connected");
-                        _diagnostics.Write(
-                            "socket-broker",
-                            "resume-reclaim-complete",
-                            "transport=" + brokerSocket.TransportName);
-                    return true;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _diagnostics.RecordException(
-                        "socket-broker",
-                        "resume-reclaim-failed",
-                        ex);
-                }
-
-                _sessionFlags.MarkForceFreshConnectOnResume();
-            return false;
-        }
-
-        bool IConnectionResumeHost.ConsumeForceFreshConnectOnResume() =>
-            _sessionFlags.ConsumeForceFreshConnectOnResume();
-
-        Task IConnectionResumeHost.EnsureConnectedAsync(int timeoutMs, bool forceFreshTransport) =>
-            EnsureConnectedAsync(timeoutMs, forceFreshTransport);
-
-        void IConnectionResumeHost.RestartIncomingMessagePumpIfNeeded() =>
-                _incomingPump.RestartIfNeeded();
-
-        void IConnectionResumeHost.RequestSoftReconnect(string reason) =>
-            _softReconnect.Schedule(reason);
-
-        void IConnectionResumeHost.WriteResumeJournal(string eventName, string detail)
-        {
-            string enriched = string.Equals(eventName, "fast-resume-start", StringComparison.Ordinal)
-                ? detail + "; sharedKeyStore=" + (_sharedKeyStore != null)
-                : detail;
-            _diagnostics.Write("connection", eventName, enriched);
-        }
-
-        void IConnectionResumeHost.RecordResumeException(string eventName, Exception error)
-        {
-            Debug.WriteLine(
-                "[WhatsAppService] Immediate resume reconnect failed: " +
-                (error != null ? error.Message : string.Empty));
-        }
+        internal bool HasSharedKeyStore => _sharedKeyStore != null;
 
         /// <summary>
         /// Orchestration lives in <see cref="ConnectionBrokerTransfer"/>. Answers true
