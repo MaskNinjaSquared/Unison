@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Placeholder resend socket and bound-mutation gate leave WhatsAppService
+
+`IPlaceholderResendSocket` -> `Unison.WhatsAppClient/Helpers/Messages/PlaceholderResendSocketOwner` (socket slot). `IBoundMutationGate` -> `Unison.Uwp/Services/UiBoundMutationGate` (needs `AttachedUiDispatcher.Current`, WinRT). DI no longer resolves either from the service.
+
 ## Self-identity aliases and label log leave WhatsAppService
 
 `SelfIdentityAliases` (auth slot + socket slot + alias table) files our PN <-> LID pair in the table and/or on the socket; `ContactLabelDecisionLog` writes the contact-label rejection lines. Both in `Unison.WhatsAppClient/Helpers/Contacts`, DI singletons. `WhatsAppService.Identity.cs` is down to `ResolveDisplayName` / `GetCanonicalJid`; dead `SanitizeContactLabel` and its sanitizer field removed.
