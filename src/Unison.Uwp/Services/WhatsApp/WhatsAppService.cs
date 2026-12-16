@@ -47,7 +47,7 @@ using Unison.WhatsAppClient.Helpers;
 
 namespace Unison.Uwp.Services.WhatsApp
 {
-    public partial class WhatsAppService : INotifyPropertyChanged, IConnectionSessionHost, IConnectionEnsureHost, IConnectionResumeHost, IConnectionPairingStage2Host, IConnectionBrokerTransferHost, IConnectionLifecycleHost, IConnectionConnectGateSource, IConnectionConnectPrepareHost, IConnectionSocketAssignment, IConnectionAssignedSocketClearHost, IInitializeConnectionStateHost, IBrokerReconnectConsumeHost, IPublishConnectionUpdateHost, IDropCurrentSocketForFastResumeHost, IConnectionHealthMonitorIoHost, IConnectAsyncHost, IStartupMaintenanceHostPort
+    public partial class WhatsAppService : INotifyPropertyChanged, IConnectionSessionHost, IConnectionEnsureHost, IConnectionResumeHost, IConnectionPairingStage2Host, IConnectionBrokerTransferHost, IConnectionLifecycleHost, IConnectionConnectGateSource, IConnectionConnectPrepareHost, IConnectionSocketAssignment, IConnectionAssignedSocketClearHost, IInitializeConnectionStateHost, IBrokerReconnectConsumeHost, IPublishConnectionUpdateHost, IDropCurrentSocketForFastResumeHost, IConnectAsyncHost, IStartupMaintenanceHostPort
     {
         public event PropertyChangedEventHandler PropertyChanged;
         protected void OnPropertyChanged([CallerMemberName] string propertyName = null)
@@ -107,7 +107,6 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly ConnectionOpenHost _connectionOpen;
         private readonly AuthStore _authStore;
         private readonly IMessageStore _messageStore;
-        private readonly IUsyncGate _usyncGate;
         private readonly Func<IMessageWireIngress> _resolveMessages;
         private readonly Func<IChatService> _resolveChats;
         private readonly Func<IContactService> _resolveContacts;
@@ -129,7 +128,6 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly ILocalSettings _localSettings;
 
 
-        private IHistorySyncTuning HistoryTuning => _productPolicy;
 
 
         /// <summary>
@@ -162,7 +160,7 @@ namespace Unison.Uwp.Services.WhatsApp
         /// <see cref="ConnectionHealthMonitorOwner"/>. Client only implements
         /// <see cref="IConnectionHealthMonitorIoHost"/> loop bodies.
         /// </summary>
-        private readonly ConnectionHealthMonitorOwner _healthMonitors;
+        private readonly ConnectionHealthHost _health;
         /// <summary>
         /// InitializeConnectionStateAsync SemaphoreSlim ? owned by
         /// <see cref="InitGateOwner"/>.
@@ -207,7 +205,6 @@ namespace Unison.Uwp.Services.WhatsApp
         // is draining. Keep a compact per-chat summary so the chat list can still be
         // updated after the in-memory message cache is released for inactive chats.
         // Active-chat window size / trim lives on MessageFacade (store cache), not here.
-        private readonly SyncProductPolicy _productPolicy;
         private readonly PostSyncMaintenanceIo _postSyncIo;
         private readonly SelfProfileState _selfProfile;
 
@@ -268,11 +265,9 @@ namespace Unison.Uwp.Services.WhatsApp
             ChatStateStore chatState,
             ChatRowIndex chatRows,
             SyncWorkGate syncWork,
-            IUsyncGate usyncGate,
             JidAliasTable jidAlias,
             ContactDisplayNames displayNames,
             HistoryOnDemandRegistry historyRequests,
-            SyncProductPolicy productPolicy,
             SelfProfileState selfProfile,
             IMessageStore messageStore,
             ISystemInfoProvider systemInfo,
@@ -295,8 +290,8 @@ namespace Unison.Uwp.Services.WhatsApp
             ConnectionHostDependencies wire = null)
         {
             return new WhatsAppService(
-                chatState, chatRows, syncWork, usyncGate, jidAlias, displayNames, historyRequests,
-                productPolicy, selfProfile, messageStore, systemInfo, ui, lidMappings, socketSessions, appMemory, localSettings, resolveContacts, resolveMessages, resolveChats, resolveHistory, resolveDeferredAvatars, incomingPump, diagnostics, initGate, sessionFlags, socketSlot, authSlot, wire);
+                chatState, chatRows, syncWork, jidAlias, displayNames, historyRequests,
+                selfProfile, messageStore, systemInfo, ui, lidMappings, socketSessions, appMemory, localSettings, resolveContacts, resolveMessages, resolveChats, resolveHistory, resolveDeferredAvatars, incomingPump, diagnostics, initGate, sessionFlags, socketSlot, authSlot, wire);
         }
 
 

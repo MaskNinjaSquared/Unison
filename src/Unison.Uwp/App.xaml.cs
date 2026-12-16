@@ -578,7 +578,18 @@ namespace Unison.Uwp
                 sp.GetRequiredService<SelfAccountReader>(),
                 sp.GetRequiredService<IAppVisibility>(),
                 sp.GetRequiredService<SelfIdentityAliases>(),
-                sp.GetRequiredService<ContactLabelDecisionLog>()));
+                sp.GetRequiredService<ContactLabelDecisionLog>(),
+                sp.GetRequiredService<ConnectionHealthHost>()));
+            services.AddSingleton(sp => new ConnectionHealthHost(
+                sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>(),
+                sp.GetRequiredService<ConnectionSessionFlags>(),
+                sp.GetRequiredService<IncomingMessagePump>(),
+                sp.GetRequiredService<IRuntimeDiagnostics>(),
+                sp.GetRequiredService<IUsyncGate>(),
+                sp.GetRequiredService<HistoryCatchUpHost>(),
+                sp.GetRequiredService<ReconnectHost>().Coordinator,
+                sp.GetRequiredService<ConnectionSessionHost>(),
+                sp.GetRequiredService<IHistorySyncTuning>()));
             services.AddSingleton(sp => new SelfIdentityAliases(
                 sp.GetRequiredService<ConnectionSlot<AuthState>>(),
                 sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>(),
@@ -812,11 +823,9 @@ namespace Unison.Uwp
                 sp.GetRequiredService<ChatStateStore>(),
                 sp.GetRequiredService<ChatRowIndex>(),
                 sp.GetRequiredService<SyncWorkGate>(),
-                sp.GetRequiredService<IUsyncGate>(),
                 sp.GetRequiredService<JidAliasTable>(),
                 sp.GetRequiredService<ContactDisplayNames>(),
                 sp.GetRequiredService<HistoryOnDemandRegistry>(),
-                sp.GetRequiredService<SyncProductPolicy>(),
                 sp.GetRequiredService<SelfProfileState>(),
                 sp.GetRequiredService<IMessageStore>(),
                 sp.GetRequiredService<ISystemInfoProvider>(),

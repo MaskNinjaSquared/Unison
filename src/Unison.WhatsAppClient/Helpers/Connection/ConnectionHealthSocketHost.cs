@@ -3,12 +3,11 @@ using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using Unison.Core.Contracts;
-using Unison.Uwp.Client;
 using Unison.WhatsAppClient.Abstractions;
 using Unison.WhatsAppClient.Helpers;
 using Unison.WhatsAppClient.Messages;
 
-namespace Unison.Uwp.Services.WhatsApp
+namespace Unison.WhatsAppClient.Helpers
 {
     /// <summary>
     /// Binds one monitored socket into <see cref="IConnectionHealthMonitorHost"/> for

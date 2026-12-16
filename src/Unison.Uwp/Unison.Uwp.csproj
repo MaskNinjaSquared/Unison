@@ -183,9 +183,7 @@
     <Compile Include="Services\Socket\UwpWhatsAppTransportFactory.cs" />
     <Compile Include="Services\Socket\IWhatsAppSessionProvider.cs" />
     <Compile Include="Services\WhatsApp\SocketBridgeRemoteHooks.cs" />
-    <Compile Include="Services\WhatsApp\ConnectionHealthSocketHost.cs" />
     <Compile Include="Services\WhatsApp\CurrentSocketHealthHost.cs" />
-    <Compile Include="Services\WhatsApp\IConnectionHealthOwnerPort.cs" />
     <Compile Include="Services\WhatsApp\SocketEventHandlerWiring.cs" />
     <Compile Include="Services\WhatsApp\ConnectionHostDependencies.cs" />
     <Compile Include="Services\WhatsApp\UwpSessionStorageWipe.cs" />

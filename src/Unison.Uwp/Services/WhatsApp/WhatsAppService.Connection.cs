@@ -40,7 +40,6 @@ using Windows.Networking.Sockets;
 namespace Unison.Uwp.Services.WhatsApp
 {
     public partial class WhatsAppService :
-        IConnectionHealthOwnerPort,
         IReconnectLifecyclePort,
         IConnectionSessionHostPort,
         IStartupMaintenanceHostPort
@@ -155,78 +154,9 @@ namespace Unison.Uwp.Services.WhatsApp
             }
         }
 
-        internal void StopConnectionHealthMonitor(string reason)
-        {
-            // Always disarm — Arm is Low/Mobile-only, but Stop is cheap and keeps
-            // a leftover schedule from firing after socket teardown.
-            _historyCatchUp.StopSilentChain(reason ?? string.Empty);
-            _healthMonitors.Stop(reason);
-        }
+        internal void StopConnectionHealthMonitor(string reason) => _health.Stop(reason);
 
-        private void StartConnectionHealthMonitor(IWhatsAppSocket socket)
-        {
-            _healthMonitors.Start(socket);
-            // Mobile (cascade off): silent probes are the progressive path after
-            // empty-ack ghost. High keeps cascade + periodic safety instead.
-            if (SilentFullHistoryPolicy.ShouldArmOnHealthStart(
-                    HistoryTuning.AllowStagnantRepairCascade))
-            {
-                // Arm only — first fire waits for loud catch-up finish + tip stale.
-                _historyCatchUp.ArmSilentChain("post-init", fireSoon: false);
-            }
-        }
-
-        // --- IConnectionHealthMonitorIoHost ----------------------------------
-
-        Task IConnectionHealthMonitorIoHost.RunHealthLoopAsync(
-            object socket,
-            CancellationToken token)
-        {
-            var typed = socket as IWhatsAppSocket;
-            if (typed == null)
-            {
-                return Task.CompletedTask;
-            }
-
-            return ConnectionHealthLoopAsync(typed, token);
-        }
-
-        Task IConnectionHealthMonitorIoHost.RunPeriodicFullHistorySafetyLoopAsync(
-            CancellationToken token) =>
-            _historyCatchUp.RunPeriodicFullHistorySafetyLoopAsync(token);
-
-        private Task ConnectionHealthLoopAsync(IWhatsAppSocket socket, CancellationToken token)
-        {
-            // ConnectionStabilityExperiment: defer-aware (usync / FULL_HISTORY) by default.
-            // Flip Enabled off to restore the pure 1.8.3 force-reconnect loop for A/B.
-            var host = new ConnectionHealthSocketHost(
-                this,
-                socket,
-                _socketSlot,
-                _sessionFlags,
-                _incomingPump,
-                _diagnostics,
-                _usyncGate);
-            if (ConnectionStabilityExperiment.UseDeferAwareHealthMonitor)
-            {
-                return ConnectionHealthMonitor.RunDeferAwareAsync(host, token);
-            }
-
-            return ConnectionHealthMonitor.RunLegacy183Async(host, token);
-        }
-
-        // --- IConnectionHealthOwnerPort --------------------------------------
-
-        bool IConnectionHealthOwnerPort.IsHistoryCatchUpActive => _historyCatchUp.IsHistoryCatchUpActive;
-
-        void IConnectionHealthOwnerPort.RequestSoftReconnect(string reason) =>
-            _softReconnect.Schedule(reason);
-
-        void IConnectionHealthOwnerPort.LatchFatalAndReportStream(string code)
-        {
-            _connectionSession.LatchFatalSession("health-" + code);
-            _connectionSession.ReportStreamError(code);
-        }
+        private void StartConnectionHealthMonitor(IWhatsAppSocket socket) => _health.Start(socket);
 
         internal void PairingTrace(string message)
         {

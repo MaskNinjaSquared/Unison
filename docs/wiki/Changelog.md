@@ -2,6 +2,10 @@
 
 Newest first.
 
+## ConnectionHealthHost owns the health monitor
+
+Health monitor start/stop, silent-chain arm/disarm, loop bodies and the health owner port move from WhatsAppService to Unison.WhatsAppClient ConnectionHealthHost (DI). ConnectionHealthSocketHost and IConnectionHealthOwnerPort leave Unison.Uwp. The service no longer holds SyncProductPolicy or IUsyncGate.
+
 ## WhatsAppService-Extraction: safe leftovers done
 
 Partials table: Persistence, SessionFlagsHost and HistoryHosts removed; the type is four files (~1.8k lines). What is left is the connection core (pump, health timers, broker, auto-reconnect, FULL chain).

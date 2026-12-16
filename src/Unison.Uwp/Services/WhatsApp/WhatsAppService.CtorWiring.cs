@@ -40,11 +40,9 @@ namespace Unison.Uwp.Services.WhatsApp
             ChatStateStore chatState,
             ChatRowIndex chatRows,
             SyncWorkGate syncWork,
-            IUsyncGate usyncGate,
             JidAliasTable jidAlias,
             ContactDisplayNames displayNames,
             HistoryOnDemandRegistry historyRequests,
-            SyncProductPolicy productPolicy,
             SelfProfileState selfProfile,
             IMessageStore messageStore,
             ISystemInfoProvider systemInfo,
@@ -109,7 +107,7 @@ namespace Unison.Uwp.Services.WhatsApp
             _offlineReplayWire = wire.OfflineReplayWire;
             _reconnectHost = wire.Reconnect;
             _softReconnect = _reconnectHost.Coordinator;
-            _healthMonitors = new ConnectionHealthMonitorOwner(this);
+            _health = wire.Health;
             _chatState = chatState;
             _messageStore = messageStore ?? throw new ArgumentNullException(nameof(messageStore));
             _appMemory = appMemory ?? new WinRtAppMemoryInfo();
@@ -124,10 +122,8 @@ namespace Unison.Uwp.Services.WhatsApp
             _chatRows = chatRows ?? throw new ArgumentNullException(nameof(chatRows));
             _syncWork = syncWork ?? throw new ArgumentNullException(nameof(syncWork));
             _historyRequests = historyRequests ?? throw new ArgumentNullException(nameof(historyRequests));
-            _productPolicy = productPolicy ?? throw new ArgumentNullException(nameof(productPolicy));
             _selfProfile = selfProfile ?? throw new ArgumentNullException(nameof(selfProfile));
             _startupHost.BindSelfProfile(_selfAccount.ReadProfileAccount, _selfAccount.IsOwnPhoneEchoLabel);
-            _usyncGate = usyncGate ?? throw new ArgumentNullException(nameof(usyncGate));
             JidAlias = jidAlias ?? throw new ArgumentNullException(nameof(jidAlias));
             JidAlias.BindSelf(() => _authSlot.Current?.Me?.Id, () => _authSlot.Current?.Me?.Lid, () => CurrentUserPhone);
             JidAlias.Changed += (s, e) => _chatRows.Invalidate();

@@ -33,8 +33,10 @@ namespace Unison.Uwp.Services.WhatsApp
             SelfAccountReader selfAccount,
             IAppVisibility appVisibility,
             SelfIdentityAliases selfAliases,
-            ContactLabelDecisionLog contactLabelLog)
+            ContactLabelDecisionLog contactLabelLog,
+            ConnectionHealthHost health)
         {
+            Health = health ?? throw new ArgumentNullException(nameof(health));
             SelfAliases = selfAliases ?? throw new ArgumentNullException(nameof(selfAliases));
             ContactLabelLog = contactLabelLog ?? throw new ArgumentNullException(nameof(contactLabelLog));
             AppVisibility = appVisibility ?? throw new ArgumentNullException(nameof(appVisibility));
@@ -98,5 +100,7 @@ namespace Unison.Uwp.Services.WhatsApp
         public SelfIdentityAliases SelfAliases { get; }
 
         public ContactLabelDecisionLog ContactLabelLog { get; }
+
+        public ConnectionHealthHost Health { get; }
     }
 }
