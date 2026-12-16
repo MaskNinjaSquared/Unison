@@ -284,6 +284,13 @@ namespace Unison.Core.Contracts.WhatsApp
             bool viewerIsGroupAdmin);
 
         /// <summary>
+        /// Edit one of our own text messages for everyone (protocol MessageEdit). Applies the
+        /// new text locally after the send succeeds. Throws when the send fails; no-ops when
+        /// the message is no longer editable or the text did not change.
+        /// </summary>
+        Task EditMessageAsync(string chatJid, ChatMessage message, string newText);
+
+        /// <summary>
         /// Local message pin / unpin onto the timeline and SQLite (pending hold when the
         /// body is not resident yet). Used by send-pin and inbound pin-in-chat.
         /// </summary>

@@ -372,6 +372,18 @@
   <data name="ChatDetail_ReplyMessage" xml:space="preserve">
     <value>Ответить</value>
   </data>
+  <data name="ChatDetail_EditMessage" xml:space="preserve">
+    <value>Изменить</value>
+  </data>
+  <data name="ChatDetail_EditingMessage.Text" xml:space="preserve">
+    <value>Изменить сообщение</value>
+  </data>
+  <data name="ChatDetail_EditSendFailed" xml:space="preserve">
+    <value>Не удалось изменить сообщение.</value>
+  </data>
+  <data name="ChatDetail_EditWindowExpired" xml:space="preserve">
+    <value>Это сообщение больше нельзя изменить.</value>
+  </data>
   <data name="ChatDetail_PinFor24Hours" xml:space="preserve">
     <value>Закрепить на 24 ч.</value>
   </data>

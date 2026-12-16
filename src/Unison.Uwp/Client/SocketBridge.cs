@@ -2182,6 +2182,32 @@ namespace Unison.Uwp.Client
             return SendAsync(jid, new DeleteContent(key), null);
         }
 
+        public Task<string> SendEditMessageAsync(
+            string jid,
+            global::Proto.MessageKey targetKey,
+            string newText)
+        {
+            if (targetKey == null || string.IsNullOrWhiteSpace(targetKey.Id))
+            {
+                throw new ArgumentException("A valid target message key is required", nameof(targetKey));
+            }
+
+            if (string.IsNullOrEmpty(newText))
+            {
+                throw new ArgumentException("Edited text is required", nameof(newText));
+            }
+
+            var key = new MessageEnvelopeKey
+            {
+                Id = targetKey.Id,
+                RemoteJid = string.IsNullOrEmpty(targetKey.RemoteJid) ? jid : targetKey.RemoteJid,
+                FromMe = targetKey.FromMe,
+                Participant = targetKey.Participant
+            };
+
+            return SendAsync(jid, new EditContent(key, newText), null);
+        }
+
         public Task<string> SendReactionMessageAsync(
             string jid,
             global::Proto.MessageKey targetKey,

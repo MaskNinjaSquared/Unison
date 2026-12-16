@@ -174,6 +174,9 @@ namespace Unison.Core.ViewModels
                     IsDeleteGroupChat,
                     _viewerIsGroupAdmin,
                     DateTime.UtcNow));
+            EditCommand = new RelayCommand(
+                () => EditRequested?.Invoke(this, EventArgs.Empty),
+                () => MessageEditEligibility.CanEdit(Model, DateTime.UtcNow));
 
             PlayPauseAudioCommand = new RelayCommand(
                 () => AudioPlayPauseRequested?.Invoke(this, EventArgs.Empty),
@@ -263,6 +266,7 @@ namespace Unison.Core.ViewModels
                 name == nameof(ChatMessage.Kind))
             {
                 (CopyCommand as RelayCommand)?.RaiseCanExecuteChanged();
+                (EditCommand as RelayCommand)?.RaiseCanExecuteChanged();
                 RaiseCore(nameof(ReplyDockPreviewText));
             }
 
@@ -270,11 +274,13 @@ namespace Unison.Core.ViewModels
                 name == nameof(ChatMessage.IsRevoked) ||
                 name == nameof(ChatMessage.Id) ||
                 name == nameof(ChatMessage.Timestamp) ||
+                name == nameof(ChatMessage.Status) ||
                 name == nameof(ChatMessage.RemoteJid))
             {
                 (DeleteCommand as RelayCommand)?.RaiseCanExecuteChanged();
                 (DeleteForMeCommand as RelayCommand)?.RaiseCanExecuteChanged();
                 (DeleteForEveryoneCommand as RelayCommand)?.RaiseCanExecuteChanged();
+                (EditCommand as RelayCommand)?.RaiseCanExecuteChanged();
                 (ViewDeletedContentCommand as RelayCommand)?.RaiseCanExecuteChanged();
             }
 
@@ -539,7 +545,12 @@ namespace Unison.Core.ViewModels
         /// <summary>Delete for everyone — FAQ window + own / group-admin rules.</summary>
         public ICommand DeleteForEveryoneCommand { get; }
 
+        /// <summary>Edit this bubble's text for everyone. The conversation opens the composer in edit mode.</summary>
+        public ICommand EditCommand { get; }
+
         public event EventHandler ReplyRequested;
+
+        public event EventHandler EditRequested;
 
         public event EventHandler CallBackRequested;
 

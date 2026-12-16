@@ -39,6 +39,8 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
 
         public bool CanSendDeleteForEveryone => _sessions.Socket != null;
 
+        public bool CanSendEdit => _sessions.Socket != null;
+
         public bool CanSendReaction => _sessions.Socket != null;
 
         public Task PresenceSubscribeAsync(string jid)
@@ -108,6 +110,17 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
             }
 
             return socket.SendDeleteMessageAsync(chatJid, targetKey);
+        }
+
+        public Task SendEditAsync(string chatJid, MessageKey targetKey, string newText)
+        {
+            IWhatsAppSocket socket = _sessions.Socket;
+            if (socket == null)
+            {
+                throw new InvalidOperationException("Not connected: the message edit was not sent.");
+            }
+
+            return socket.SendEditMessageAsync(chatJid, targetKey, newText);
         }
 
         public Task SendReactionMessageAsync(string chatJid, MessageKey targetKey, string emoji)

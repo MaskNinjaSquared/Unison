@@ -2380,6 +2380,18 @@ namespace Unison.WhatsAppClient.Messages
                 return;
             }
 
+            await ApplyEditToMessageAsync(canonical, target, newText).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Rewrites <paramref name="target"/> in place, persists it and refreshes the open chat
+        /// and preview. Shared by incoming edits and our own sent edits.
+        /// </summary>
+        private async Task<bool> ApplyEditToMessageAsync(string canonical, ChatMessage target, string newText)
+        {
+            ChatMessageCache cache = _chatState.MessagesByChat;
+            string targetMessageId = target.Id;
+
             bool applied = false;
             await _boundMutations.RunAsync(() =>
             {
@@ -2389,7 +2401,7 @@ namespace Unison.WhatsAppClient.Messages
             if (!applied)
             {
                 _diagnostics?.Write("edit", "not-applicable", "id=" + targetMessageId + "; kind=" + target.Kind);
-                return;
+                return false;
             }
 
             _diagnostics?.Write("edit", "applied", "id=" + targetMessageId + "; kind=" + target.Kind);
@@ -2419,6 +2431,8 @@ namespace Unison.WhatsAppClient.Messages
             {
                 await RefreshChatPreviewFromMessageAsync(canonical, target).ConfigureAwait(false);
             }
+
+            return true;
         }
 
         private async Task HoldEditForMissingOriginalAsync(string chatJid, string targetMessageId, string newText)
@@ -2842,6 +2856,97 @@ namespace Unison.WhatsAppClient.Messages
             }
 
             await ApplyIncomingRevocationAsync(canonical, request.MessageId).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public Task EditMessageAsync(string chatJid, ChatMessage message, string newText)
+        {
+            if (!MessageEditEligibility.CanEdit(message, DateTime.UtcNow) ||
+                string.IsNullOrWhiteSpace(newText) ||
+                string.Equals(message.Content, newText, StringComparison.Ordinal))
+            {
+                return Task.CompletedTask;
+            }
+
+            return EditMessageAsync(MessageTargetRequestMapper.ToEdit(chatJid, message, newText));
+        }
+
+        /// <inheritdoc />
+        public async Task EditMessageAsync(EditMessageRequest request)
+        {
+            if (request == null ||
+                string.IsNullOrWhiteSpace(request.MessageId) ||
+                !request.IsFromMe ||
+                string.IsNullOrWhiteSpace(request.NewText))
+            {
+                return;
+            }
+
+            if (!MessageEditEligibility.IsWithinEditWindow(request.TimestampUtc, DateTime.UtcNow))
+            {
+                _diagnostics?.Write("edit", "send-skipped", "outside window; id=" + request.MessageId);
+                return;
+            }
+
+            await _resolveConnection().EnsureConnectedAsync().ConfigureAwait(false);
+
+            if (_wire == null || !_wire.CanSendEdit)
+            {
+                throw new InvalidOperationException("Not connected: the message edit was not sent.");
+            }
+
+            string canonical = _jids.GetCanonicalJid(
+                string.IsNullOrWhiteSpace(request.ChatJid) ? request.RemoteJid : request.ChatJid);
+            if (string.IsNullOrWhiteSpace(canonical))
+            {
+                return;
+            }
+
+            var key = new MessageKey
+            {
+                RemoteJid = string.IsNullOrWhiteSpace(request.RemoteJid)
+                    ? canonical
+                    : JidHelper.Normalize(request.RemoteJid),
+                FromMe = true,
+                Id = request.MessageId
+            };
+
+            try
+            {
+                await _wire.SendEditAsync(canonical, key, request.NewText).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MessageFacade] edit failed for " + request.MessageId + ": " + ex.Message);
+                _diagnostics?.RecordException(
+                    "messages",
+                    "edit-send-failed",
+                    ex,
+                    "messageId=" + request.MessageId + "; chatJid=" + canonical);
+                throw;
+            }
+
+            _diagnostics?.Write("edit", "sent", "id=" + request.MessageId);
+
+            ChatMessage target;
+            AliasLinkedMessageFind.TryFind(
+                _chatState.MessagesByChat,
+                GetAliasCacheKeys(canonical),
+                request.MessageId,
+                out _,
+                out target);
+            if (target == null)
+            {
+                target = await FindPersistedMessageAsync(canonical, request.MessageId).ConfigureAwait(false);
+            }
+
+            if (target == null)
+            {
+                _diagnostics?.Write("edit", "sent-original-missing", "id=" + request.MessageId);
+                return;
+            }
+
+            await ApplyEditToMessageAsync(canonical, target, request.NewText).ConfigureAwait(false);
         }
 
         private static long ToUnixSeconds(DateTime timestamp)

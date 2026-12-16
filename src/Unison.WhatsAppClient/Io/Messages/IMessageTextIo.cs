@@ -8,5 +8,8 @@ namespace Unison.WhatsAppClient.Io.Messages
     public interface IMessageTextIo
     {
         Task<ChatMessageDto> SendTextAsync(SendTextRequest request);
+
+        /// <summary>Replaces the text of one of our own sent messages for everyone.</summary>
+        Task EditMessageAsync(EditMessageRequest request);
     }
 }

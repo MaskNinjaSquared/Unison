@@ -56,6 +56,12 @@ namespace Unison.Core.ViewModels
         {
             if (string.IsNullOrWhiteSpace(MessageText) || _activeChat == null) return;
 
+            if (_composerEdit != null)
+            {
+                await SendEditAsync();
+                return;
+            }
+
             string jid = _activeChat.JID;
             OutgoingTextMentions wire = _mentions.GetMessage();
             if (ComposerReply != null)
@@ -107,6 +113,54 @@ namespace Unison.Core.ViewModels
             finally
             {
                 _composerHeld = false;
+                IsSending = false;
+            }
+        }
+
+        /// <summary>
+        /// Sends the composer text as an edit of <see cref="ComposerEdit"/>. Edits carry plain text
+        /// only. On failure the composer stays in edit mode with the user's text.
+        /// </summary>
+        private async Task SendEditAsync()
+        {
+            ChatMessageViewModel target = _composerEdit;
+            string jid = _activeChat.JID;
+            string text = _mentions.GetMessage().Text ?? string.Empty;
+            if (string.Equals(text.Trim(), (target.Model.Content ?? string.Empty).Trim(), StringComparison.Ordinal))
+            {
+                DismissEdit();
+                return;
+            }
+
+            if (!MessageEditEligibility.CanEdit(target.Model, DateTime.UtcNow))
+            {
+                await PresentUserExceptionAsync(MessageEditException.WindowExpired(), "edit-expired");
+                return;
+            }
+
+            IsSending = true;
+            CloseMentionMenu();
+            RaiseSendMessageCanExecuteChanged();
+            LogSend("edit-start", "jid=" + jid + "; id=" + target.Model.Id + "; chars=" + text.Length);
+            try
+            {
+                await _messageService.EditMessageAsync(jid, target.Model, text);
+                DismissEdit();
+                _uiSounds?.PlayMessageSent();
+                LogSend("edit-ok", "jid=" + jid);
+            }
+            catch (UnisonUserException ex)
+            {
+                await PresentUserExceptionAsync(ex, "edit-fail");
+            }
+            catch (Exception ex)
+            {
+                await PresentUserExceptionAsync(
+                    MessageEditException.SendFailed("EditText failed: " + ex.Message, ex),
+                    "edit-fail");
+            }
+            finally
+            {
                 IsSending = false;
             }
         }

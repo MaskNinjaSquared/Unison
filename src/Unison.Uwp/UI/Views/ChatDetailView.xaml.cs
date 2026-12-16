@@ -372,6 +372,7 @@ namespace Unison.Uwp.UI.Views
         {
             e.Handled = true;
             ViewModel?.DismissReply();
+            ViewModel?.DismissEdit();
         }
 
         /// <summary>Choosing an option dismisses the bar, as a flyout item would.</summary>

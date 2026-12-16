@@ -416,6 +416,18 @@ Disabilita dopo la diagnosi: lasciarlo attivo rallenta l'app.</value>
   <data name="ChatDetail_ReplyMessage" xml:space="preserve">
     <value>Rispondi</value>
   </data>
+  <data name="ChatDetail_EditMessage" xml:space="preserve">
+    <value>Modifica</value>
+  </data>
+  <data name="ChatDetail_EditingMessage.Text" xml:space="preserve">
+    <value>Modifica messaggio</value>
+  </data>
+  <data name="ChatDetail_EditSendFailed" xml:space="preserve">
+    <value>Impossibile modificare il messaggio.</value>
+  </data>
+  <data name="ChatDetail_EditWindowExpired" xml:space="preserve">
+    <value>Questo messaggio non può più essere modificato.</value>
+  </data>
   <data name="ChatDetail_PinFor24Hours" xml:space="preserve">
     <value>Fissa per 24 ore</value>
   </data>

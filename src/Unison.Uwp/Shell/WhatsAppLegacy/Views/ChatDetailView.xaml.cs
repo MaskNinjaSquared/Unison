@@ -3947,12 +3947,14 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
         {
             e.Handled = true;
             ViewModel?.DismissReply();
+            ViewModel?.DismissEdit();
         }
 
         private void MessageActionsBar_Loaded(object sender, RoutedEventArgs e)
         {
             CopyMessageButton.Label = LocalizedStrings.Get("ChatDetail_CopyMessage", "Copy");
             ReplyMessageButton.Label = LocalizedStrings.Get("ChatDetail_ReplyMessage", "Reply");
+            EditMessageButton.Label = LocalizedStrings.Get("ChatDetail_EditMessage", "Edit");
             ForwardMessageButton.Label = LocalizedStrings.Get("ChatDetail_ForwardMessage", "Forward");
             if (DeleteMessageButton != null)
             {

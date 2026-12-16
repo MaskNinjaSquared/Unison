@@ -105,6 +105,16 @@ namespace Unison.Core.ViewModels
             }
         }
 
+        /// <summary>Edit: own text message inside the 15-minute window.</summary>
+        public bool CanEdit
+        {
+            get
+            {
+                return _message != null &&
+                       MessageEditEligibility.CanEdit(_message.Model, _utcNow());
+            }
+        }
+
         /// <summary>
         /// Points the bar at <paramref name="message"/>. The same bubble a second time clears it.
         /// </summary>
@@ -181,6 +191,7 @@ namespace Unison.Core.ViewModels
                 name == nameof(ChatMessage.IsRevoked) ||
                 name == nameof(ChatMessageViewModel.IsRevoked) ||
                 name == nameof(ChatMessage.Timestamp) ||
+                name == nameof(ChatMessage.Status) ||
                 string.IsNullOrEmpty(name))
             {
                 RaisePinAndCopy();
@@ -211,6 +222,7 @@ namespace Unison.Core.ViewModels
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanUnpin)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanDeleteForMe)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanDeleteForEveryone)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanEdit)));
         }
     }
 }

@@ -416,6 +416,18 @@ Wyłącz po zakończeniu diagnozy: pozostawienie włączonego spowalnia aplikacj
   <data name="ChatDetail_ReplyMessage" xml:space="preserve">
     <value>Odpowiedz</value>
   </data>
+  <data name="ChatDetail_EditMessage" xml:space="preserve">
+    <value>Edytuj</value>
+  </data>
+  <data name="ChatDetail_EditingMessage.Text" xml:space="preserve">
+    <value>Edytuj wiadomość</value>
+  </data>
+  <data name="ChatDetail_EditSendFailed" xml:space="preserve">
+    <value>Nie można edytować wiadomości.</value>
+  </data>
+  <data name="ChatDetail_EditWindowExpired" xml:space="preserve">
+    <value>Tej wiadomości nie można już edytować.</value>
+  </data>
   <data name="ChatDetail_PinFor24Hours" xml:space="preserve">
     <value>Przypnij na 24 godz.</value>
   </data>

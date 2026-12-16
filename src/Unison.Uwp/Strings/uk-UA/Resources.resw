@@ -431,6 +431,18 @@
   <data name="ChatDetail_ReplyMessage" xml:space="preserve">
     <value>Відповісти</value>
   </data>
+  <data name="ChatDetail_EditMessage" xml:space="preserve">
+    <value>Редагувати</value>
+  </data>
+  <data name="ChatDetail_EditingMessage.Text" xml:space="preserve">
+    <value>Редагувати повідомлення</value>
+  </data>
+  <data name="ChatDetail_EditSendFailed" xml:space="preserve">
+    <value>Не вдалося відредагувати повідомлення.</value>
+  </data>
+  <data name="ChatDetail_EditWindowExpired" xml:space="preserve">
+    <value>Це повідомлення більше не можна редагувати.</value>
+  </data>
   <data name="ChatDetail_PinFor24Hours" xml:space="preserve">
     <value>Закріпити на 24 год.</value>
   </data>
