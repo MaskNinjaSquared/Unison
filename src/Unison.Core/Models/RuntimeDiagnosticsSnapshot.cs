@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 
 namespace Unison.Core.Models
@@ -85,6 +86,9 @@ namespace Unison.Core.Models
 
         /// <summary>Whether the offline tip book (or its post-flush quiet) is busy right now.</summary>
         public bool OfflineTipBusy { get; set; }
+
+        /// <summary>Lifecycle baseline lines (startup, chat open, list refresh, holds), or null.</summary>
+        public IReadOnlyList<string> LifecycleBaseline { get; set; }
 
         /// <summary>Active call id, or null when none.</summary>
         public string CallId { get; set; }
@@ -295,6 +299,20 @@ namespace Unison.Core.Models
             sb.AppendLine("  Level: " + (MemoryUsageLevel ?? "unknown"));
             sb.AppendLine("  LID cache keys / max lock wait: " + LidCacheEntries + " / " + LidCacheMaxLockWaitMs + " ms");
             sb.AppendLine("  UI hold timeouts / offline-tip busy: " + UiHoldTimeoutCount + " / " + YesNo(OfflineTipBusy));
+            sb.AppendLine();
+            sb.AppendLine("Lifecycle baseline (ms)");
+            if (LifecycleBaseline == null || LifecycleBaseline.Count == 0)
+            {
+                sb.AppendLine("  <none>");
+            }
+            else
+            {
+                foreach (string line in LifecycleBaseline)
+                {
+                    sb.AppendLine("  " + line);
+                }
+            }
+
             sb.AppendLine();
             sb.AppendLine("Media");
             sb.AppendLine("  webpSupportEnabled: " + (WebPSupportEnabled ? "true" : "false"));

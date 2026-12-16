@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Lifecycle baseline in the health report
+
+`LifecycleBaseline` (`Unison.Core/Helpers/Diagnostics`) rolls journal events up into a **Lifecycle baseline (ms)** section of the runtime health dump: startup phase times, quiet waits, chat-open SQL / seed / rendered, mark-read receipts, `refresh-visible` build / total / incomplete, watchdog stalls, and UI hold timeouts per kind and gate. New page [Lifecycle baseline](Lifecycle-Baseline) has the capture run, the first desktop baseline, findings (SQL is not the bottleneck; the offline-tip gate is) and the ordered next tasks. Diagnostics only; no behaviour change.
+
 ## Background picture batch yields to chat open
 
 `ChatAvatarPolicy`'s background batch now waits on the new `UiWorkKind.AvatarBatch` (timeline gate, 12 s ceiling, sticky per batch) before each fetch, so CDN traffic stops competing with a chat's first paint. It pauses in place instead of deferring, because the deferred-avatar retry is capped and disabled on the lowest tier. Visible requests, including the opening chat's own picture, are unchanged. Behaviour change; check on Mobile: open chats while the "Carregando fotos" batch runs.

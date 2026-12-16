@@ -8,6 +8,7 @@
 * [UI and shell](UI-and-Shell)
 * [Coding standards](Coding-Standards)
 * [UI work scheduling](Ui-Work-Scheduling)
+* [Lifecycle baseline](Lifecycle-Baseline)
 * [Adding languages](Adding-Languages)
 * [Migration](Migration)
 * [WhatsAppService extraction](WhatsAppService-Extraction)

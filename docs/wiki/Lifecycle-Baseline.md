@@ -1,0 +1,66 @@
+# Lifecycle baseline
+
+Numbers for app lifecycle work (startup, chat open, list refresh, background enrichment, calls). Big changes to scheduling, the chat list or SQLite wait for evidence here, not for feel.
+
+## How to capture
+
+The diagnostics report (save or export from the app's diagnostics settings) prints a **Lifecycle baseline (ms)** section. `LifecycleBaseline` (`Unison.Core/Helpers/Diagnostics`) rolls these journal events up as they are written:
+
+| Line | Source events | Meaning |
+|---|---|---|
+| `startup:` | `startup-phase` `<phase>:end` `elapsedMs` | Last wall time per startup phase (groups, names, photos…) |
+| `quiet-wait:` | `startup-phase` `quiet-wait` `waitedMs` | How often and how long startup waited for a quiet socket |
+| `chat-open:` | `chat-open` `load-begin` → `load-sql` / `load-seed` → `rendered` | SQL read, timeline seed, and `load-begin` to first paint |
+| `mark-read receipts:` | any `chat-open` line with `receiptMs` | Network half of mark-read (off the UI path) |
+| `refresh-visible:` | `chat-list-lifecycle` `refresh-visible-exit` | List projection build / total, and how many passes ended `incomplete` |
+| `ui-watchdog:` | `ui-watchdog` `ui-stall` / `ui-slow-work` | UI thread stalls and slow dispatcher work |
+| `ui-hold timeouts:` | `ui-hold` `ui-hold-timeout` | Per `kind/gate`: which holds ran into their ceiling |
+
+Counts and maxima cover the whole process; medians cover the last 64 samples.
+
+Capture run, same every time:
+
+1. Kill the app. Cold start, wait for "synced" (the "Updating…" header clears).
+2. Open three chats: one big group with unread, one small group, one 1:1. Go back to the list after each one.
+3. Scroll the list top to bottom once.
+4. One call of about 60 s (when measuring calls).
+5. Save the report. Paste the **Lifecycle baseline** section and the **Memory** block.
+
+Record device, tier and build with each row.
+
+## Baseline
+
+### Desktop dev machine, 2026-12-16 (debug, `mobile=False`)
+
+Read by hand from a runtime dump (before the summary section existed).
+
+| Metric | Value | Target |
+|---|---|---|
+| Chat open: SQL / seed / rendered | big group (50 rows): 44 / 48 / ~59 ms; small group: 14 / 29 / ~42 ms | `rendered` steady; no tip storm after open |
+| Mark-read receipts (232 unread) | 1577 ms, off the UI path | — |
+| UI hold timeouts | 42, mostly `TipSlice/offline-tip` (`list-chunk`, `offline-tip-heal`, `chat-open`), 8 s each | Near zero once the socket is synced |
+| Offline-tip busy after the last history sync | still busy about 5.5 min later | Clears shortly after replay |
+| Background groups listing IQ | 1951 ms, still running during chat open | Does not compete with chat open |
+| List container churn | `container-changing` past n=1300 with 272 rows visible; GC 62 → 228 MB | No container storm under a quiet sync |
+| `refresh-visible` / `ui-slow-work` | not in this trace | No `ui-slow-work` > 300 ms bursts with a chat open |
+
+### Windows 10 Mobile
+
+Not captured yet. Same run as above.
+
+## Findings
+
+- **SQL is not the bottleneck.** Chat-open SQL is 14–44 ms and seed 29–48 ms. SQLite writer / WAL work has no evidence behind it and stays parked.
+- **The real stall is the offline-tip gate.** It stays busy minutes after replay, and every `TipSlice` hold behind it (list chunk, tip heal, chat open) waits the full 8 s ceiling. Fix that before any chat-open job cancel or LIFO lane.
+- **List churn costs memory.** Container recycling ran past 1300 events with 272 visible rows, with a GC jump to 228 MB at the same time.
+- The background picture batch now waits for chat open (`UiWorkKind.AvatarBatch`); the next capture should show whether `AvatarBatch/timeline` timeouts appear.
+
+## Next tasks, in order
+
+Each task is self-contained. "Cheap" means safe on a cheaper model; "Strong" needs a stronger model or a human design pass.
+
+1. **Human — Windows 10 Mobile capture:** run the capture above on the phone, then paste the summary into the Mobile row.
+2. **Cheap — calls row:** count `ui-stall`, `ui-slow-work` and `ui-hold-timeout` while a call is active. Add `LifecycleBaseline.SetCallActive(bool)` and print `during-call:` counts; feed it from the place `CallRuntimeDiagnostics.Phase` changes (`CallFacade`). Tests first in `LifecycleBaselineTests`.
+3. **Strong — offline-tip gate:** find why `OfflineTipBusy` stays true minutes after the last history sync (`OfflineReplayTips` / tip book quiet window). Read-only first; do not touch the incoming pump or health timers.
+4. **Strong — list container churn:** why `container-changing` passes 1300 with 272 rows visible during tip reconcile, and the GC jump that comes with it.
+5. **Parked until 3 and 4 have numbers:** chat-open job cancel, LIFO picture lane, SQLite writer.
