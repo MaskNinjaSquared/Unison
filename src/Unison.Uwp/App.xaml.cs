@@ -259,7 +259,26 @@ namespace Unison.Uwp
             services.AddSingleton(_ => new AuthStore());
             services.AddSingleton<IAuthPersistence>(sp => sp.GetRequiredService<AuthStore>());
             services.AddSingleton<IKeyStore>(_ => new FileKeyStore());
-            services.AddSingleton<IMessageStore, MessageStore>();
+            services.AddSingleton<IMessageStore>(sp =>
+            {
+                // Same gate as WhatsAppService.Log (Conditional DEBUG + VerboseLog); cannot
+                // bind that method to Action because of [Conditional("DEBUG")].
+                Action<string> log = null;
+#if DEBUG
+                log = line =>
+                {
+                    if (VerboseLog.IsEnabled)
+                    {
+                        System.Diagnostics.Debug.WriteLine(line);
+                    }
+                };
+#endif
+                return new MessageStore(
+                    sp.GetRequiredService<IAppDataPaths>(),
+                    sp.GetRequiredService<ILocalSettings>(),
+                    sp.GetRequiredService<IRuntimeDiagnostics>(),
+                    log);
+            });
             services.AddSingleton<IPersonStore, PersonStore>();
             services.AddSingleton<IGroupRosterStore>(sp =>
                 new GroupRosterStore(

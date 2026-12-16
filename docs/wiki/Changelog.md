@@ -2,6 +2,10 @@
 
 Newest first.
 
+## MessageStore ports (S4 step 1)
+
+`MessageStore` still uses WinRT `StorageFolder` / `FileIO`, but no longer reaches `LocalSettingsAccess.Current`, `RuntimeDiagnosticsService.Instance` or `WhatsAppService.Log`. It takes `IAppDataPaths`, `ILocalSettings`, `IRuntimeDiagnostics` and an optional `Action<string>` log (DEBUG + VerboseLog, same gate as before). Behaviour unchanged. Next: System.IO over `IAppDataPaths` (S4 step 2) — not in this commit.
+
 ## Media cache leaves UWP
 
 `MediaCacheService` moved to `Unison.WhatsAppClient/Helpers/Messages`. It finds `LocalFolder/MediaCache/{Images,Audio,Documents,Video,VideoPosters}` through `IAppDataPaths` and reads/writes with `System.IO`. Same file names and `ms-appdata` URIs; empty files are still skipped on lookup. The UWP audio transcoder opens the audio folder via `StorageFolder.GetFolderFromPathAsync` on `LocalFolderPath`. Check on Mobile/PC: open an already-downloaded image/audio/video; download a new attachment.

@@ -13,8 +13,6 @@ using Unison.Core.Contracts;
 using Unison.Core.Helpers;
 using Unison.Core.Models;
 using Unison.Uwp.Helpers;
-using Unison.Uwp.Services;
-using Unison.Uwp.Services.WhatsApp;
 using Unison.WhatsAppClient.Helpers;
 
 namespace Unison.Uwp.Data
@@ -90,6 +88,23 @@ namespace Unison.Uwp.Data
         private readonly List<string> _cacheOrder = new List<string>();
         private const int MAX_CACHED_CHATS = 2;
 
+        private readonly IAppDataPaths _paths;
+        private readonly ILocalSettings _settings;
+        private readonly IRuntimeDiagnostics _diagnostics;
+        private readonly Action<string> _log;
+
+        public MessageStore(
+            IAppDataPaths paths,
+            ILocalSettings settings,
+            IRuntimeDiagnostics diagnostics,
+            Action<string> log = null)
+        {
+            _paths = paths ?? throw new ArgumentNullException(nameof(paths));
+            _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+            _diagnostics = diagnostics ?? throw new ArgumentNullException(nameof(diagnostics));
+            _log = log ?? (_ => { });
+        }
+
         /// <summary>
         /// Libera o cache de mensagens da memoria. Chamado pelo monitor de memoria
         /// quando o app se aproxima do limite do aparelho.
@@ -133,13 +148,13 @@ namespace Unison.Uwp.Data
             {
                 await OpenOrCreateCurrentEpochAsync().ConfigureAwait(false);
                 _initialized = true;
-                WhatsAppService.Log(
-                    $"[MessageStore] Initialized. syncId={_syncId} path={_messagesFolder.Path}");
+                _log(
+                    $"[MessageStore] Initialized. syncId={_syncId} path={_messagesFolder.Path} local={_paths.LocalFolderPath}");
                 ScheduleOrphanEpochCleanup();
             }
             catch (Exception ex)
             {
-                WhatsAppService.Log($"[MessageStore] Failed to initialize: {ex.Message}");
+                _log($"[MessageStore] Failed to initialize: {ex.Message}");
                 throw;
             }
         }
@@ -154,7 +169,7 @@ namespace Unison.Uwp.Data
             string syncId = null;
             try
             {
-                syncId = LocalSettingsAccess.Current.Get<string>(LocalSettingsConstants.MessageStoreSyncId);
+                syncId = _settings.Get<string>(LocalSettingsConstants.MessageStoreSyncId);
             }
             catch
             {
@@ -167,7 +182,7 @@ namespace Unison.Uwp.Data
             if (createdNew)
             {
                 syncId = Guid.NewGuid().ToString("N");
-                LocalSettingsAccess.Current.Set(LocalSettingsConstants.MessageStoreSyncId, syncId);
+                _settings.Set(LocalSettingsConstants.MessageStoreSyncId, syncId);
 
                 // Upgrade path: leave legacy JSON behind and refill from WhatsApp history.
                 if (hadLegacy)
@@ -221,18 +236,18 @@ namespace Unison.Uwp.Data
             return false;
         }
 
-        private static void MarkForceHistoryRepair(string reason)
+        private void MarkForceHistoryRepair(string reason)
         {
             try
             {
-                LocalSettingsAccess.Current.Set(LocalSettingsConstants.MessageStoreForceHistoryRepair, true);
-                LocalSettingsAccess.Current.Set(LocalSettingsConstants.LastFullHistoryRepairCompletedUtc, "");
-                WhatsAppService.Log(
+                _settings.Set(LocalSettingsConstants.MessageStoreForceHistoryRepair, true);
+                _settings.Set(LocalSettingsConstants.LastFullHistoryRepairCompletedUtc, "");
+                _log(
                     $"[MessageStore] Force history repair armed ({reason}); legacy store will be deleted, not migrated.");
             }
             catch (Exception ex)
             {
-                WhatsAppService.Log($"[MessageStore] Failed to arm history repair: {ex.Message}");
+                _log($"[MessageStore] Failed to arm history repair: {ex.Message}");
             }
         }
 
@@ -254,7 +269,7 @@ namespace Unison.Uwp.Data
                         string keepId = null;
                         try
                         {
-                            keepId = LocalSettingsAccess.Current.Get<string>(
+                            keepId = _settings.Get<string>(
                                 LocalSettingsConstants.MessageStoreSyncId);
                         }
                         catch
@@ -271,12 +286,12 @@ namespace Unison.Uwp.Data
                         try
                         {
                             await folder.DeleteAsync(StorageDeleteOption.PermanentDelete);
-                            WhatsAppService.Log(
+                            _log(
                                 $"[MessageStore] Deleted orphan epoch folder: {folder.Name}");
                         }
                         catch (Exception ex)
                         {
-                            WhatsAppService.Log(
+                            _log(
                                 $"[MessageStore] Orphan epoch delete deferred ({folder.Name}): {ex.Message}");
                         }
                     }
@@ -285,7 +300,7 @@ namespace Unison.Uwp.Data
                 }
                 catch (Exception ex)
                 {
-                    WhatsAppService.Log($"[MessageStore] Orphan cleanup failed: {ex.Message}");
+                    _log($"[MessageStore] Orphan cleanup failed: {ex.Message}");
                 }
             });
         }
@@ -308,11 +323,11 @@ namespace Unison.Uwp.Data
                 try
                 {
                     await folder.DeleteAsync(StorageDeleteOption.PermanentDelete);
-                    WhatsAppService.Log($"[MessageStore] Deleted legacy folder: {folderName}");
+                    _log($"[MessageStore] Deleted legacy folder: {folderName}");
                 }
                 catch (Exception ex)
                 {
-                    WhatsAppService.Log(
+                    _log(
                         $"[MessageStore] Legacy folder delete deferred ({folderName}): {ex.Message}");
                 }
             }
@@ -328,11 +343,11 @@ namespace Unison.Uwp.Data
                 try
                 {
                     await file.DeleteAsync(StorageDeleteOption.PermanentDelete);
-                    WhatsAppService.Log($"[MessageStore] Deleted legacy file: {name}");
+                    _log($"[MessageStore] Deleted legacy file: {name}");
                 }
                 catch (Exception ex)
                 {
-                    WhatsAppService.Log(
+                    _log(
                         $"[MessageStore] Legacy file delete deferred ({name}): {ex.Message}");
                 }
             }
@@ -455,7 +470,7 @@ namespace Unison.Uwp.Data
                     CreationCollisionOption.OpenIfExists);
                 await FileIO.AppendTextAsync(file, builder.ToString());
 
-                RuntimeDiagnosticsService.Instance.Write(
+                _diagnostics.Write(
                     "messages",
                     "incoming-journal-appended",
                     "count=" + pending.Count);
@@ -468,7 +483,7 @@ namespace Unison.Uwp.Data
                 }
                 ScheduleIncomingJournalFlush();
 
-                RuntimeDiagnosticsService.Instance.RecordException(
+                _diagnostics.RecordException(
                     "messages",
                     "incoming-journal-append-failed",
                     ex,
@@ -594,7 +609,7 @@ namespace Unison.Uwp.Data
                     await FileIO.WriteTextAsync(file, string.Join("\n", kept) + "\n");
                 }
 
-                RuntimeDiagnosticsService.Instance.Write(
+                _diagnostics.Write(
                     "messages",
                     "incoming-journal-compacted",
                     "removed=" + ids.Count + "; remaining=" + kept.Count);
@@ -631,7 +646,7 @@ namespace Unison.Uwp.Data
             }
             catch (Exception ex)
             {
-                WhatsAppService.Log($"[MessageStore] Failed to save outgoing outbox item {message?.Id}: {ex.Message}");
+                _log($"[MessageStore] Failed to save outgoing outbox item {message?.Id}: {ex.Message}");
             }
             finally
             {
@@ -755,7 +770,7 @@ namespace Unison.Uwp.Data
                 {
                     messages[existingIndex] = MergeMessagePreferEnrichment(messages[existingIndex], message);
                     await SaveMessagesInternalAsync(fileName, messages);
-                    WhatsAppService.Log($"[MessageStore] Updated message {message.Id} for {chatJid}");
+                    _log($"[MessageStore] Updated message {message.Id} for {chatJid}");
                     return;
                 }
 
@@ -774,12 +789,12 @@ namespace Unison.Uwp.Data
                     }
                     
                     await SaveMessagesInternalAsync(fileName, messages);
-                    WhatsAppService.Log($"[MessageStore] Saved {messages.Count} total messages for {chatJid}");
+                    _log($"[MessageStore] Saved {messages.Count} total messages for {chatJid}");
                 }
             }
             catch (Exception ex)
             {
-                WhatsAppService.Log($"[MessageStore] Failed to save message: {ex.Message}");
+                _log($"[MessageStore] Failed to save message: {ex.Message}");
             }
             finally
             {
@@ -844,11 +859,11 @@ namespace Unison.Uwp.Data
                 }
                 
                 await SaveMessagesInternalAsync(fileName, existingMessages);
-                WhatsAppService.Log($"[MessageStore] Saved {existingMessages.Count} total messages for {chatJid}");
+                _log($"[MessageStore] Saved {existingMessages.Count} total messages for {chatJid}");
             }
             catch (Exception ex)
             {
-                WhatsAppService.Log($"[MessageStore] Failed to save messages batch: {ex.Message}");
+                _log($"[MessageStore] Failed to save messages batch: {ex.Message}");
             }
             finally
             {
@@ -873,12 +888,12 @@ namespace Unison.Uwp.Data
                 if (removed > 0)
                 {
                     await SaveMessagesInternalAsync(fileName, messages);
-                    WhatsAppService.Log($"[MessageStore] Removed {removed} instance(s) of message {messageId} from {chatJid}");
+                    _log($"[MessageStore] Removed {removed} instance(s) of message {messageId} from {chatJid}");
                 }
             }
             catch (Exception ex)
             {
-                WhatsAppService.Log($"[MessageStore] Failed to delete message {messageId} from {chatJid}: {ex.Message}");
+                _log($"[MessageStore] Failed to delete message {messageId} from {chatJid}: {ex.Message}");
             }
             finally
             {
@@ -903,12 +918,12 @@ namespace Unison.Uwp.Data
                 int safeSkip = Math.Max(0, skip);
                 int safeTake = Math.Max(0, take);
                 var segment = allMessages.Skip(safeSkip).Take(safeTake).ToList();
-                WhatsAppService.Log($"[MessageStore] Loaded page of {segment.Count} messages (skip={safeSkip}, take={safeTake}, total={allMessages.Count}) for {chatJid}");
+                _log($"[MessageStore] Loaded page of {segment.Count} messages (skip={safeSkip}, take={safeTake}, total={allMessages.Count}) for {chatJid}");
                 return segment;
             }
             catch (Exception ex)
             {
-                WhatsAppService.Log($"[MessageStore] Failed to load paged messages: {ex.Message}");
+                _log($"[MessageStore] Failed to load paged messages: {ex.Message}");
                 return new List<ChatMessage>();
             }
         }
@@ -935,7 +950,7 @@ namespace Unison.Uwp.Data
             }
             catch (Exception ex)
             {
-                WhatsAppService.Log($"[MessageStore] Failed to load pinned messages: {ex.Message}");
+                _log($"[MessageStore] Failed to load pinned messages: {ex.Message}");
                 return new List<ChatMessage>();
             }
         }
@@ -954,7 +969,7 @@ namespace Unison.Uwp.Data
             }
             catch (Exception ex)
             {
-                WhatsAppService.Log($"[MessageStore] Failed to find message {messageId}: {ex.Message}");
+                _log($"[MessageStore] Failed to find message {messageId}: {ex.Message}");
                 return null;
             }
         }
@@ -970,12 +985,12 @@ namespace Unison.Uwp.Data
             {
                 var fileName = SanitizeFileName(chatJid) + ".json";
                 var messages = await LoadMessagesInternalAsync(fileName);
-                WhatsAppService.Log($"[MessageStore] Loaded {messages.Count} messages for {chatJid}");
+                _log($"[MessageStore] Loaded {messages.Count} messages for {chatJid}");
                 return new List<ChatMessage>(messages);
             }
             catch (Exception ex)
             {
-                WhatsAppService.Log($"[MessageStore] Failed to load messages: {ex.Message}");
+                _log($"[MessageStore] Failed to load messages: {ex.Message}");
                 return new List<ChatMessage>();
             }
         }
@@ -990,10 +1005,10 @@ namespace Unison.Uwp.Data
             await _writeLock.WaitAsync();
             try
             {
-                WhatsAppService.Log($"[MessageStore] Saving chats to: {_storeRoot.Path}\\{CHATS_FILE}");
+                _log($"[MessageStore] Saving chats to: {_storeRoot.Path}\\{CHATS_FILE}");
                 var chatList = chats?.ToList() ?? new List<ChatItem>();
                 var json = await SerializeJsonAsync(chatList);
-                WhatsAppService.Log($"[MessageStore] Persisting {chatList.Count} chats to disk...");
+                _log($"[MessageStore] Persisting {chatList.Count} chats to disk...");
                 
                 var bytes = System.Text.Encoding.UTF8.GetBytes(json);
                 var tempFile = await _storeRoot.CreateFileAsync(CHATS_TEMP_FILE, CreationCollisionOption.ReplaceExisting);
@@ -1020,11 +1035,11 @@ namespace Unison.Uwp.Data
 
                 var savedFile = await _storeRoot.GetFileAsync(CHATS_FILE);
                 var savedProps = await savedFile.GetBasicPropertiesAsync();
-                WhatsAppService.Log($"[MessageStore] Saved {chatList.Count} chats successfully ({savedProps.Size} bytes written to {savedFile.Path})");
+                _log($"[MessageStore] Saved {chatList.Count} chats successfully ({savedProps.Size} bytes written to {savedFile.Path})");
             }
             catch (Exception ex)
             {
-                WhatsAppService.Log($"[MessageStore] Failed to save chats: {ex.GetType().Name}: {ex.Message}");
+                _log($"[MessageStore] Failed to save chats: {ex.GetType().Name}: {ex.Message}");
             }
             finally
             {
@@ -1041,7 +1056,7 @@ namespace Unison.Uwp.Data
 
             try
             {
-                WhatsAppService.Log($"[MessageStore] Looking for chats file in: {_storeRoot.Path}");
+                _log($"[MessageStore] Looking for chats file in: {_storeRoot.Path}");
 
                 var primaryChats = await TryReadChatsFromFileAsync(CHATS_FILE, "primary");
                 if (primaryChats != null)
@@ -1052,7 +1067,7 @@ namespace Unison.Uwp.Data
                 var backupChats = await TryReadChatsFromFileAsync(CHATS_BACKUP_FILE, "backup");
                 if (backupChats != null)
                 {
-                    WhatsAppService.Log($"[MessageStore] Recovered {backupChats.Count} chats from backup file");
+                    _log($"[MessageStore] Recovered {backupChats.Count} chats from backup file");
                     try
                     {
                         var backupFile = await _storeRoot.GetFileAsync(CHATS_BACKUP_FILE);
@@ -1060,17 +1075,17 @@ namespace Unison.Uwp.Data
                     }
                     catch (Exception exRestore)
                     {
-                        WhatsAppService.Log($"[MessageStore] Failed to restore primary chats file from backup: {exRestore.Message}");
+                        _log($"[MessageStore] Failed to restore primary chats file from backup: {exRestore.Message}");
                     }
                     return backupChats;
                 }
 
-                WhatsAppService.Log("[MessageStore] No valid chats file found (primary and backup unavailable/invalid)");
+                _log("[MessageStore] No valid chats file found (primary and backup unavailable/invalid)");
                 return new List<ChatItem>();
             }
             catch (Exception ex)
             {
-                WhatsAppService.Log($"[MessageStore] Failed to load chats: {ex.GetType().Name}: {ex.Message}");
+                _log($"[MessageStore] Failed to load chats: {ex.GetType().Name}: {ex.Message}");
                 return new List<ChatItem>();
             }
         }
@@ -1167,12 +1182,12 @@ namespace Unison.Uwp.Data
                     .Select(g => g.First())
                     .ToList();
 
-                WhatsAppService.Log($"[MessageStore] Recovered {recovered.Count} chats from message files");
+                _log($"[MessageStore] Recovered {recovered.Count} chats from message files");
                 return recovered;
             }
             catch (Exception ex)
             {
-                WhatsAppService.Log($"[MessageStore] Failed recovering chats from message files: {ex.Message}");
+                _log($"[MessageStore] Failed recovering chats from message files: {ex.Message}");
                 return new List<ChatItem>();
             }
         }
@@ -1222,7 +1237,7 @@ namespace Unison.Uwp.Data
                 if (file != null)
                 {
                     await file.DeleteAsync();
-                    WhatsAppService.Log($"[MessageStore] Deleted messages for {chatJid}");
+                    _log($"[MessageStore] Deleted messages for {chatJid}");
                 }
 
                 var backupFile = await _messagesFolder.TryGetItemAsync(fileName + MESSAGE_BACKUP_SUFFIX) as StorageFile;
@@ -1233,7 +1248,7 @@ namespace Unison.Uwp.Data
             }
             catch (Exception ex)
             {
-                WhatsAppService.Log($"[MessageStore] Failed to delete messages: {ex.Message}");
+                _log($"[MessageStore] Failed to delete messages: {ex.Message}");
             }
         }
 
@@ -1281,7 +1296,7 @@ namespace Unison.Uwp.Data
 
                 string newSyncId = Guid.NewGuid().ToString("N");
                 // Persist before bind so concurrent orphan cleanup never deletes the new epoch.
-                LocalSettingsAccess.Current.Set(
+                _settings.Set(
                     LocalSettingsConstants.MessageStoreSyncId,
                     newSyncId);
                 await BindEpochFoldersAsync(newSyncId).ConfigureAwait(false);
@@ -1291,13 +1306,13 @@ namespace Unison.Uwp.Data
                     await CopyIdentitySidecarsAsync(oldRoot, _storeRoot).ConfigureAwait(false);
                 }
 
-                WhatsAppService.Log(
+                _log(
                     $"[MessageStore] Epoch rotated {oldSyncId} -> {newSyncId} ({reason}); resync can write immediately.");
                 MarkForceHistoryRepair(reason);
             }
             catch (Exception ex)
             {
-                WhatsAppService.Log($"[MessageStore] Failed to rotate epoch ({reason}): {ex.Message}");
+                _log($"[MessageStore] Failed to rotate epoch ({reason}): {ex.Message}");
             }
             finally
             {
@@ -1313,12 +1328,12 @@ namespace Unison.Uwp.Data
                     try
                     {
                         await toDelete.DeleteAsync(StorageDeleteOption.PermanentDelete);
-                        WhatsAppService.Log(
+                        _log(
                             $"[MessageStore] Deleted previous epoch folder: {toDelete.Name}");
                     }
                     catch (Exception ex)
                     {
-                        WhatsAppService.Log(
+                        _log(
                             $"[MessageStore] Previous epoch delete deferred ({toDelete.Name}): {ex.Message}");
                     }
 
@@ -1327,7 +1342,7 @@ namespace Unison.Uwp.Data
             }
         }
 
-        private static async Task CopyIdentitySidecarsAsync(StorageFolder from, StorageFolder to)
+        private async Task CopyIdentitySidecarsAsync(StorageFolder from, StorageFolder to)
         {
             if (from == null || to == null)
             {
@@ -1353,11 +1368,11 @@ namespace Unison.Uwp.Data
                     }
 
                     await file.CopyAsync(to, name, NameCollisionOption.ReplaceExisting);
-                    WhatsAppService.Log($"[MessageStore] Copied identity sidecar into new epoch: {name}");
+                    _log($"[MessageStore] Copied identity sidecar into new epoch: {name}");
                 }
                 catch (Exception ex)
                 {
-                    WhatsAppService.Log(
+                    _log(
                         $"[MessageStore] Failed to copy identity sidecar {name}: {ex.Message}");
                 }
             }
@@ -1386,11 +1401,11 @@ namespace Unison.Uwp.Data
                 var json = await SerializeJsonAsync(filteredNames);
                 var bytes = System.Text.Encoding.UTF8.GetBytes(json);
                 await FileIO.WriteBytesAsync(file, bytes);
-                WhatsAppService.Log($"[MessageStore] Saved {filteredNames.Count} contact names (filtered from {allContactNames.Count})");
+                _log($"[MessageStore] Saved {filteredNames.Count} contact names (filtered from {allContactNames.Count})");
             }
             catch (Exception ex)
             {
-                WhatsAppService.Log($"[MessageStore] Failed to save contact names: {ex.Message}");
+                _log($"[MessageStore] Failed to save contact names: {ex.Message}");
             }
             finally
             {
@@ -1410,18 +1425,18 @@ namespace Unison.Uwp.Data
                 var file = await _storeRoot.TryGetItemAsync(CONTACT_NAMES_FILE) as StorageFile;
                 if (file == null)
                 {
-                    WhatsAppService.Log("[MessageStore] No contact names file found");
+                    _log("[MessageStore] No contact names file found");
                     return new Dictionary<string, string>();
                 }
 
                 var json = await FileIO.ReadTextAsync(file);
                 var names = await DeserializeJsonAsync<Dictionary<string, string>>(json) ?? new Dictionary<string, string>();
-                WhatsAppService.Log($"[MessageStore] Loaded {names.Count} contact names");
+                _log($"[MessageStore] Loaded {names.Count} contact names");
                 return names;
             }
             catch (Exception ex)
             {
-                WhatsAppService.Log($"[MessageStore] Failed to load contact names: {ex.Message}");
+                _log($"[MessageStore] Failed to load contact names: {ex.Message}");
                 return new Dictionary<string, string>();
             }
         }
@@ -1445,11 +1460,11 @@ namespace Unison.Uwp.Data
                 var json = await SerializeJsonAsync(filteredNames);
                 var bytes = System.Text.Encoding.UTF8.GetBytes(json);
                 await FileIO.WriteBytesAsync(file, bytes);
-                WhatsAppService.Log($"[MessageStore] Saved {filteredNames.Count} phone contact names (filtered from {allPhoneNames.Count})");
+                _log($"[MessageStore] Saved {filteredNames.Count} phone contact names (filtered from {allPhoneNames.Count})");
             }
             catch (Exception ex)
             {
-                WhatsAppService.Log($"[MessageStore] Failed to save phone contact names: {ex.Message}");
+                _log($"[MessageStore] Failed to save phone contact names: {ex.Message}");
             }
             finally
             {
@@ -1469,18 +1484,18 @@ namespace Unison.Uwp.Data
                 var file = await _storeRoot.TryGetItemAsync(PHONE_CONTACT_NAMES_FILE) as StorageFile;
                 if (file == null)
                 {
-                    WhatsAppService.Log("[MessageStore] No phone contact names file found");
+                    _log("[MessageStore] No phone contact names file found");
                     return new Dictionary<string, string>();
                 }
 
                 var json = await FileIO.ReadTextAsync(file);
                 var names = await DeserializeJsonAsync<Dictionary<string, string>>(json) ?? new Dictionary<string, string>();
-                WhatsAppService.Log($"[MessageStore] Loaded {names.Count} phone contact names");
+                _log($"[MessageStore] Loaded {names.Count} phone contact names");
                 return names;
             }
             catch (Exception ex)
             {
-                WhatsAppService.Log($"[MessageStore] Failed to load phone contact names: {ex.Message}");
+                _log($"[MessageStore] Failed to load phone contact names: {ex.Message}");
                 return new Dictionary<string, string>();
             }
         }
@@ -1511,11 +1526,11 @@ namespace Unison.Uwp.Data
                 var json = await SerializeJsonAsync(filteredAliases);
                 var bytes = System.Text.Encoding.UTF8.GetBytes(json);
                 await FileIO.WriteBytesAsync(file, bytes);
-                WhatsAppService.Log($"[MessageStore] Saved {filteredAliases.Count} JID aliases (filtered from {allAliases?.Count ?? 0})");
+                _log($"[MessageStore] Saved {filteredAliases.Count} JID aliases (filtered from {allAliases?.Count ?? 0})");
             }
             catch (Exception ex)
             {
-                WhatsAppService.Log($"[MessageStore] Failed to save JID aliases: {ex.Message}");
+                _log($"[MessageStore] Failed to save JID aliases: {ex.Message}");
             }
             finally
             {
@@ -1535,19 +1550,19 @@ namespace Unison.Uwp.Data
                 var file = await _storeRoot.TryGetItemAsync(JID_ALIASES_FILE) as StorageFile;
                 if (file == null)
                 {
-                    WhatsAppService.Log("[MessageStore] No JID alias file found");
+                    _log("[MessageStore] No JID alias file found");
                     return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 }
 
                 var json = await FileIO.ReadTextAsync(file);
                 var aliases = await DeserializeJsonAsync<Dictionary<string, string>>(json)
                     ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                WhatsAppService.Log($"[MessageStore] Loaded {aliases.Count} JID aliases");
+                _log($"[MessageStore] Loaded {aliases.Count} JID aliases");
                 return new Dictionary<string, string>(aliases, StringComparer.OrdinalIgnoreCase);
             }
             catch (Exception ex)
             {
-                WhatsAppService.Log($"[MessageStore] Failed to load JID aliases: {ex.Message}");
+                _log($"[MessageStore] Failed to load JID aliases: {ex.Message}");
                 return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             }
         }
@@ -1588,7 +1603,7 @@ namespace Unison.Uwp.Data
                 {
                     if (backup != null)
                     {
-                        WhatsAppService.Log($"[MessageStore] Primary message file unreadable for {fileName}; using backup with {backup.Count} messages");
+                        _log($"[MessageStore] Primary message file unreadable for {fileName}; using backup with {backup.Count} messages");
                         return backup;
                     }
 
@@ -1608,7 +1623,7 @@ namespace Unison.Uwp.Data
                 if (backup != null && ShouldMergeMessageBackup(primary, backup))
                 {
                     var merged = MergeMessages(primary, backup);
-                    WhatsAppService.Log($"[MessageStore] Recovered {merged.Count - primary.Count} message(s) from backup for {fileName}");
+                    _log($"[MessageStore] Recovered {merged.Count - primary.Count} message(s) from backup for {fileName}");
                     return merged;
                 }
 
@@ -1616,7 +1631,7 @@ namespace Unison.Uwp.Data
             }
             catch (Exception ex)
             {
-                WhatsAppService.Log($"[MessageStore] Failed to load messages from {fileName}: {ex.GetType().Name}: {ex.Message}");
+                _log($"[MessageStore] Failed to load messages from {fileName}: {ex.GetType().Name}: {ex.Message}");
                 throw;
             }
         }
@@ -1660,7 +1675,7 @@ namespace Unison.Uwp.Data
                     }
                     else if (backupMessages != null && backupMessages.Count > 0)
                     {
-                        WhatsAppService.Log($"[MessageStore] Preserved larger message backup for {fileName}: current={currentMessages?.Count ?? -1}, backup={backupMessages.Count}");
+                        _log($"[MessageStore] Preserved larger message backup for {fileName}: current={currentMessages?.Count ?? -1}, backup={backupMessages.Count}");
                     }
                 }
             }
@@ -1669,7 +1684,7 @@ namespace Unison.Uwp.Data
             {
                 int before = messages.Count;
                 messages = NormalizeMessagesForStorage(MergeMessages(messages, backupMessages));
-                WhatsAppService.Log($"[MessageStore] Save protected by backup merge for {fileName}: before={before}, backup={backupMessages.Count}, merged={messages.Count}");
+                _log($"[MessageStore] Save protected by backup merge for {fileName}: before={before}, backup={backupMessages.Count}, merged={messages.Count}");
             }
 
             // O cache deve apontar para a versao final, inclusive depois de uma
@@ -1840,34 +1855,34 @@ namespace Unison.Uwp.Data
             var file = await _storeRoot.TryGetItemAsync(fileName) as StorageFile;
             if (file == null)
             {
-                WhatsAppService.Log($"[MessageStore] No {label} chats file found ({fileName})");
+                _log($"[MessageStore] No {label} chats file found ({fileName})");
                 return null;
             }
 
             var props = await file.GetBasicPropertiesAsync();
-            WhatsAppService.Log($"[MessageStore] Found {label} chats file: {file.Path}, size: {props.Size} bytes");
+            _log($"[MessageStore] Found {label} chats file: {file.Path}, size: {props.Size} bytes");
             if (props.Size == 0)
             {
-                WhatsAppService.Log($"[MessageStore] {label} chats file is 0 bytes");
+                _log($"[MessageStore] {label} chats file is 0 bytes");
                 return null;
             }
 
             var json = await FileIO.ReadTextAsync(file);
-            WhatsAppService.Log($"[MessageStore] Read {json.Length} characters from {label} chats file");
+            _log($"[MessageStore] Read {json.Length} characters from {label} chats file");
             if (string.IsNullOrWhiteSpace(json))
             {
-                WhatsAppService.Log($"[MessageStore] {label} chats file content is empty");
+                _log($"[MessageStore] {label} chats file content is empty");
                 return null;
             }
 
             var chats = await DeserializeJsonAsync<List<ChatItem>>(json);
             if (chats == null)
             {
-                WhatsAppService.Log($"[MessageStore] {label} chats file JSON deserialize returned null");
+                _log($"[MessageStore] {label} chats file JSON deserialize returned null");
                 return null;
             }
 
-            WhatsAppService.Log($"[MessageStore] Loaded {chats.Count} chats from {label} file");
+            _log($"[MessageStore] Loaded {chats.Count} chats from {label} file");
             return chats;
         }
 
