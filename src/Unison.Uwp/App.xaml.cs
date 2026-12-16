@@ -579,7 +579,12 @@ namespace Unison.Uwp
                 sp.GetRequiredService<IAppVisibility>(),
                 sp.GetRequiredService<SelfIdentityAliases>(),
                 sp.GetRequiredService<ContactLabelDecisionLog>(),
-                sp.GetRequiredService<ConnectionHealthHost>()));
+                sp.GetRequiredService<ConnectionHealthHost>(),
+                sp.GetRequiredService<BrokerReconnectConsumeHost>()));
+            services.AddSingleton(sp => new BrokerReconnectConsumeHost(
+                sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>(),
+                sp.GetRequiredService<ConnectionHealthHost>(),
+                sp.GetRequiredService<IRuntimeDiagnostics>()));
             services.AddSingleton(sp => new ConnectionHealthHost(
                 sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>(),
                 sp.GetRequiredService<ConnectionSessionFlags>(),

@@ -462,7 +462,7 @@ namespace Unison.Uwp.Services.WhatsApp
         Task<bool> IConnectionResumeHost.IsRegisteredAsync() => IsRegisteredAsync();
 
         Task<bool> IConnectionResumeHost.ConsumeBrokerReconnectRequestAsync() =>
-            BrokerReconnectConsumeDispatch.RunAsync(this);
+            _brokerReconnect.ConsumeAsync();
 
         void IConnectionResumeHost.MarkForceFreshConnectOnResume() =>
                 Interlocked.Exchange(ref _forceFreshConnectOnResume, 1);
@@ -532,90 +532,6 @@ namespace Unison.Uwp.Services.WhatsApp
                 "[WhatsAppService] Immediate resume reconnect failed: " +
                 (error != null ? error.Message : string.Empty));
         }
-
-        // --- IBrokerReconnectConsumeHost -------------------------------------
-
-        private BrokerInterprocessLease _brokerReconnectConsumeLease;
-
-        async Task<bool> IBrokerReconnectConsumeHost.TryAcquireBrokerReconnectLeaseAsync()
-        {
-            _brokerReconnectConsumeLease = await BrokerInterprocessLock.AcquireAsync(
-                    "foreground:consume-reconnect",
-                    TimeSpan.FromSeconds(8),
-                CancellationToken.None).ConfigureAwait(false);
-            return _brokerReconnectConsumeLease != null;
-        }
-
-        async Task IBrokerReconnectConsumeHost.ReleaseBrokerReconnectLeaseAsync()
-        {
-            BrokerInterprocessLease lease = _brokerReconnectConsumeLease;
-            _brokerReconnectConsumeLease = null;
-            if (lease != null)
-            {
-                await lease.ReleaseAsync().ConfigureAwait(false);
-            }
-        }
-
-        void IBrokerReconnectConsumeHost.WriteBrokerReconnectLockTimeout() =>
-                    _diagnostics.Write(
-                        "socket-broker",
-                        "reconnect-request-lock-timeout");
-
-        async Task<BrokerReconnectOwnershipSnapshot> IBrokerReconnectConsumeHost.LoadBrokerOwnershipSnapshotAsync()
-        {
-            BrokerOwnershipState state = await BrokerOwnershipStore.LoadAsync().ConfigureAwait(false);
-                if (state == null)
-                {
-                return null;
-            }
-
-            return new BrokerReconnectOwnershipSnapshot
-            {
-                ReconnectRequired = state.ReconnectRequired,
-                OwnerIsBroker = string.Equals(state.Owner, "broker", StringComparison.Ordinal),
-                UpdatedUtc = state.UpdatedUtc,
-                BrokerSocketStillRegistered =
-                    SocketActivityInformation.AllSockets.ContainsKey(state.SocketId),
-                SocketId = state.SocketId,
-                SocketClosedCount = state.SocketClosedCount,
-                LastReason = state.LastReason
-            };
-        }
-
-        void IBrokerReconnectConsumeHost.WriteBrokerReconnectConsumed(
-            BrokerReconnectOwnershipSnapshot snapshot,
-            bool brokerEntryMissing) =>
-                _diagnostics.Write(
-                    "socket-broker",
-                    "reconnect-request-consumed",
-                "id=" + snapshot.SocketId +
-                "; closeCount=" + snapshot.SocketClosedCount +
-                "; reason=" + snapshot.LastReason +
-                    "; brokerEntryMissing=" + brokerEntryMissing);
-
-        async Task IBrokerReconnectConsumeHost.TearDownAfterBrokerReconnectConsumeAsync(
-            BrokerReconnectOwnershipSnapshot snapshot)
-        {
-                StopConnectionHealthMonitor("broker-reconnect-request");
-            await SocketBrokerCoordinator.DisposeBrokerSocketAsync(snapshot.SocketId)
-                .ConfigureAwait(false);
-
-                IWhatsAppSocket staleSocket = _socketSlot.Current;
-                _socketSlot.Current = null;
-                if (staleSocket != null)
-                {
-                    try { staleSocket.Disconnect(); } catch { }
-                    try { staleSocket.Dispose(); } catch { }
-                }
-
-            await NoiseSessionStore.ClearAsync().ConfigureAwait(false);
-            }
-
-        void IBrokerReconnectConsumeHost.RecordBrokerReconnectConsumeFailed(Exception error) =>
-                _diagnostics.RecordException(
-                    "socket-broker",
-                    "reconnect-request-consume-failed",
-                error);
 
         /// <summary>
         /// Orchestration lives in <see cref="ConnectionBrokerTransfer"/>. Answers true

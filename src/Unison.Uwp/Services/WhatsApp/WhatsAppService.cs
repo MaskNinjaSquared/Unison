@@ -47,7 +47,7 @@ using Unison.WhatsAppClient.Helpers;
 
 namespace Unison.Uwp.Services.WhatsApp
 {
-    public partial class WhatsAppService : INotifyPropertyChanged, IConnectionSessionHost, IConnectionEnsureHost, IConnectionResumeHost, IConnectionPairingStage2Host, IConnectionBrokerTransferHost, IConnectionLifecycleHost, IConnectionConnectGateSource, IConnectionConnectPrepareHost, IConnectionSocketAssignment, IConnectionAssignedSocketClearHost, IInitializeConnectionStateHost, IBrokerReconnectConsumeHost, IPublishConnectionUpdateHost, IDropCurrentSocketForFastResumeHost, IConnectAsyncHost, IStartupMaintenanceHostPort
+    public partial class WhatsAppService : INotifyPropertyChanged, IConnectionSessionHost, IConnectionEnsureHost, IConnectionResumeHost, IConnectionPairingStage2Host, IConnectionBrokerTransferHost, IConnectionLifecycleHost, IConnectionConnectGateSource, IConnectionConnectPrepareHost, IConnectionSocketAssignment, IConnectionAssignedSocketClearHost, IInitializeConnectionStateHost, IPublishConnectionUpdateHost, IDropCurrentSocketForFastResumeHost, IConnectAsyncHost, IStartupMaintenanceHostPort
     {
         public event PropertyChangedEventHandler PropertyChanged;
         protected void OnPropertyChanged([CallerMemberName] string propertyName = null)
@@ -161,6 +161,7 @@ namespace Unison.Uwp.Services.WhatsApp
         /// <see cref="IConnectionHealthMonitorIoHost"/> loop bodies.
         /// </summary>
         private readonly ConnectionHealthHost _health;
+        private readonly BrokerReconnectConsumeHost _brokerReconnect;
         /// <summary>
         /// InitializeConnectionStateAsync SemaphoreSlim ? owned by
         /// <see cref="InitGateOwner"/>.

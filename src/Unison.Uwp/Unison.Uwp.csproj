@@ -185,6 +185,7 @@
     <Compile Include="Services\WhatsApp\SocketBridgeRemoteHooks.cs" />
     <Compile Include="Services\WhatsApp\CurrentSocketHealthHost.cs" />
     <Compile Include="Services\WhatsApp\SocketEventHandlerWiring.cs" />
+    <Compile Include="Services\WhatsApp\BrokerReconnectConsumeHost.cs" />
     <Compile Include="Services\WhatsApp\ConnectionHostDependencies.cs" />
     <Compile Include="Services\WhatsApp\UwpSessionStorageWipe.cs" />
     <Compile Include="Services\WhatsApp\UwpConnectionSocketSessionFactory.cs" />

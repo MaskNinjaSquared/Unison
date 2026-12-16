@@ -2,6 +2,10 @@
 
 Newest first.
 
+## BrokerReconnectConsumeHost owns the broker reconnect consume
+
+Interprocess lease, broker ownership snapshot and broker socket + Noise teardown move from WhatsAppService to a DI class in Unison.Uwp (SocketActivityInformation is WinRT). Resume calls it through the service field.
+
 ## ConnectionHealthHost owns the health monitor
 
 Health monitor start/stop, silent-chain arm/disarm, loop bodies and the health owner port move from WhatsAppService to Unison.WhatsAppClient ConnectionHealthHost (DI). ConnectionHealthSocketHost and IConnectionHealthOwnerPort leave Unison.Uwp. The service no longer holds SyncProductPolicy or IUsyncGate.

@@ -108,6 +108,7 @@ namespace Unison.Uwp.Services.WhatsApp
             _reconnectHost = wire.Reconnect;
             _softReconnect = _reconnectHost.Coordinator;
             _health = wire.Health;
+            _brokerReconnect = wire.BrokerReconnect;
             _chatState = chatState;
             _messageStore = messageStore ?? throw new ArgumentNullException(nameof(messageStore));
             _appMemory = appMemory ?? new WinRtAppMemoryInfo();
