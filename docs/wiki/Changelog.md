@@ -2,6 +2,10 @@
 
 Newest first.
 
+## IOfflineReplayHost leaves WhatsAppService
+
+`Unison.WhatsAppClient/Helpers/Connection/OfflineReplayHostOwner` (active chat, app visibility, catch-up host, catalogue persistence, diagnostics; the "synced" publish is a delegate to the host). `WhatsAppService.IncomingPump.cs` deleted; the service drops `ActiveChat` and `SchedulePersist`.
+
 ## Placeholder resend socket and bound-mutation gate leave WhatsAppService
 
 `IPlaceholderResendSocket` -> `Unison.WhatsAppClient/Helpers/Messages/PlaceholderResendSocketOwner` (socket slot). `IBoundMutationGate` -> `Unison.Uwp/Services/UiBoundMutationGate` (needs `AttachedUiDispatcher.Current`, WinRT). DI no longer resolves either from the service.

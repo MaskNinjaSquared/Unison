@@ -47,7 +47,7 @@ using Unison.WhatsAppClient.Helpers;
 
 namespace Unison.Uwp.Services.WhatsApp
 {
-    public partial class WhatsAppService : INotifyPropertyChanged, IConnectionSessionHost, IOfflineReplayHost, IConnectionEnsureHost, IConnectionResumeHost, IConnectionPairingStage2Host, IConnectionBrokerTransferHost, IConnectionSoftReconnectHost, IConnectionLifecycleHost, IConnectionConnectGateSource, IConnectionConnectPrepareHost, IConnectionSocketAssignment, IConnectionAssignedSocketClearHost, IStartupUiHost, IInitializeConnectionStateHost, IBrokerReconnectConsumeHost, IPublishConnectionUpdateHost, IDropCurrentSocketForFastResumeHost, IConnectionHealthMonitorIoHost, IConnectAsyncHost, IStartupMaintenanceHostPort
+    public partial class WhatsAppService : INotifyPropertyChanged, IConnectionSessionHost, IConnectionEnsureHost, IConnectionResumeHost, IConnectionPairingStage2Host, IConnectionBrokerTransferHost, IConnectionSoftReconnectHost, IConnectionLifecycleHost, IConnectionConnectGateSource, IConnectionConnectPrepareHost, IConnectionSocketAssignment, IConnectionAssignedSocketClearHost, IStartupUiHost, IInitializeConnectionStateHost, IBrokerReconnectConsumeHost, IPublishConnectionUpdateHost, IDropCurrentSocketForFastResumeHost, IConnectionHealthMonitorIoHost, IConnectAsyncHost, IStartupMaintenanceHostPort
     {
         public event PropertyChangedEventHandler PropertyChanged;
         protected void OnPropertyChanged([CallerMemberName] string propertyName = null)
@@ -143,7 +143,6 @@ namespace Unison.Uwp.Services.WhatsApp
         /// </summary>
         public Task ReleaseMemoryAsync() => _startupHost.ReleaseMemoryAsync();
 
-        private bool IsActiveChatJid(string jid) => _activeChat.IsOpen(jid);
 
         private readonly ConnectionSlot<AuthState> _authSlot;
         private readonly CurrentSocketHealthHost _currentSocketHealth;
@@ -214,7 +213,6 @@ namespace Unison.Uwp.Services.WhatsApp
         // is draining. Keep a compact per-chat summary so the chat list can still be
         // updated after the in-memory message cache is released for inactive chats.
         // Active-chat window size / trim lives on MessageFacade (store cache), not here.
-        private readonly ActiveChat _activeChat;
         private readonly SyncProductPolicy _productPolicy;
         private readonly PostSyncMaintenanceIo _postSyncIo;
         private readonly SelfProfileState _selfProfile;
@@ -277,7 +275,6 @@ namespace Unison.Uwp.Services.WhatsApp
         internal static WhatsAppService Create(
             ChatStateStore chatState,
             ChatRowIndex chatRows,
-            ActiveChat activeChat,
             SyncStatusChannel syncStatus,
             SyncWorkGate syncWork,
             IHistoryChatPreviewStore chatPreviews,
@@ -308,7 +305,7 @@ namespace Unison.Uwp.Services.WhatsApp
             ConnectionHostDependencies wire = null)
         {
             return new WhatsAppService(
-                chatState, chatRows, activeChat, syncStatus, syncWork, chatPreviews, usyncGate, jidAlias, displayNames, historyRequests,
+                chatState, chatRows, syncStatus, syncWork, chatPreviews, usyncGate, jidAlias, displayNames, historyRequests,
                 productPolicy, selfProfile, messageStore, systemInfo, ui, lidMappings, socketSessions, appMemory, localSettings, resolveContacts, resolveMessages, resolveChats, resolveHistory, resolveDeferredAvatars, incomingPump, diagnostics, initGate, sessionFlags, socketSlot, authSlot, wire);
         }
 

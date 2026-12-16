@@ -27,12 +27,6 @@ namespace Unison.Uwp.Services.WhatsApp
         public Task<bool> PersistDataAsync() =>
             _catalogPersistence.PersistDataAsync();
 
-        /// <summary>
-        /// Schedules a debounced persist operation. Multiple calls within 3 seconds will batch into one save.
-        /// </summary>
-        internal void SchedulePersist() =>
-            _catalogPersistence.SchedulePersist();
-
         private Task PersistChatCatalogAsync(IList<ChatItem> chats) =>
             PersistChatCatalogAsync(ChatCatalogSnapshot.Take(chats));
 

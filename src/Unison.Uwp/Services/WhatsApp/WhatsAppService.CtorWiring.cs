@@ -39,7 +39,6 @@ namespace Unison.Uwp.Services.WhatsApp
         private WhatsAppService(
             ChatStateStore chatState,
             ChatRowIndex chatRows,
-            ActiveChat activeChat,
             SyncStatusChannel syncStatus,
             SyncWorkGate syncWork,
             IHistoryChatPreviewStore chatPreviews,
@@ -126,7 +125,6 @@ namespace Unison.Uwp.Services.WhatsApp
             _incomingPump = incomingPump ?? throw new ArgumentNullException(nameof(incomingPump));
             _ui = ui ?? throw new ArgumentNullException(nameof(ui));
             _chatRows = chatRows ?? throw new ArgumentNullException(nameof(chatRows));
-            _activeChat = activeChat ?? throw new ArgumentNullException(nameof(activeChat));
             _syncStatus = syncStatus ?? throw new ArgumentNullException(nameof(syncStatus));
             _syncWork = syncWork ?? throw new ArgumentNullException(nameof(syncWork));
             _historyRequests = historyRequests ?? throw new ArgumentNullException(nameof(historyRequests));

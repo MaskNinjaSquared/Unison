@@ -302,7 +302,6 @@
     <Compile Include="Services\WhatsApp\WhatsAppService.Connection.cs" />
     <Compile Include="Services\WhatsApp\WhatsAppService.Identity.cs" />
     <Compile Include="Services\WhatsApp\WhatsAppService.Persistence.cs" />
-    <Compile Include="Services\WhatsApp\WhatsAppService.IncomingPump.cs" />
     <Compile Include="Services\WhatsApp\WhatsAppService.SessionFlagsHost.cs" />
     <Compile Include="Services\WhatsApp\WhatsAppService.HistoryHosts.cs" />
     <Compile Include="Services\Diagnostics\WebPSnapshotFields.cs" />

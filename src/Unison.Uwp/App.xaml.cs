@@ -805,7 +805,6 @@ namespace Unison.Uwp
             services.AddSingleton(sp => WhatsAppService.Create(
                 sp.GetRequiredService<ChatStateStore>(),
                 sp.GetRequiredService<ChatRowIndex>(),
-                sp.GetRequiredService<ActiveChat>(),
                 sp.GetRequiredService<SyncStatusChannel>(),
                 sp.GetRequiredService<SyncWorkGate>(),
                 sp.GetRequiredService<IHistoryChatPreviewStore>(),
@@ -1234,8 +1233,13 @@ namespace Unison.Uwp
                 sp.GetRequiredService<SelfProfileState>(),
                 sp.GetRequiredService<ISelfMarkerNaming>(),
                 reason => sp.GetRequiredService<ConnectionSessionHost>().PersistAuthState.RunAsync(null, reason)));
-            services.AddSingleton<IOfflineReplayHost>(
-                sp => sp.GetRequiredService<WhatsAppService>());
+            services.AddSingleton<IOfflineReplayHost>(sp => new OfflineReplayHostOwner(
+                sp.GetRequiredService<ActiveChat>(),
+                sp.GetRequiredService<IAppVisibility>(),
+                sp.GetRequiredService<HistoryCatchUpHost>(),
+                sp.GetRequiredService<ChatCatalogPersistenceHost>(),
+                sp.GetRequiredService<IRuntimeDiagnostics>(),
+                status => PublishConnectionUpdateDispatch.Run(sp.GetRequiredService<WhatsAppService>(), status)));
             services.AddSingleton<IPlaceholderResendSocket>(sp => new PlaceholderResendSocketOwner(sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>()));
             // After IMessageService: ChatFacade forgets repairs when a row is deleted/collapsed.
             services.AddSingleton<IMissingMessageChatHost>(
