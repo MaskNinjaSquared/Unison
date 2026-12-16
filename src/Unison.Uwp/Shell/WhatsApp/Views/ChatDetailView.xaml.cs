@@ -2982,6 +2982,11 @@ private readonly IStringResources _strings;
             }
         }
 
+        private void MessageInput_Paste(object sender, TextControlPasteEventArgs e)
+        {
+            ChatDetailClipboardPaste.OnPaste(ViewModel, e);
+        }
+
         private void MessageInput_KeyDown(object sender, KeyRoutedEventArgs e)
         {
             var box = sender as ChatComposerInput;

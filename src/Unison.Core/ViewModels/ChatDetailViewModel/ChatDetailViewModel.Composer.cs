@@ -502,27 +502,29 @@ namespace Unison.Core.ViewModels
         }
 
         /// <summary>
-        /// Sync peek for Ctrl+V: true when clipboard advertises media and paste can run.
-        /// Starts <see cref="PasteClipboardCommand"/> when true (caller marks KeyDown Handled).
+        /// Sync peek for a composer paste (Ctrl+V or the context menu): true when the clipboard
+        /// advertises media, and the caller must cancel the text box's own paste, which would
+        /// embed the picture in the composer. Starts <see cref="PasteClipboardCommand"/> when the
+        /// composer allows it; otherwise the media is dropped rather than embedded.
         /// </summary>
         public bool TryBeginPasteClipboardMedia()
         {
-            if (!CanCompose || _copy == null || !_copy.HasPasteableMedia())
+            if (_copy == null || !_copy.HasPasteableMedia())
             {
                 return false;
             }
 
-            if (PasteClipboardCommand == null || !PasteClipboardCommand.CanExecute(null))
+            if (CanCompose && PasteClipboardCommand != null && PasteClipboardCommand.CanExecute(null))
             {
-                return false;
+                PasteClipboardCommand.Execute(null);
             }
 
-            PasteClipboardCommand.Execute(null);
             return true;
         }
 
         /// <summary>
-        /// Ctrl+V when the clipboard holds Image / Audio / Document bytes (not plain text).
+        /// Composer paste (Ctrl+V or the context menu) when the clipboard holds Image / Audio /
+        /// Document bytes (not plain text).
         /// </summary>
         private async Task PasteClipboardAsync()
         {
