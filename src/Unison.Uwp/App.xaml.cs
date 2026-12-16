@@ -255,7 +255,9 @@ namespace Unison.Uwp
 
             services.AddSingleton<IMediaProcessor, MediaProcessorAdapter>();
             // One instance: it guards against writing an empty state over unreadable credentials.
-            services.AddSingleton(_ => new AuthStore());
+            services.AddSingleton(sp => new AuthStore(
+                new LocalSettingsAuthCredentialSlot(),
+                sp.GetRequiredService<IAppDataPaths>()));
             services.AddSingleton<IAuthPersistence>(sp => sp.GetRequiredService<AuthStore>());
             services.AddSingleton<IKeyStore>(_ => new FileKeyStore());
             services.AddSingleton<IMessageStore>(sp =>

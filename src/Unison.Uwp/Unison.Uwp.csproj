@@ -273,8 +273,8 @@
     <!-- Client components -->
     <Compile Include="Client\SocketBridge.cs" />
     <Compile Include="Client\SocketContracts.cs" />
-    <Compile Include="Client\AuthStore.cs" />
     <Compile Include="Client\FileKeyStore.cs" />
+    <Compile Include="Client\LocalSettingsAuthCredentialSlot.cs" />
     <Compile Include="Client\SessionLogger.cs" />
     <Compile Include="Client\MediaProcessorAdapter.cs" />
     <Compile Include="Transport\MessageWebSocketTransport.cs" />

@@ -1,23 +1,25 @@
 using System;
 using System.Diagnostics;
+using System.IO;
+using System.Text;
 using System.Threading.Tasks;
-using Windows.Storage;
 using Unison.Baileys.Crypto;
 using Newtonsoft.Json;
 
 using Unison.Baileys.Client;
+using Unison.Core.Contracts;
 using Unison.Core.Helpers;
+using Unison.WhatsAppClient.Abstractions;
 
-namespace Unison.Uwp.Client
+namespace Unison.WhatsAppClient.Helpers
 {
     /// <summary>
-    /// Persists authentication state to local storage.
-    /// Uses ApplicationData.Current.LocalSettings for UWP.
+    /// Persists authentication state: credentials in the host's <see cref="IAuthCredentialSlot"/>,
+    /// sender-key memory as a file in the local data folder.
     /// </summary>
     public class AuthStore : IAuthPersistence
     {
-        private const string AUTH_STATE_KEY = "auth_state";
-        private const string CONTAINER_NAME = "WhatsAppAuth";
+        private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
 
         // A LocalSettings value stops at 8192 bytes and throws past it. The keys are fixed-size and
         // come to about a kilobyte, but SenderKeyMemory records every participant device that holds
@@ -27,7 +29,8 @@ namespace Unison.Uwp.Client
         // leaves the credentials behind and the next cold start reads that as "never paired".
         private const string SENDER_KEY_MEMORY_FILE = "sender-key-memory.json";
 
-        private readonly ApplicationDataContainer _settings;
+        private readonly IAuthCredentialSlot _slot;
+        private readonly string _senderKeyMemoryPath;
 
         /// <summary>Creds updates can overlap, and two of them replacing the same file do not.</summary>
         private readonly System.Threading.SemaphoreSlim _senderKeyMemoryGate =
@@ -44,10 +47,15 @@ namespace Unison.Uwp.Client
         /// </summary>
         private bool _credentialsPresentButUnreadable;
 
-        public AuthStore()
+        public AuthStore(IAuthCredentialSlot slot, IAppDataPaths paths)
         {
-            _settings = ApplicationData.Current.LocalSettings
-                .CreateContainer(CONTAINER_NAME, ApplicationDataCreateDisposition.Always);
+            _slot = slot ?? throw new ArgumentNullException(nameof(slot));
+            if (paths == null)
+            {
+                throw new ArgumentNullException(nameof(paths));
+            }
+
+            _senderKeyMemoryPath = Path.Combine(paths.LocalFolderPath, SENDER_KEY_MEMORY_FILE);
         }
 
         /// <summary>
@@ -115,7 +123,14 @@ namespace Unison.Uwp.Client
                 };
 
                 var json = JsonConvert.SerializeObject(dto);
-                _settings.Values[AUTH_STATE_KEY] = json;
+                // .NET Native serializes a type whose metadata was stripped as "{}". Writing that
+                // would replace the account with nothing, so refuse anything without the keys.
+                if (json == null || json.IndexOf(nameof(AuthStateDto.NoiseKeyPrivate), StringComparison.Ordinal) < 0)
+                {
+                    throw new InvalidOperationException("Auth state serialized without its keys; not saved");
+                }
+
+                _slot.Write(json);
 
                 Debug.WriteLine("[AuthStore] Saved auth state");
 
@@ -138,14 +153,14 @@ namespace Unison.Uwp.Client
             string json;
             try
             {
-                if (!_settings.Values.ContainsKey(AUTH_STATE_KEY))
+                if (!_slot.HasValue)
                 {
                     Debug.WriteLine("[AuthStore] No saved auth state found");
                     _credentialsPresentButUnreadable = false;
                     return null;
                 }
 
-                json = _settings.Values[AUTH_STATE_KEY] as string;
+                json = _slot.Read();
             }
             catch (Exception ex)
             {
@@ -246,28 +261,24 @@ namespace Unison.Uwp.Client
         {
             try
             {
-                if (_settings.Values.ContainsKey(AUTH_STATE_KEY))
-                {
-                    _settings.Values.Remove(AUTH_STATE_KEY);
-                }
+                _slot.Clear();
 
                 // Nothing is being protected once the account is gone.
                 _credentialsPresentButUnreadable = false;
                 _lastSenderKeyMemoryJson = null;
 
+                await _senderKeyMemoryGate.WaitAsync().ConfigureAwait(false);
                 try
                 {
-                    var item = await ApplicationData.Current.LocalFolder
-                        .TryGetItemAsync(SENDER_KEY_MEMORY_FILE);
-
-                    if (item != null)
-                    {
-                        await item.DeleteAsync(StorageDeleteOption.PermanentDelete);
-                    }
+                    File.Delete(_senderKeyMemoryPath);
                 }
                 catch (Exception ex)
                 {
                     Debug.WriteLine($"[AuthStore] Could not delete the sender-key memory: {ex.Message}");
+                }
+                finally
+                {
+                    _senderKeyMemoryGate.Release();
                 }
 
                 Debug.WriteLine("[AuthStore] Cleared auth state");
@@ -283,7 +294,7 @@ namespace Unison.Uwp.Client
         /// </summary>
         public bool HasSavedState()
         {
-            return _settings.Values.ContainsKey(AUTH_STATE_KEY);
+            return _slot.HasValue;
         }
 
         /// <summary>
@@ -295,13 +306,9 @@ namespace Unison.Uwp.Client
         {
             try
             {
-                var item = await ApplicationData.Current.LocalFolder
-                    .TryGetItemAsync(SENDER_KEY_MEMORY_FILE);
-
-                var file = item as StorageFile;
-                if (file != null)
+                if (File.Exists(_senderKeyMemoryPath))
                 {
-                    var json = await FileIO.ReadTextAsync(file);
+                    var json = await ReadTextAsync(_senderKeyMemoryPath).ConfigureAwait(false);
                     if (!string.IsNullOrWhiteSpace(json))
                     {
                         var stored = JsonConvert
@@ -346,10 +353,7 @@ namespace Unison.Uwp.Client
                     return;
                 }
 
-                var file = await ApplicationData.Current.LocalFolder.CreateFileAsync(
-                    SENDER_KEY_MEMORY_FILE, CreationCollisionOption.ReplaceExisting);
-
-                await FileIO.WriteTextAsync(file, json);
+                await WriteTextAsync(_senderKeyMemoryPath, json).ConfigureAwait(false);
                 _lastSenderKeyMemoryJson = json;
             }
             catch (Exception ex)
@@ -361,6 +365,25 @@ namespace Unison.Uwp.Client
             finally
             {
                 _senderKeyMemoryGate.Release();
+            }
+        }
+
+        private static async Task<string> ReadTextAsync(string path)
+        {
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true))
+            using (var reader = new StreamReader(stream, Utf8NoBom, detectEncodingFromByteOrderMarks: true))
+            {
+                return await reader.ReadToEndAsync().ConfigureAwait(false);
+            }
+        }
+
+        private static async Task WriteTextAsync(string path, string text)
+        {
+            var bytes = Utf8NoBom.GetBytes(text ?? string.Empty);
+            using (var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 4096, useAsync: true))
+            {
+                await stream.WriteAsync(bytes, 0, bytes.Length).ConfigureAwait(false);
+                await stream.FlushAsync().ConfigureAwait(false);
             }
         }
 
@@ -376,42 +399,44 @@ namespace Unison.Uwp.Client
 
             return JidHelper.TryPhoneFromJid(meId);
         }
+    }
+
+    /// <summary>
+    /// DTO for JSON serialization of auth state. Property names are the saved format, and the
+    /// background task peeks <c>Registered</c> / <c>MeId</c>. Named in Default.rd.xml so
+    /// .NET Native keeps the metadata Newtonsoft needs.
+    /// </summary>
+    internal sealed class AuthStateDto
+    {
+        public string NoiseKeyPrivate { get; set; }
+        public string NoiseKeyPublic { get; set; }
+        public string SignedIdentityKeyPrivate { get; set; }
+        public string SignedIdentityKeyPublic { get; set; }
+        public string PairingEphemeralPrivate { get; set; }
+        public string PairingEphemeralPublic { get; set; }
+        public int SignedPreKeyId { get; set; }
+        public string SignedPreKeyPrivate { get; set; }
+        public string SignedPreKeyPublic { get; set; }
+        public string SignedPreKeySignature { get; set; }
+        public int RegistrationId { get; set; }
+        public string AdvSecretKey { get; set; }
+        public string PairingCode { get; set; }
+        public string RoutingInfo { get; set; }
+        public int NextPreKeyId { get; set; }
+        public int FirstUnuploadedPreKeyId { get; set; }
+        public string MeId { get; set; }
+        public string MeName { get; set; }
+        public string MePhone { get; set; }
+        public string MeLid { get; set; }
+        public string MeAvatarUrl { get; set; }
+        public bool Registered { get; set; }
+        public string MyAppStateKeyId { get; set; }
+        public long LastAccountSyncTimestamp { get; set; }
 
         /// <summary>
-        /// DTO for JSON serialization of auth state
+        /// Read-only leftover: the memory now lives in its own file, but installs written before
+        /// the split still have it here and are migrated on the next load. Never written again.
         /// </summary>
-        private class AuthStateDto
-        {
-            public string NoiseKeyPrivate { get; set; }
-            public string NoiseKeyPublic { get; set; }
-            public string SignedIdentityKeyPrivate { get; set; }
-            public string SignedIdentityKeyPublic { get; set; }
-            public string PairingEphemeralPrivate { get; set; }
-            public string PairingEphemeralPublic { get; set; }
-            public int SignedPreKeyId { get; set; }
-            public string SignedPreKeyPrivate { get; set; }
-            public string SignedPreKeyPublic { get; set; }
-            public string SignedPreKeySignature { get; set; }
-            public int RegistrationId { get; set; }
-            public string AdvSecretKey { get; set; }
-            public string PairingCode { get; set; }
-            public string RoutingInfo { get; set; }
-            public int NextPreKeyId { get; set; }
-            public int FirstUnuploadedPreKeyId { get; set; }
-            public string MeId { get; set; }
-            public string MeName { get; set; }
-            public string MePhone { get; set; }
-            public string MeLid { get; set; }
-            public string MeAvatarUrl { get; set; }
-            public bool Registered { get; set; }
-            public string MyAppStateKeyId { get; set; }
-            public long LastAccountSyncTimestamp { get; set; }
-
-            /// <summary>
-            /// Read-only leftover: the memory now lives in its own file, but installs written before
-            /// the split still have it here and are migrated on the next load. Never written again.
-            /// </summary>
-            public System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<string>> SenderKeyMemory { get; set; }
-        }
+        public System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<string>> SenderKeyMemory { get; set; }
     }
 }

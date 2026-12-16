@@ -365,12 +365,6 @@ namespace Unison.Persistence
             }
         }
 
-        private sealed class PendingOutgoingEnvelope
-        {
-            public string ChatJid { get; set; }
-            public ChatMessage Message { get; set; }
-        }
-
         /// <summary>
         /// Queues incoming messages for a compact append-only journal. This write path
         /// is independent from the large per-chat JSON file, so a suspend or process
@@ -1963,6 +1957,13 @@ namespace Unison.Persistence
         }
 
         #endregion
+    }
+
+    /// <summary>One outbox file. Named in Default.rd.xml so .NET Native keeps it for Newtonsoft.</summary>
+    internal sealed class PendingOutgoingEnvelope
+    {
+        public string ChatJid { get; set; }
+        public ChatMessage Message { get; set; }
     }
 }
 

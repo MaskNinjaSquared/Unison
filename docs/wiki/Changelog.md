@@ -2,6 +2,10 @@
 
 Newest first.
 
+## AuthStore leaves UWP
+
+`AuthStore` moved to `Unison.WhatsAppClient/Helpers/Connection`. The credentials stay exactly where they were (LocalSettings container `WhatsAppAuth`, key `auth_state`, which the background task also peeks); UWP reaches them through the new `IAuthCredentialSlot` (`LocalSettingsAuthCredentialSlot`). The sender-key memory file is still `LocalFolder/sender-key-memory.json`, now through `IAppDataPaths` and `System.IO`. Still one DI instance, and the "present but unreadable" guard is unchanged. New: a save whose JSON lacks the keys throws instead of writing (what a .NET Native metadata loss would produce), and `Default.rd.xml` names `AuthStateDto` (now top-level `internal`) and the `MessageStore` outbox envelope. `AuthStoreTests` cover round trip, the background-peek fields, the unreadable guard, sender-key memory migration and clear. Check on the device: cold start stays logged in (Release build too), send in a group, log out.
+
 ## MessageStore leaves UWP (S4 steps 2–3)
 
 `MessageStore` now reads and writes with `System.IO` under `IAppDataPaths.LocalFolderPath/MessageStore/{syncId}` (the same folders as before) and lives in `Unison.Persistence`. The write rules are unchanged: temp file, refuse a 0-byte temp, keep `.bak`, copy over the main file, delete temp; the incoming journal appends; files stay UTF-8 without BOM. Contact names and aliases are now serialized before the file is opened, so a serializer failure no longer leaves an empty file. The localized "You" label comes in as a `Func<string>`, and `ParticipantStripIdentity` moved to `Core.Helpers`. `[MessageStore.IO]` traces cover init paths, epoch rotation steps, large or slow writes and failed reads or writes (`io-*` diagnostics events). `Default.rd.xml` gives Persistence `Serialize="Required Public"`. Check on the device: open a chat with history, send while offline (outbox), conversation resync (epoch rotation), cold start.
