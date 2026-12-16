@@ -4,9 +4,9 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using Windows.Storage;
 using Newtonsoft.Json;
 using Unison.Core.Constants;
 using Unison.Core.Contracts;
@@ -58,11 +58,16 @@ namespace Unison.Uwp.Data
             INCOMING_JOURNAL_FILE
         };
 
-        private StorageFolder _appLocalFolder;
-        private StorageFolder _storesContainer;
-        private StorageFolder _storeRoot;
-        private StorageFolder _messagesFolder;
-        private StorageFolder _outboxFolder;
+        private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
+        private const int IoBufferSize = 4096;
+        private const long LargeWriteLogBytes = 256 * 1024;
+        private const long SlowWriteLogMs = 500;
+
+        private string _appLocalPath;
+        private string _storesContainerPath;
+        private string _storeRootPath;
+        private string _messagesPath;
+        private string _outboxPath;
         private string _syncId;
         private readonly SemaphoreSlim _writeLock = new SemaphoreSlim(1, 1);
         private readonly SemaphoreSlim _outboxLock = new SemaphoreSlim(1, 1);
@@ -149,22 +154,33 @@ namespace Unison.Uwp.Data
                 await OpenOrCreateCurrentEpochAsync().ConfigureAwait(false);
                 _initialized = true;
                 _log(
-                    $"[MessageStore] Initialized. syncId={_syncId} path={_messagesFolder.Path} local={_paths.LocalFolderPath}");
+                    $"[MessageStore] Initialized. syncId={_syncId} path={_messagesPath} local={_appLocalPath}");
+                LogIo($"init root={_storeRootPath} messages={_messagesPath} outbox={_outboxPath}");
                 ScheduleOrphanEpochCleanup();
             }
             catch (Exception ex)
             {
                 _log($"[MessageStore] Failed to initialize: {ex.Message}");
+                _diagnostics.RecordException("messages", "io-init-failed", ex, "local=" + _appLocalPath);
                 throw;
             }
         }
 
-        private async Task OpenOrCreateCurrentEpochAsync()
+        private void LogIo(string message)
         {
-            _appLocalFolder = ApplicationData.Current.LocalFolder;
-            _storesContainer = await _appLocalFolder.CreateFolderAsync(
-                STORES_CONTAINER,
-                CreationCollisionOption.OpenIfExists);
+            _log("[MessageStore.IO] " + message);
+        }
+
+        private Task OpenOrCreateCurrentEpochAsync()
+        {
+            _appLocalPath = _paths.LocalFolderPath;
+            if (string.IsNullOrWhiteSpace(_appLocalPath))
+            {
+                throw new InvalidOperationException("IAppDataPaths.LocalFolderPath is empty");
+            }
+
+            _storesContainerPath = Path.Combine(_appLocalPath, STORES_CONTAINER);
+            Directory.CreateDirectory(_storesContainerPath);
 
             string syncId = null;
             try
@@ -177,12 +193,13 @@ namespace Unison.Uwp.Data
             }
 
             bool createdNew = string.IsNullOrWhiteSpace(syncId);
-            bool hadLegacy = createdNew && await HasLegacyRootArtifactsAsync().ConfigureAwait(false);
+            bool hadLegacy = createdNew && HasLegacyRootArtifacts();
 
             if (createdNew)
             {
                 syncId = Guid.NewGuid().ToString("N");
                 _settings.Set(LocalSettingsConstants.MessageStoreSyncId, syncId);
+                LogIo($"epoch created syncId={syncId} legacy={hadLegacy}");
 
                 // Upgrade path: leave legacy JSON behind and refill from WhatsApp history.
                 if (hadLegacy)
@@ -191,49 +208,43 @@ namespace Unison.Uwp.Data
                 }
             }
 
-            await BindEpochFoldersAsync(syncId).ConfigureAwait(false);
+            BindEpochFolders(syncId);
+            return Task.CompletedTask;
         }
 
-        private async Task BindEpochFoldersAsync(string syncId)
+        private void BindEpochFolders(string syncId)
         {
+            string root = Path.Combine(_storesContainerPath, syncId);
+            string messages = Path.Combine(root, MESSAGES_FOLDER);
+            string outbox = Path.Combine(root, OUTBOX_FOLDER);
+            Directory.CreateDirectory(messages);
+            Directory.CreateDirectory(outbox);
+
             _syncId = syncId;
-            _storeRoot = await _storesContainer.CreateFolderAsync(
-                syncId,
-                CreationCollisionOption.OpenIfExists);
-            _messagesFolder = await _storeRoot.CreateFolderAsync(
-                MESSAGES_FOLDER,
-                CreationCollisionOption.OpenIfExists);
-            _outboxFolder = await _storeRoot.CreateFolderAsync(
-                OUTBOX_FOLDER,
-                CreationCollisionOption.OpenIfExists);
+            _storeRootPath = root;
+            _messagesPath = messages;
+            _outboxPath = outbox;
         }
 
-        private async Task<bool> HasLegacyRootArtifactsAsync()
+        private bool HasLegacyRootArtifacts()
         {
-            if (_appLocalFolder == null)
+            if (string.IsNullOrEmpty(_appLocalPath))
             {
                 return false;
             }
 
-            if (await _appLocalFolder.TryGetItemAsync(MESSAGES_FOLDER) != null)
+            if (ItemExists(Path.Combine(_appLocalPath, MESSAGES_FOLDER)) ||
+                ItemExists(Path.Combine(_appLocalPath, OUTBOX_FOLDER)))
             {
                 return true;
             }
 
-            if (await _appLocalFolder.TryGetItemAsync(OUTBOX_FOLDER) != null)
-            {
-                return true;
-            }
+            return StoreRootFiles.Any(name => ItemExists(Path.Combine(_appLocalPath, name)));
+        }
 
-            foreach (string name in StoreRootFiles)
-            {
-                if (await _appLocalFolder.TryGetItemAsync(name) != null)
-                {
-                    return true;
-                }
-            }
-
-            return false;
+        private static bool ItemExists(string path)
+        {
+            return File.Exists(path) || Directory.Exists(path);
         }
 
         private void MarkForceHistoryRepair(string reason)
@@ -253,19 +264,19 @@ namespace Unison.Uwp.Data
 
         private void ScheduleOrphanEpochCleanup()
         {
-            var container = _storesContainer;
-            if (container == null)
+            var container = _storesContainerPath;
+            if (string.IsNullOrEmpty(container))
             {
                 return;
             }
 
-            _ = Task.Run(async () =>
+            _ = Task.Run(() =>
             {
                 try
                 {
-                    var folders = await container.GetFoldersAsync();
-                    foreach (var folder in folders)
+                    foreach (var folderPath in Directory.GetDirectories(container))
                     {
+                        string folderName = Path.GetFileName(folderPath);
                         string keepId = null;
                         try
                         {
@@ -278,25 +289,25 @@ namespace Unison.Uwp.Data
                         }
 
                         if (string.IsNullOrEmpty(keepId) ||
-                            string.Equals(folder.Name, keepId, StringComparison.OrdinalIgnoreCase))
+                            string.Equals(folderName, keepId, StringComparison.OrdinalIgnoreCase))
                         {
                             continue;
                         }
 
                         try
                         {
-                            await folder.DeleteAsync(StorageDeleteOption.PermanentDelete);
+                            Directory.Delete(folderPath, recursive: true);
                             _log(
-                                $"[MessageStore] Deleted orphan epoch folder: {folder.Name}");
+                                $"[MessageStore] Deleted orphan epoch folder: {folderName}");
                         }
                         catch (Exception ex)
                         {
                             _log(
-                                $"[MessageStore] Orphan epoch delete deferred ({folder.Name}): {ex.Message}");
+                                $"[MessageStore] Orphan epoch delete deferred ({folderName}): {ex.Message}");
                         }
                     }
 
-                    await DeleteLegacyRootArtifactsAsync().ConfigureAwait(false);
+                    DeleteLegacyRootArtifacts();
                 }
                 catch (Exception ex)
                 {
@@ -305,24 +316,24 @@ namespace Unison.Uwp.Data
             });
         }
 
-        private async Task DeleteLegacyRootArtifactsAsync()
+        private void DeleteLegacyRootArtifacts()
         {
-            if (_appLocalFolder == null)
+            if (string.IsNullOrEmpty(_appLocalPath))
             {
                 return;
             }
 
             foreach (string folderName in new[] { MESSAGES_FOLDER, OUTBOX_FOLDER })
             {
-                var folder = await _appLocalFolder.TryGetItemAsync(folderName) as StorageFolder;
-                if (folder == null)
+                string folderPath = Path.Combine(_appLocalPath, folderName);
+                if (!Directory.Exists(folderPath))
                 {
                     continue;
                 }
 
                 try
                 {
-                    await folder.DeleteAsync(StorageDeleteOption.PermanentDelete);
+                    Directory.Delete(folderPath, recursive: true);
                     _log($"[MessageStore] Deleted legacy folder: {folderName}");
                 }
                 catch (Exception ex)
@@ -334,15 +345,15 @@ namespace Unison.Uwp.Data
 
             foreach (string name in StoreRootFiles)
             {
-                var file = await _appLocalFolder.TryGetItemAsync(name) as StorageFile;
-                if (file == null)
+                string filePath = Path.Combine(_appLocalPath, name);
+                if (!File.Exists(filePath))
                 {
                     continue;
                 }
 
                 try
                 {
-                    await file.DeleteAsync(StorageDeleteOption.PermanentDelete);
+                    File.Delete(filePath);
                     _log($"[MessageStore] Deleted legacy file: {name}");
                 }
                 catch (Exception ex)
@@ -465,10 +476,9 @@ namespace Unison.Uwp.Data
                     builder.Append("\n");
                 }
 
-                var file = await _storeRoot.CreateFileAsync(
-                    INCOMING_JOURNAL_FILE,
-                    CreationCollisionOption.OpenIfExists);
-                await FileIO.AppendTextAsync(file, builder.ToString());
+                await AppendTextAsync(
+                    Path.Combine(_storeRootPath, INCOMING_JOURNAL_FILE),
+                    builder.ToString()).ConfigureAwait(false);
 
                 _diagnostics.Write(
                     "messages",
@@ -507,13 +517,13 @@ namespace Unison.Uwp.Data
             await _incomingJournalLock.WaitAsync();
             try
             {
-                var file = await _storeRoot.TryGetItemAsync(INCOMING_JOURNAL_FILE) as StorageFile;
-                if (file == null)
+                string journalPath = Path.Combine(_storeRootPath, INCOMING_JOURNAL_FILE);
+                if (!File.Exists(journalPath))
                 {
                     return new List<PendingIncomingRecord>();
                 }
 
-                var text = await FileIO.ReadTextAsync(file);
+                var text = await ReadTextAsync(journalPath).ConfigureAwait(false);
                 if (string.IsNullOrWhiteSpace(text))
                 {
                     return new List<PendingIncomingRecord>();
@@ -569,13 +579,13 @@ namespace Unison.Uwp.Data
             await _incomingJournalLock.WaitAsync();
             try
             {
-                var file = await _storeRoot.TryGetItemAsync(INCOMING_JOURNAL_FILE) as StorageFile;
-                if (file == null)
+                string journalPath = Path.Combine(_storeRootPath, INCOMING_JOURNAL_FILE);
+                if (!File.Exists(journalPath))
                 {
                     return;
                 }
 
-                var text = await FileIO.ReadTextAsync(file);
+                var text = await ReadTextAsync(journalPath).ConfigureAwait(false);
                 var kept = new List<string>();
                 var lines = (text ?? string.Empty).Split(
                     new[] { "\r\n", "\n" },
@@ -602,11 +612,11 @@ namespace Unison.Uwp.Data
 
                 if (kept.Count == 0)
                 {
-                    await file.DeleteAsync(StorageDeleteOption.PermanentDelete);
+                    File.Delete(journalPath);
                 }
                 else
                 {
-                    await FileIO.WriteTextAsync(file, string.Join("\n", kept) + "\n");
+                    await WriteTextAsync(journalPath, string.Join("\n", kept) + "\n").ConfigureAwait(false);
                 }
 
                 _diagnostics.Write(
@@ -639,14 +649,14 @@ namespace Unison.Uwp.Data
                     Message = message
                 };
                 var json = await SerializeJsonAsync(envelope);
-                var file = await _outboxFolder.CreateFileAsync(
-                    SanitizeFileName(message.Id) + ".json",
-                    CreationCollisionOption.ReplaceExisting);
-                await FileIO.WriteTextAsync(file, json);
+                await WriteTextAsync(
+                    Path.Combine(_outboxPath, SanitizeFileName(message.Id) + ".json"),
+                    json).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
                 _log($"[MessageStore] Failed to save outgoing outbox item {message?.Id}: {ex.Message}");
+                _diagnostics.RecordException("messages", "io-outbox-save-failed", ex, "id=" + message?.Id);
             }
             finally
             {
@@ -663,12 +673,11 @@ namespace Unison.Uwp.Data
             await _outboxLock.WaitAsync();
             try
             {
-                var files = await _outboxFolder.GetFilesAsync();
-                foreach (var file in files)
+                foreach (var file in Directory.GetFiles(_outboxPath))
                 {
                     try
                     {
-                        var json = await FileIO.ReadTextAsync(file);
+                        var json = await ReadTextAsync(file).ConfigureAwait(false);
                         var envelope = await DeserializeJsonAsync<PendingOutgoingEnvelope>(json);
                         if (envelope?.Message != null &&
                             string.Equals(envelope.ChatJid, chatJid, StringComparison.OrdinalIgnoreCase))
@@ -732,11 +741,7 @@ namespace Unison.Uwp.Data
                 {
                     try
                     {
-                        var item = await _outboxFolder.TryGetItemAsync(SanitizeFileName(id) + ".json");
-                        if (item is StorageFile file)
-                        {
-                            await file.DeleteAsync(StorageDeleteOption.PermanentDelete);
-                        }
+                        File.Delete(Path.Combine(_outboxPath, SanitizeFileName(id) + ".json"));
                     }
                     catch
                     {
@@ -1005,41 +1010,40 @@ namespace Unison.Uwp.Data
             await _writeLock.WaitAsync();
             try
             {
-                _log($"[MessageStore] Saving chats to: {_storeRoot.Path}\\{CHATS_FILE}");
+                string mainPath = Path.Combine(_storeRootPath, CHATS_FILE);
+                string tempPath = Path.Combine(_storeRootPath, CHATS_TEMP_FILE);
+                string backupPath = Path.Combine(_storeRootPath, CHATS_BACKUP_FILE);
+                _log($"[MessageStore] Saving chats to: {mainPath}");
                 var chatList = chats?.ToList() ?? new List<ChatItem>();
                 var json = await SerializeJsonAsync(chatList);
                 _log($"[MessageStore] Persisting {chatList.Count} chats to disk...");
-                
-                var bytes = System.Text.Encoding.UTF8.GetBytes(json);
-                var tempFile = await _storeRoot.CreateFileAsync(CHATS_TEMP_FILE, CreationCollisionOption.ReplaceExisting);
-                await FileIO.WriteBytesAsync(tempFile, bytes);
 
-                var tempProps = await tempFile.GetBasicPropertiesAsync();
-                if (tempProps.Size == 0)
+                var stopwatch = Stopwatch.StartNew();
+                var bytes = Encoding.UTF8.GetBytes(json);
+                await WriteBytesAsync(tempPath, bytes).ConfigureAwait(false);
+
+                if (FileLength(tempPath) == 0)
                 {
                     throw new IOException("Temporary chats file write produced 0 bytes");
                 }
 
-                var currentMain = await _storeRoot.TryGetItemAsync(CHATS_FILE) as StorageFile;
-                if (currentMain != null)
+                if (FileLength(mainPath) > 0)
                 {
-                    var currentProps = await currentMain.GetBasicPropertiesAsync();
-                    if (currentProps.Size > 0)
-                    {
-                        await currentMain.CopyAsync(_storeRoot, CHATS_BACKUP_FILE, NameCollisionOption.ReplaceExisting);
-                    }
+                    File.Copy(mainPath, backupPath, overwrite: true);
                 }
 
-                await tempFile.CopyAsync(_storeRoot, CHATS_FILE, NameCollisionOption.ReplaceExisting);
-                await tempFile.DeleteAsync(StorageDeleteOption.PermanentDelete);
+                File.Copy(tempPath, mainPath, overwrite: true);
+                File.Delete(tempPath);
 
-                var savedFile = await _storeRoot.GetFileAsync(CHATS_FILE);
-                var savedProps = await savedFile.GetBasicPropertiesAsync();
-                _log($"[MessageStore] Saved {chatList.Count} chats successfully ({savedProps.Size} bytes written to {savedFile.Path})");
+                long savedSize = FileLength(mainPath);
+                _log($"[MessageStore] Saved {chatList.Count} chats successfully ({savedSize} bytes written to {mainPath})");
+                LogWriteIfNotable(CHATS_FILE, savedSize, stopwatch.ElapsedMilliseconds);
             }
             catch (Exception ex)
             {
                 _log($"[MessageStore] Failed to save chats: {ex.GetType().Name}: {ex.Message}");
+                LogIo($"save chats failed root={_storeRootPath}: {ex.GetType().Name}: {ex.Message}");
+                _diagnostics.RecordException("messages", "io-chats-save-failed", ex, CHATS_FILE);
             }
             finally
             {
@@ -1056,7 +1060,7 @@ namespace Unison.Uwp.Data
 
             try
             {
-                _log($"[MessageStore] Looking for chats file in: {_storeRoot.Path}");
+                _log($"[MessageStore] Looking for chats file in: {_storeRootPath}");
 
                 var primaryChats = await TryReadChatsFromFileAsync(CHATS_FILE, "primary");
                 if (primaryChats != null)
@@ -1070,8 +1074,11 @@ namespace Unison.Uwp.Data
                     _log($"[MessageStore] Recovered {backupChats.Count} chats from backup file");
                     try
                     {
-                        var backupFile = await _storeRoot.GetFileAsync(CHATS_BACKUP_FILE);
-                        await backupFile.CopyAsync(_storeRoot, CHATS_FILE, NameCollisionOption.ReplaceExisting);
+                        File.Copy(
+                            Path.Combine(_storeRootPath, CHATS_BACKUP_FILE),
+                            Path.Combine(_storeRootPath, CHATS_FILE),
+                            overwrite: true);
+                        LogIo("restored chats.json from chats.bak.json");
                     }
                     catch (Exception exRestore)
                     {
@@ -1096,17 +1103,17 @@ namespace Unison.Uwp.Data
 
             try
             {
-                var files = await _messagesFolder.GetFilesAsync();
                 var recovered = new List<ChatItem>();
 
-                foreach (var file in files)
+                foreach (var file in Directory.GetFiles(_messagesPath))
                 {
-                    if (!file.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                    string name = Path.GetFileName(file);
+                    if (!name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
                     {
                         continue;
                     }
 
-                    string jid = Path.GetFileNameWithoutExtension(file.Name);
+                    string jid = Path.GetFileNameWithoutExtension(name);
                     if (string.IsNullOrWhiteSpace(jid) || !jid.Contains("@"))
                     {
                         continue;
@@ -1115,7 +1122,7 @@ namespace Unison.Uwp.Data
                     List<ChatMessage> messages;
                     try
                     {
-                        var json = await FileIO.ReadTextAsync(file);
+                        var json = await ReadTextAsync(file).ConfigureAwait(false);
                         if (string.IsNullOrWhiteSpace(json))
                         {
                             continue;
@@ -1233,18 +1240,14 @@ namespace Unison.Uwp.Data
             try
             {
                 var fileName = SanitizeFileName(chatJid) + ".json";
-                var file = await _messagesFolder.TryGetItemAsync(fileName) as StorageFile;
-                if (file != null)
+                string mainPath = Path.Combine(_messagesPath, fileName);
+                if (File.Exists(mainPath))
                 {
-                    await file.DeleteAsync();
+                    File.Delete(mainPath);
                     _log($"[MessageStore] Deleted messages for {chatJid}");
                 }
 
-                var backupFile = await _messagesFolder.TryGetItemAsync(fileName + MESSAGE_BACKUP_SUFFIX) as StorageFile;
-                if (backupFile != null)
-                {
-                    await backupFile.DeleteAsync();
-                }
+                File.Delete(Path.Combine(_messagesPath, fileName + MESSAGE_BACKUP_SUFFIX));
             }
             catch (Exception ex)
             {
@@ -1287,11 +1290,11 @@ namespace Unison.Uwp.Data
             if (!_initialized) await InitializeAsync();
 
             await _writeLock.WaitAsync();
-            StorageFolder oldRoot = null;
+            string oldRoot = null;
             string oldSyncId = null;
             try
             {
-                oldRoot = _storeRoot;
+                oldRoot = _storeRootPath;
                 oldSyncId = _syncId;
 
                 string newSyncId = Guid.NewGuid().ToString("N");
@@ -1299,20 +1302,24 @@ namespace Unison.Uwp.Data
                 _settings.Set(
                     LocalSettingsConstants.MessageStoreSyncId,
                     newSyncId);
-                await BindEpochFoldersAsync(newSyncId).ConfigureAwait(false);
+                LogIo($"rotate {reason}: syncId persisted {oldSyncId} -> {newSyncId}");
+                BindEpochFolders(newSyncId);
+                LogIo($"rotate {reason}: bound root={_storeRootPath}");
 
                 if (preserveIdentitySidecars && oldRoot != null)
                 {
-                    await CopyIdentitySidecarsAsync(oldRoot, _storeRoot).ConfigureAwait(false);
+                    CopyIdentitySidecars(oldRoot, _storeRootPath);
                 }
 
                 _log(
                     $"[MessageStore] Epoch rotated {oldSyncId} -> {newSyncId} ({reason}); resync can write immediately.");
+                _diagnostics.Write("messages", "io-epoch-rotated", "reason=" + reason);
                 MarkForceHistoryRepair(reason);
             }
             catch (Exception ex)
             {
                 _log($"[MessageStore] Failed to rotate epoch ({reason}): {ex.Message}");
+                _diagnostics.RecordException("messages", "io-epoch-rotate-failed", ex, "reason=" + reason);
             }
             finally
             {
@@ -1320,29 +1327,33 @@ namespace Unison.Uwp.Data
             }
 
             if (oldRoot != null &&
-                !string.Equals(oldRoot.Path, _storeRoot?.Path, StringComparison.OrdinalIgnoreCase))
+                !string.Equals(oldRoot, _storeRootPath, StringComparison.OrdinalIgnoreCase))
             {
                 var toDelete = oldRoot;
-                _ = Task.Run(async () =>
+                string toDeleteName = Path.GetFileName(toDelete);
+                _ = Task.Run(() =>
                 {
                     try
                     {
-                        await toDelete.DeleteAsync(StorageDeleteOption.PermanentDelete);
+                        if (Directory.Exists(toDelete))
+                        {
+                            Directory.Delete(toDelete, recursive: true);
+                        }
                         _log(
-                            $"[MessageStore] Deleted previous epoch folder: {toDelete.Name}");
+                            $"[MessageStore] Deleted previous epoch folder: {toDeleteName}");
                     }
                     catch (Exception ex)
                     {
                         _log(
-                            $"[MessageStore] Previous epoch delete deferred ({toDelete.Name}): {ex.Message}");
+                            $"[MessageStore] Previous epoch delete deferred ({toDeleteName}): {ex.Message}");
                     }
 
-                    await DeleteLegacyRootArtifactsAsync().ConfigureAwait(false);
+                    DeleteLegacyRootArtifacts();
                 });
             }
         }
 
-        private async Task CopyIdentitySidecarsAsync(StorageFolder from, StorageFolder to)
+        private void CopyIdentitySidecars(string from, string to)
         {
             if (from == null || to == null)
             {
@@ -1360,14 +1371,13 @@ namespace Unison.Uwp.Data
             {
                 try
                 {
-                    var item = await from.TryGetItemAsync(name);
-                    var file = item as StorageFile;
-                    if (file == null)
+                    string source = Path.Combine(from, name);
+                    if (!File.Exists(source))
                     {
                         continue;
                     }
 
-                    await file.CopyAsync(to, name, NameCollisionOption.ReplaceExisting);
+                    File.Copy(source, Path.Combine(to, name), overwrite: true);
                     _log($"[MessageStore] Copied identity sidecar into new epoch: {name}");
                 }
                 catch (Exception ex)
@@ -1397,10 +1407,8 @@ namespace Unison.Uwp.Data
                     .Where(kvp => chatJidSet.Contains(kvp.Key))
                     .ToDictionary(kvp => kvp.Key, kvp => kvp.Value, StringComparer.OrdinalIgnoreCase);
 
-                var file = await _storeRoot.CreateFileAsync(CONTACT_NAMES_FILE, CreationCollisionOption.ReplaceExisting);
                 var json = await SerializeJsonAsync(filteredNames);
-                var bytes = System.Text.Encoding.UTF8.GetBytes(json);
-                await FileIO.WriteBytesAsync(file, bytes);
+                await WriteTextAsync(Path.Combine(_storeRootPath, CONTACT_NAMES_FILE), json).ConfigureAwait(false);
                 _log($"[MessageStore] Saved {filteredNames.Count} contact names (filtered from {allContactNames.Count})");
             }
             catch (Exception ex)
@@ -1422,14 +1430,14 @@ namespace Unison.Uwp.Data
 
             try
             {
-                var file = await _storeRoot.TryGetItemAsync(CONTACT_NAMES_FILE) as StorageFile;
-                if (file == null)
+                string path = Path.Combine(_storeRootPath, CONTACT_NAMES_FILE);
+                if (!File.Exists(path))
                 {
                     _log("[MessageStore] No contact names file found");
                     return new Dictionary<string, string>();
                 }
 
-                var json = await FileIO.ReadTextAsync(file);
+                var json = await ReadTextAsync(path).ConfigureAwait(false);
                 var names = await DeserializeJsonAsync<Dictionary<string, string>>(json) ?? new Dictionary<string, string>();
                 _log($"[MessageStore] Loaded {names.Count} contact names");
                 return names;
@@ -1456,10 +1464,8 @@ namespace Unison.Uwp.Data
                     .Where(kvp => chatJidSet.Contains(kvp.Key))
                     .ToDictionary(kvp => kvp.Key, kvp => kvp.Value, StringComparer.OrdinalIgnoreCase);
 
-                var file = await _storeRoot.CreateFileAsync(PHONE_CONTACT_NAMES_FILE, CreationCollisionOption.ReplaceExisting);
                 var json = await SerializeJsonAsync(filteredNames);
-                var bytes = System.Text.Encoding.UTF8.GetBytes(json);
-                await FileIO.WriteBytesAsync(file, bytes);
+                await WriteTextAsync(Path.Combine(_storeRootPath, PHONE_CONTACT_NAMES_FILE), json).ConfigureAwait(false);
                 _log($"[MessageStore] Saved {filteredNames.Count} phone contact names (filtered from {allPhoneNames.Count})");
             }
             catch (Exception ex)
@@ -1481,14 +1487,14 @@ namespace Unison.Uwp.Data
 
             try
             {
-                var file = await _storeRoot.TryGetItemAsync(PHONE_CONTACT_NAMES_FILE) as StorageFile;
-                if (file == null)
+                string path = Path.Combine(_storeRootPath, PHONE_CONTACT_NAMES_FILE);
+                if (!File.Exists(path))
                 {
                     _log("[MessageStore] No phone contact names file found");
                     return new Dictionary<string, string>();
                 }
 
-                var json = await FileIO.ReadTextAsync(file);
+                var json = await ReadTextAsync(path).ConfigureAwait(false);
                 var names = await DeserializeJsonAsync<Dictionary<string, string>>(json) ?? new Dictionary<string, string>();
                 _log($"[MessageStore] Loaded {names.Count} phone contact names");
                 return names;
@@ -1522,10 +1528,8 @@ namespace Unison.Uwp.Data
                         (chatJidSet.Contains(kvp.Key) || chatJidSet.Contains(kvp.Value)))
                     .ToDictionary(kvp => kvp.Key, kvp => kvp.Value, StringComparer.OrdinalIgnoreCase);
 
-                var file = await _storeRoot.CreateFileAsync(JID_ALIASES_FILE, CreationCollisionOption.ReplaceExisting);
                 var json = await SerializeJsonAsync(filteredAliases);
-                var bytes = System.Text.Encoding.UTF8.GetBytes(json);
-                await FileIO.WriteBytesAsync(file, bytes);
+                await WriteTextAsync(Path.Combine(_storeRootPath, JID_ALIASES_FILE), json).ConfigureAwait(false);
                 _log($"[MessageStore] Saved {filteredAliases.Count} JID aliases (filtered from {allAliases?.Count ?? 0})");
             }
             catch (Exception ex)
@@ -1547,14 +1551,14 @@ namespace Unison.Uwp.Data
 
             try
             {
-                var file = await _storeRoot.TryGetItemAsync(JID_ALIASES_FILE) as StorageFile;
-                if (file == null)
+                string path = Path.Combine(_storeRootPath, JID_ALIASES_FILE);
+                if (!File.Exists(path))
                 {
                     _log("[MessageStore] No JID alias file found");
                     return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 }
 
-                var json = await FileIO.ReadTextAsync(file);
+                var json = await ReadTextAsync(path).ConfigureAwait(false);
                 var aliases = await DeserializeJsonAsync<Dictionary<string, string>>(json)
                     ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 _log($"[MessageStore] Loaded {aliases.Count} JID aliases");
@@ -1653,25 +1657,22 @@ namespace Unison.Uwp.Data
             }
             bool fazerBackup = (contador % BACKUP_EVERY_N_SAVES) == 1;
 
+            string mainPath = Path.Combine(_messagesPath, fileName);
             List<ChatMessage> backupMessages = null;
-            var currentFile = fazerBackup
-                ? await _messagesFolder.TryGetItemAsync(fileName) as StorageFile
-                : null;
             if (fazerBackup)
             {
                 backupMessages = await TryLoadMessagesFileAsync(fileName + MESSAGE_BACKUP_SUFFIX);
             }
-            if (currentFile != null)
+            if (fazerBackup && File.Exists(mainPath))
             {
-                var props = await currentFile.GetBasicPropertiesAsync();
-                if (props.Size > 0)
+                if (FileLength(mainPath) > 0)
                 {
                     var currentMessages = await TryLoadMessagesFileAsync(fileName);
                     if (currentMessages != null &&
                         currentMessages.Count > 0 &&
                         (backupMessages == null || currentMessages.Count >= backupMessages.Count))
                     {
-                        await currentFile.CopyAsync(_messagesFolder, fileName + MESSAGE_BACKUP_SUFFIX, NameCollisionOption.ReplaceExisting);
+                        File.Copy(mainPath, mainPath + MESSAGE_BACKUP_SUFFIX, overwrite: true);
                     }
                     else if (backupMessages != null && backupMessages.Count > 0)
                     {
@@ -1692,18 +1693,29 @@ namespace Unison.Uwp.Data
             TouchCache(fileName, messages);
 
             var json = await SerializeJsonAsync(messages);
-            var bytes = System.Text.Encoding.UTF8.GetBytes(json);
-            var tempFile = await _messagesFolder.CreateFileAsync(fileName + MESSAGE_TEMP_SUFFIX, CreationCollisionOption.ReplaceExisting);
-            await FileIO.WriteBytesAsync(tempFile, bytes);
-
-            var tempProps = await tempFile.GetBasicPropertiesAsync();
-            if (tempProps.Size == 0 && messages.Count > 0)
+            var stopwatch = Stopwatch.StartNew();
+            var bytes = Encoding.UTF8.GetBytes(json);
+            string tempPath = mainPath + MESSAGE_TEMP_SUFFIX;
+            try
             {
-                throw new IOException("Temporary message file write produced 0 bytes");
+                await WriteBytesAsync(tempPath, bytes).ConfigureAwait(false);
+
+                if (FileLength(tempPath) == 0 && messages.Count > 0)
+                {
+                    throw new IOException("Temporary message file write produced 0 bytes");
+                }
+
+                File.Copy(tempPath, mainPath, overwrite: true);
+                File.Delete(tempPath);
+            }
+            catch (Exception ex)
+            {
+                LogIo($"save {fileName} failed ({bytes.Length} bytes): {ex.GetType().Name}: {ex.Message}");
+                _diagnostics.RecordException("messages", "io-messages-save-failed", ex, fileName);
+                throw;
             }
 
-            await tempFile.CopyAsync(_messagesFolder, fileName, NameCollisionOption.ReplaceExisting);
-            await tempFile.DeleteAsync(StorageDeleteOption.PermanentDelete);
+            LogWriteIfNotable(fileName, bytes.Length, stopwatch.ElapsedMilliseconds);
         }
 
         private static List<ChatMessage> NormalizeMessagesForStorage(IEnumerable<ChatMessage> messages)
@@ -1748,13 +1760,13 @@ namespace Unison.Uwp.Data
         {
             try
             {
-                var file = await _messagesFolder.TryGetItemAsync(fileName) as StorageFile;
-                if (file == null)
+                string path = Path.Combine(_messagesPath, fileName);
+                if (!File.Exists(path))
                 {
                     return null;
                 }
 
-                var json = await FileIO.ReadTextAsync(file);
+                var json = await ReadTextAsync(path).ConfigureAwait(false);
                 if (string.IsNullOrWhiteSpace(json))
                 {
                     return new List<ChatMessage>();
@@ -1762,28 +1774,23 @@ namespace Unison.Uwp.Data
 
                 return await DeserializeJsonAsync<List<ChatMessage>>(json) ?? new List<ChatMessage>();
             }
-            catch
+            catch (Exception ex)
             {
+                LogIo($"read {fileName} failed: {ex.GetType().Name}: {ex.Message}");
                 return null;
             }
         }
 
-        private async Task<bool> MessageFileHasDataAsync(string fileName)
+        private Task<bool> MessageFileHasDataAsync(string fileName)
         {
             try
             {
-                var file = await _messagesFolder.TryGetItemAsync(fileName) as StorageFile;
-                if (file == null)
-                {
-                    return false;
-                }
-
-                var props = await file.GetBasicPropertiesAsync();
-                return props.Size > 0;
+                string path = Path.Combine(_messagesPath, fileName);
+                return Task.FromResult(File.Exists(path) && FileLength(path) > 0);
             }
             catch
             {
-                return true;
+                return Task.FromResult(true);
             }
         }
 
@@ -1852,22 +1859,22 @@ namespace Unison.Uwp.Data
 
         private async Task<List<ChatItem>> TryReadChatsFromFileAsync(string fileName, string label)
         {
-            var file = await _storeRoot.TryGetItemAsync(fileName) as StorageFile;
-            if (file == null)
+            string path = Path.Combine(_storeRootPath, fileName);
+            if (!File.Exists(path))
             {
                 _log($"[MessageStore] No {label} chats file found ({fileName})");
                 return null;
             }
 
-            var props = await file.GetBasicPropertiesAsync();
-            _log($"[MessageStore] Found {label} chats file: {file.Path}, size: {props.Size} bytes");
-            if (props.Size == 0)
+            long size = FileLength(path);
+            _log($"[MessageStore] Found {label} chats file: {path}, size: {size} bytes");
+            if (size == 0)
             {
                 _log($"[MessageStore] {label} chats file is 0 bytes");
                 return null;
             }
 
-            var json = await FileIO.ReadTextAsync(file);
+            var json = await ReadTextAsync(path).ConfigureAwait(false);
             _log($"[MessageStore] Read {json.Length} characters from {label} chats file");
             if (string.IsNullOrWhiteSpace(json))
             {
@@ -1905,6 +1912,53 @@ namespace Unison.Uwp.Data
             // Replace invalid filename characters
             var invalid = new HashSet<char>(Path.GetInvalidFileNameChars());
             return new string(input.Select(c => invalid.Contains(c) ? '_' : c).ToArray());
+        }
+
+        private static long FileLength(string path)
+        {
+            var info = new FileInfo(path);
+            return info.Exists ? info.Length : 0;
+        }
+
+        private static async Task<string> ReadTextAsync(string path)
+        {
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, IoBufferSize, useAsync: true))
+            using (var reader = new StreamReader(stream, Utf8NoBom, detectEncodingFromByteOrderMarks: true))
+            {
+                return await reader.ReadToEndAsync().ConfigureAwait(false);
+            }
+        }
+
+        private static async Task WriteBytesAsync(string path, byte[] bytes)
+        {
+            using (var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, IoBufferSize, useAsync: true))
+            {
+                await stream.WriteAsync(bytes, 0, bytes.Length).ConfigureAwait(false);
+                await stream.FlushAsync().ConfigureAwait(false);
+            }
+        }
+
+        private static Task WriteTextAsync(string path, string text)
+        {
+            return WriteBytesAsync(path, Utf8NoBom.GetBytes(text ?? string.Empty));
+        }
+
+        private static async Task AppendTextAsync(string path, string text)
+        {
+            var bytes = Utf8NoBom.GetBytes(text ?? string.Empty);
+            using (var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.None, IoBufferSize, useAsync: true))
+            {
+                await stream.WriteAsync(bytes, 0, bytes.Length).ConfigureAwait(false);
+                await stream.FlushAsync().ConfigureAwait(false);
+            }
+        }
+
+        private void LogWriteIfNotable(string fileName, long bytes, long elapsedMs)
+        {
+            if (bytes >= LargeWriteLogBytes || elapsedMs >= SlowWriteLogMs)
+            {
+                LogIo($"wrote {fileName} bytes={bytes} ms={elapsedMs}");
+            }
         }
 
         #endregion
