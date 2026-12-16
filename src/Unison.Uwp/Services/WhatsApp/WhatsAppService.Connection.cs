@@ -497,7 +497,7 @@ namespace Unison.Uwp.Services.WhatsApp
             await InitializeConnectionStateAsync();
             if (_authSlot.Current?.Registered == true)
             {
-                await LoadPersistedUiStateAsync();
+                await _startupHost.LoadPersistedUiStateAsync();
             }
         }
 

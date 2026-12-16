@@ -15,13 +15,6 @@ namespace Unison.Uwp.Services.WhatsApp
             _catalogPersistence.EnableScheduledPersist(reason);
 
         /// <summary>
-        /// Loads compact chat metadata for the UI. Safe to run after the connection has
-        /// already started; only one caller performs the disk read.
-        /// </summary>
-        public Task LoadPersistedUiStateAsync() =>
-            _startupHost.LoadPersistedUiStateAsync();
-
-        /// <summary>
         /// Persists current chats and contact metadata to disk.
         /// </summary>
         public Task<bool> PersistDataAsync() =>

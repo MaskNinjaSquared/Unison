@@ -1035,8 +1035,7 @@ namespace Unison.Uwp
             services.AddSingleton<IUsyncAliasHost>(sp => new UsyncAliasHost(
                 sp.GetRequiredService<UsyncAliasFiling>(),
                 sp.GetRequiredService<ISocketAliasRegistrar>()));
-            services.AddSingleton<IStartupUiHost>(
-                sp => sp.GetRequiredService<WhatsAppService>());
+            services.AddSingleton<IStartupUiHost>(sp => sp.GetRequiredService<StartupMaintenanceHost>());
             services.AddSingleton<IForgetChatStorageHost>(sp => new ForgetChatStorageHost(
                 sp.GetRequiredService<IHistoryChatPreviewStore>(),
                 sp.GetRequiredService<IHistoryMessageStore>(),

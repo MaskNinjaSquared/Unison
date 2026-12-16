@@ -2,6 +2,10 @@
 
 Newest first.
 
+## IStartupUiHost is StartupMaintenanceHost
+
+`StartupMaintenanceHost` implements `IStartupUiHost` (it already owned both bodies); DI resolves it instead of `WhatsAppService`. The service drops its public `LoadPersistedUiStateAsync` / `StartDeferredStartupMaintenance` forwards.
+
 ## WhatsAppService-Extraction: host diet batch
 
 Partials table brought up to date (StartupPhases, IncomingPump, HostAdapters, OutgoingHost removed; Identity is two forwards) and a "host diet" slice listing the new owners, the client-free socket factory, the ctor diet and which owners are build-verified only.
