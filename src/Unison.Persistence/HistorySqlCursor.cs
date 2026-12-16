@@ -11,7 +11,7 @@ using System;
 using Unison.Core.Mappers;
 using Unison.Core.Helpers;
 
-namespace Unison.WhatsAppClient.Helpers
+namespace Unison.Persistence
 {
     public static class HistorySqlCursor
     {

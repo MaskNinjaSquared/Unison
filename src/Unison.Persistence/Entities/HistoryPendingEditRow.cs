@@ -1,7 +1,7 @@
 using System;
 using SQLite;
 
-namespace Unison.Uwp.Data.Entities
+namespace Unison.Persistence.Entities
 {
     /// <summary>
     /// An edit whose original is not stored yet (<c>history_pending_edit</c>), PK =

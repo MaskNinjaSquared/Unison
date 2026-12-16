@@ -10,19 +10,22 @@ using Unison.Core.Mappers;
 using Unison.Core.Contracts;
 using Unison.Core.Helpers;
 using Unison.Core.Models;
-using Unison.Persistence;
-using Unison.Uwp.Data.Entities;
-using Windows.Storage;
-using Unison.WhatsAppClient.Helpers;
+using Unison.Persistence.Entities;
 
-namespace Unison.Uwp.Data
+namespace Unison.Persistence
 {
     /// <summary>
     /// SQLite <c>history_message</c> + <c>history_message_reaction</c> (same <c>unison.db</c>).
     /// </summary>
     public sealed class HistoryMessageStore : IHistoryMessageStore
     {
-        private static readonly string DatabaseFileName = "unison.db";
+        private readonly IAppDataPaths _paths;
+
+        public HistoryMessageStore(IAppDataPaths paths)
+        {
+            _paths = paths ?? throw new ArgumentNullException(nameof(paths));
+        }
+
 
         public const int CurrentSchemaVersion = 11;
 
@@ -67,7 +70,7 @@ namespace Unison.Uwp.Data
                 }
 
                 SQLitePCL.Batteries.Init();
-                string dbPath = Path.Combine(ApplicationData.Current.LocalFolder.Path, DatabaseFileName);
+                string dbPath = UnisonDatabase.PathIn(_paths);
                 _connection = new SQLiteAsyncConnection(dbPath);
                 await _connection.CreateTableAsync<HistoryMessageRow>().ConfigureAwait(false);
                 await _connection.CreateTableAsync<HistoryMessageReactionRow>().ConfigureAwait(false);

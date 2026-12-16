@@ -9,18 +9,22 @@ using Unison.Core.Contracts;
 using Unison.Core.Helpers;
 using Unison.Core.Models;
 using Unison.Core.State;
-using Unison.Uwp.Data.Entities;
-using Windows.Storage;
-using Unison.WhatsAppClient.Helpers;
+using Unison.Persistence.Entities;
 
-namespace Unison.Uwp.Data
+namespace Unison.Persistence
 {
     /// <summary>
     /// SQLite chat metadata store (same unison.db as Person).
     /// </summary>
     public sealed class ChatStore : IChatStore
     {
-        private static readonly string DatabaseFileName = "unison.db";
+        private readonly IAppDataPaths _paths;
+
+        public ChatStore(IAppDataPaths paths)
+        {
+            _paths = paths ?? throw new ArgumentNullException(nameof(paths));
+        }
+
 
         private readonly ChatLocalStateCache _cache = new ChatLocalStateCache();
 
@@ -47,7 +51,7 @@ namespace Unison.Uwp.Data
 
                 SQLitePCL.Batteries.Init();
 
-                string dbPath = Path.Combine(ApplicationData.Current.LocalFolder.Path, DatabaseFileName);
+                string dbPath = UnisonDatabase.PathIn(_paths);
                 _connection = new SQLiteAsyncConnection(dbPath);
                 await _connection.CreateTableAsync<ChatRow>().ConfigureAwait(false);
                 await EnsureColumnAsync(nameof(ChatRow.PinnedTimestamp)).ConfigureAwait(false);

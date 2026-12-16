@@ -39,11 +39,12 @@ namespace Unison.Core.Tests.Persistence
         }
 
         [Fact]
-        public async Task Chat_preview_store_opens_its_tables()
+        public async Task Every_moved_store_opens_its_tables_in_one_database()
         {
-            var store = new HistoryChatPreviewStore(_paths);
-
-            await store.InitializeAsync();
+            await new HistoryChatPreviewStore(_paths).InitializeAsync();
+            await new ChatStore(_paths).InitializeAsync();
+            await new HistoryStatusStore(_paths).InitializeAsync();
+            await new HistoryMessageStore(_paths).InitializeAsync();
         }
     }
 }

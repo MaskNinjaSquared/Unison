@@ -355,17 +355,7 @@
     <Compile Include="Services\Diagnostics\ChatOpenMetadataProbe.cs" />
     <Compile Include="Services\VerboseLog.cs" />
     <Compile Include="Data\MessageStore.cs" />
-    <Compile Include="Data\ChatStore.cs" />
-    <Compile Include="Data\HistoryMessageStore.cs" />
-    <Compile Include="Data\HistoryStatusStore.cs" />
     <Compile Include="Data\SqliteLidMappingStorage.cs" />
-    <Compile Include="Data\Entities\ChatRow.cs" />
-    <Compile Include="Data\Entities\HistoryMessageRow.cs" />
-    <Compile Include="Data\Entities\HistoryMessageReactionRow.cs" />
-    <Compile Include="Data\Entities\HistoryPendingEditRow.cs" />
-    <Compile Include="Data\Entities\MessageSecretRow.cs" />
-    <Compile Include="Data\Entities\HistoryStatusRow.cs" />
-    <Compile Include="Data\Entities\HistoryStatusViewerRow.cs" />
     <Compile Include="Data\Entities\LidMappingRow.cs" />
     <Compile Include="UI\Controls\LoginInstructionHeader.xaml.cs">
       <DependentUpon>LoginInstructionHeader.xaml</DependentUpon>

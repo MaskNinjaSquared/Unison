@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Portable persistence — chat, status and history stores
+
+`ChatStore`, `HistoryStatusStore` and `HistoryMessageStore` (with `ChatRow`, `HistoryStatusRow`, `HistoryStatusViewerRow`, `HistoryMessageRow`, `HistoryMessageReactionRow`, `HistoryPendingEditRow`, `MessageSecretRow`) moved to `Unison.Persistence`, and so did the helpers only they use: `ChatLocalStateApply`, `HistoryStatusMediaMerge` and `HistorySqlCursor`. `HistoryLiveMessageMapper` lives in `Unison.Core/Mappers`, and the thumb-cache URI rule is `Core.Helpers.MediaThumbCacheUri`, so Persistence still references Core only. Schemas, migrations and init order are unchanged; ILC keeps metadata for all 13 Persistence entities. Only `SqliteLidMappingStorage` (implements a Socket interface) is still in `Unison.Uwp/Data`. Check on Mobile: open a chat with history, scroll up to older messages, reactions and edits, a status with media, the chat list after a cold start.
+
 ## Portable persistence — four more stores
 
 `HistoryMigrationStore`, `GroupRosterStore`, `PersonStore` and `HistoryChatPreviewStore` (with their rows) and `StaleOutgoingSweep` moved from `Unison.Uwp/Data` to `Unison.Persistence`, opening `unison.db` through `IAppDataPaths`. Schemas, table names and init order are unchanged; Release ARM builds and ILC keeps the entity metadata (`Default.rd.xml`). Check on Mobile: contact names, group members, chat list after a cold start.

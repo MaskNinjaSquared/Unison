@@ -1,7 +1,7 @@
 using System;
 using SQLite;
 
-namespace Unison.Uwp.Data.Entities
+namespace Unison.Persistence.Entities
 {
     /// <summary>One viewer of one of the account's own Status items (status@broadcast read receipt).</summary>
     [Table("history_status_viewer")]

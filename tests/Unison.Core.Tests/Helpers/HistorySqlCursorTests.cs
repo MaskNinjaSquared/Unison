@@ -1,4 +1,5 @@
 using System;
+using Unison.Persistence;
 using Unison.Core.Helpers;
 using Xunit;
 using Unison.WhatsAppClient.Helpers;

@@ -8,18 +8,22 @@ using SQLite;
 using Unison.Core.Contracts;
 using Unison.Core.Helpers;
 using Unison.Core.Models;
-using Unison.Uwp.Data.Entities;
-using Windows.Storage;
-using Unison.WhatsAppClient.Helpers;
+using Unison.Persistence.Entities;
 
-namespace Unison.Uwp.Data
+namespace Unison.Persistence
 {
     /// <summary>
     /// SQLite <c>history_status</c> — Status items keyed by author JID (same unison.db).
     /// </summary>
     public sealed class HistoryStatusStore : IHistoryStatusStore
     {
-        private static readonly string DatabaseFileName = "unison.db";
+        private readonly IAppDataPaths _paths;
+
+        public HistoryStatusStore(IAppDataPaths paths)
+        {
+            _paths = paths ?? throw new ArgumentNullException(nameof(paths));
+        }
+
 
         public const int CurrentSchemaVersion = 3;
 
@@ -49,7 +53,7 @@ namespace Unison.Uwp.Data
                 }
 
                 SQLitePCL.Batteries.Init();
-                string dbPath = Path.Combine(ApplicationData.Current.LocalFolder.Path, DatabaseFileName);
+                string dbPath = UnisonDatabase.PathIn(_paths);
                 _connection = new SQLiteAsyncConnection(dbPath);
                 await _connection.CreateTableAsync<HistoryStatusRow>().ConfigureAwait(false);
                 await _connection.CreateTableAsync<HistoryStatusViewerRow>().ConfigureAwait(false);

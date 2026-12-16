@@ -1,7 +1,7 @@
 using Unison.Core.Models;
 using Unison.Core.Helpers;
 
-namespace Unison.WhatsAppClient.Helpers
+namespace Unison.Persistence
 {
     /// <summary>
     /// Upsert merge for Status rows: a later history chunk without media keys must not wipe

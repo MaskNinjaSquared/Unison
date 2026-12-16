@@ -1,7 +1,7 @@
 using Unison.Core.Models;
 using Unison.Core.Helpers;
 
-namespace Unison.WhatsAppClient.Helpers
+namespace Unison.Persistence
 {
     /// <summary>
     /// Puts the stored local state of a conversation back onto its row: the chat-list pin, the

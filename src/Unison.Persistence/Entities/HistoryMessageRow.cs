@@ -2,7 +2,7 @@ using System;
 using SQLite;
 using Unison.Core.Models;
 
-namespace Unison.Uwp.Data.Entities
+namespace Unison.Persistence.Entities
 {
     /// <summary>
     /// History message row (<c>history_message</c>). PK = ChatJid + MessageId.

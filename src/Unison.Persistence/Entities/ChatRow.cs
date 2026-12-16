@@ -1,7 +1,7 @@
 ﻿using System;
 using SQLite;
 
-namespace Unison.Uwp.Data.Entities
+namespace Unison.Persistence.Entities
 {
     /// <summary>
     /// SQLite row for local chat metadata.

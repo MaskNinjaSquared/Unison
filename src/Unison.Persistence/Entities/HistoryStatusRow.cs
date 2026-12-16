@@ -2,7 +2,7 @@ using System;
 using SQLite;
 using Unison.Core.Models;
 
-namespace Unison.Uwp.Data.Entities
+namespace Unison.Persistence.Entities
 {
     [Table("history_status")]
     public sealed class HistoryStatusRow

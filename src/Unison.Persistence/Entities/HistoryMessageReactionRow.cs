@@ -1,7 +1,7 @@
 using System;
 using SQLite;
 
-namespace Unison.Uwp.Data.Entities
+namespace Unison.Persistence.Entities
 {
     /// <summary>
     /// One emoji per reactor on a history message (<c>history_message_reaction</c>).
