@@ -40,7 +40,6 @@ namespace Unison.Uwp.Services.WhatsApp
             ChatStateStore chatState,
             ChatRowIndex chatRows,
             SyncWorkGate syncWork,
-            IHistoryChatPreviewStore chatPreviews,
             IUsyncGate usyncGate,
             JidAliasTable jidAlias,
             ContactDisplayNames displayNames,
@@ -128,7 +127,6 @@ namespace Unison.Uwp.Services.WhatsApp
             _productPolicy = productPolicy ?? throw new ArgumentNullException(nameof(productPolicy));
             _selfProfile = selfProfile ?? throw new ArgumentNullException(nameof(selfProfile));
             _startupHost.BindSelfProfile(_selfAccount.ReadProfileAccount, _selfAccount.IsOwnPhoneEchoLabel);
-            _chatPreviews = chatPreviews ?? throw new ArgumentNullException(nameof(chatPreviews));
             _usyncGate = usyncGate ?? throw new ArgumentNullException(nameof(usyncGate));
             JidAlias = jidAlias ?? throw new ArgumentNullException(nameof(jidAlias));
             JidAlias.BindSelf(() => _authSlot.Current?.Me?.Id, () => _authSlot.Current?.Me?.Lid, () => CurrentUserPhone);

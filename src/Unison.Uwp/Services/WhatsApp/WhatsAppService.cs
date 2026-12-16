@@ -107,7 +107,6 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly ConnectionOpenHost _connectionOpen;
         private readonly AuthStore _authStore;
         private readonly IMessageStore _messageStore;
-        private readonly IHistoryChatPreviewStore _chatPreviews;
         private readonly IUsyncGate _usyncGate;
         private readonly Func<IMessageWireIngress> _resolveMessages;
         private readonly Func<IChatService> _resolveChats;
@@ -269,7 +268,6 @@ namespace Unison.Uwp.Services.WhatsApp
             ChatStateStore chatState,
             ChatRowIndex chatRows,
             SyncWorkGate syncWork,
-            IHistoryChatPreviewStore chatPreviews,
             IUsyncGate usyncGate,
             JidAliasTable jidAlias,
             ContactDisplayNames displayNames,
@@ -297,7 +295,7 @@ namespace Unison.Uwp.Services.WhatsApp
             ConnectionHostDependencies wire = null)
         {
             return new WhatsAppService(
-                chatState, chatRows, syncWork, chatPreviews, usyncGate, jidAlias, displayNames, historyRequests,
+                chatState, chatRows, syncWork, usyncGate, jidAlias, displayNames, historyRequests,
                 productPolicy, selfProfile, messageStore, systemInfo, ui, lidMappings, socketSessions, appMemory, localSettings, resolveContacts, resolveMessages, resolveChats, resolveHistory, resolveDeferredAvatars, incomingPump, diagnostics, initGate, sessionFlags, socketSlot, authSlot, wire);
         }
 

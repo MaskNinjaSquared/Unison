@@ -2,6 +2,10 @@
 
 Newest first.
 
+## IHistoryCatchUpHostPort leaves WhatsAppService
+
+`Unison.WhatsAppClient/Helpers/History/HistoryCatchUpHostPortOwner`: quiet waits, enrichment and catalogue persist go to their owners; health-monitor stop and status publish stay on the host as delegates (monitor body untouched). The dead `WhatsAppService.Persistence.cs` partial (no callers) and the service's `IHistoryChatPreviewStore` dependency are gone.
+
 ## IStartupUiHost is StartupMaintenanceHost
 
 `StartupMaintenanceHost` implements `IStartupUiHost` (it already owned both bodies); DI resolves it instead of `WhatsAppService`. The service drops its public `LoadPersistedUiStateAsync` / `StartDeferredStartupMaintenance` forwards.

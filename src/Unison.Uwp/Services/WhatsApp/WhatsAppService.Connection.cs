@@ -155,7 +155,7 @@ namespace Unison.Uwp.Services.WhatsApp
             }
         }
 
-        private void StopConnectionHealthMonitor(string reason)
+        internal void StopConnectionHealthMonitor(string reason)
         {
             // Always disarm — Arm is Low/Mobile-only, but Stop is cheap and keeps
             // a leftover schedule from firing after socket teardown.

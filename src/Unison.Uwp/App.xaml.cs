@@ -653,8 +653,14 @@ namespace Unison.Uwp
                 sp.GetRequiredService<LiveMessagePersist>(),
                 sp.GetRequiredService<IAppMemoryInfo>(),
                 sp.GetRequiredService<IRuntimeDiagnostics>()));
+            services.AddSingleton(sp => new HistoryCatchUpHostPortOwner(
+                reason => sp.GetRequiredService<WhatsAppService>().StopConnectionHealthMonitor(reason),
+                status => PublishConnectionUpdateDispatch.Run(sp.GetRequiredService<WhatsAppService>(), status),
+                sp.GetRequiredService<PostSyncMaintenanceIo>(),
+                sp.GetRequiredService<StartupQuietWaits>(),
+                sp.GetRequiredService<ChatCatalogPersistenceHost>()));
             services.AddSingleton(sp => new HistoryCatchUpHost(
-                () => sp.GetRequiredService<WhatsAppService>(),
+                () => sp.GetRequiredService<HistoryCatchUpHostPortOwner>(),
                 () => sp.GetRequiredService<IConnectionEnsureHost>(),
                 () => sp.GetRequiredService<IHistoryWireIngress>(),
                 () => sp.GetRequiredService<IContactService>(),
@@ -806,7 +812,6 @@ namespace Unison.Uwp
                 sp.GetRequiredService<ChatStateStore>(),
                 sp.GetRequiredService<ChatRowIndex>(),
                 sp.GetRequiredService<SyncWorkGate>(),
-                sp.GetRequiredService<IHistoryChatPreviewStore>(),
                 sp.GetRequiredService<IUsyncGate>(),
                 sp.GetRequiredService<JidAliasTable>(),
                 sp.GetRequiredService<ContactDisplayNames>(),
