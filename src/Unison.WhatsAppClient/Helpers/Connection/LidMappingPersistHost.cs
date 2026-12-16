@@ -11,7 +11,7 @@ using System.Threading.Tasks;
 using Unison.Core.Contracts;
 using Unison.Socket.Signal;
 
-namespace Unison.Uwp.Services
+namespace Unison.WhatsAppClient.Helpers
 {
     public sealed class LidMappingPersistHost : ILidMappingDiskPersistGate, IDisposable
     {

@@ -281,7 +281,8 @@ namespace Unison.Uwp
                 sp.GetRequiredService<MediaCacheService>()));
             // LidMappingStore before the client: SocketBridge + JidAliasTable share one cache (3.7b).
             // Write-behind policy needs the memory tier; resolve workload lazily (registered below).
-            services.AddSingleton<ILidMappingStorage, SqliteLidMappingStorage>();
+            services.AddSingleton<ILidMappingRows>(sp => new SqliteLidMappingStorage(sp.GetRequiredService<IAppDataPaths>()));
+            services.AddSingleton<ILidMappingStorage>(sp => new LidMappingStorageAdapter(sp.GetRequiredService<ILidMappingRows>()));
             services.AddSingleton<ILidMappingPersistPolicy>(sp =>
                 new SyncWorkloadLidMappingPersistPolicy(sp.GetRequiredService<ILidMappingPersistTuning>()));
             services.AddSingleton(sp => new LidMappingStore(

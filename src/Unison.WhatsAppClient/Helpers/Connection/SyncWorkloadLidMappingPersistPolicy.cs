@@ -8,7 +8,7 @@ using System;
 using Unison.Core.Contracts.Tuning;
 using Unison.Socket.Abstractions;
 
-namespace Unison.Uwp.Services
+namespace Unison.WhatsAppClient.Helpers
 {
     public sealed class SyncWorkloadLidMappingPersistPolicy : ILidMappingPersistPolicy
     {

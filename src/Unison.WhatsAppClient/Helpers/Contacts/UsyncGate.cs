@@ -15,7 +15,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Unison.Core.Contracts;
 
-namespace Unison.Uwp.Services
+namespace Unison.WhatsAppClient.Helpers
 {
     public sealed class UsyncGate : IUsyncGate
     {

@@ -14,7 +14,7 @@ using Unison.Core.Helpers;
 using Unison.Socket.Utils;
 using Unison.WhatsAppClient.Abstractions;
 
-namespace Unison.Uwp.Client
+namespace Unison.WhatsAppClient.Helpers
 {
     public sealed class ProfilePictureQueryCache
     {

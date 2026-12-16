@@ -2,6 +2,10 @@
 
 Newest first.
 
+## LID mapping storage and socket helpers leave UWP
+
+`SqliteLidMappingStorage` and `LidMappingRow` moved to `Unison.Persistence`; the store now implements the new Core `ILidMappingRows`, and `LidMappingStorageAdapter` in `Unison.WhatsAppClient/Helpers/Connection` exposes it as the Socket `ILidMappingStorage`. Same `unison.db`, same `LidMapping` table; ILC keeps the row metadata. `ProfilePictureQueryCache`, `UsyncGate`, `SyncWorkloadLidMappingPersistPolicy` and `LidMappingPersistHost` moved to `Unison.WhatsAppClient/Helpers` unchanged. `Unison.Uwp/Data` now holds only `MessageStore`. Check on Mobile: a group with LID-only members shows names after a cold start; chat pictures still load.
+
 ## Socket port and wire adapters leave UWP
 
 `IWhatsAppSocket` and its event args (`DecryptedMessageEventArgs`, `MissingMessageEventArgs`, `OutgoingMessageStatusEventArgs`, `DirtyNotificationEventArgs`) moved to `Unison.WhatsAppClient/Abstractions`. `PersistentKeyStore` (a WinRT `FileKeyStore`) left the interface; the one reader casts to `SocketBridge`. The eight `Bridge*` adapters (message, status, chat account, group, channel, contact block, history on-demand, alias registrar) moved next to their façades and take the new `IWhatsAppSocketProvider`, which `BridgeSessionProvider` implements. Move-only, except one netstandard fix: the alias registrar copies a read-only map with `Add`, since netstandard2.0 has no `Dictionary(IEnumerable<KeyValuePair>, comparer)` constructor. Check on Mobile: send, react, pin, delete, a group setting, block a contact, publish a text Status.

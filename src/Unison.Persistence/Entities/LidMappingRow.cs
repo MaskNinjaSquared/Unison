@@ -1,7 +1,7 @@
 using System;
 using SQLite;
 
-namespace Unison.Uwp.Data.Entities
+namespace Unison.Persistence.Entities
 {
     /// <summary>
     /// One entry of the LID mapping store. Both directions are stored as rows: the forward key

@@ -39,6 +39,23 @@ namespace Unison.Core.Tests.Persistence
         }
 
         [Fact]
+        public async Task Lid_mapping_pairs_survive_and_recent_reads_skip_reverse_rows()
+        {
+            await new SqliteLidMappingStorage(_paths).SetAsync(new System.Collections.Generic.Dictionary<string, string>
+            {
+                ["5511999999999"] = "123456789",
+                ["123456789_reverse"] = "5511999999999",
+            });
+
+            var storage = new SqliteLidMappingStorage(_paths);
+            var found = await storage.GetAsync(new[] { "5511999999999", "missing" });
+            var recent = await storage.GetRecentForwardPairsAsync(10);
+
+            Assert.Equal("123456789", Assert.Single(found).Value);
+            Assert.Equal("5511999999999", Assert.Single(recent).Key);
+        }
+
+        [Fact]
         public async Task Every_moved_store_opens_its_tables_in_one_database()
         {
             await new HistoryChatPreviewStore(_paths).InitializeAsync();

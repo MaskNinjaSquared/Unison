@@ -1,7 +1,8 @@
 // =============================================================================
 // SqliteLidMappingStorage
 //
-// Gives LidMappingStore somewhere durable to keep its pairs.
+// Gives LidMappingStore somewhere durable to keep its pairs (through
+// LidMappingStorageAdapter in WhatsAppClient).
 //
 // The mapping the app has today lives in a json sidecar that is filtered down to
 // aliases whose chat is already loaded, so anything learned before the sidebar
@@ -11,25 +12,27 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using SQLite;
-using Unison.Socket.Abstractions;
-using Unison.Uwp.Data.Entities;
-using Windows.Storage;
+using Unison.Core.Contracts;
+using Unison.Persistence.Entities;
 
-namespace Unison.Uwp.Data
+namespace Unison.Persistence
 {
-    public sealed class SqliteLidMappingStorage : ILidMappingStorage
+    public sealed class SqliteLidMappingStorage : ILidMappingRows
     {
-        private const string DatabaseFileName = "unison.db";
-
+        private readonly IAppDataPaths _paths;
         private readonly SemaphoreSlim _initLock = new SemaphoreSlim(1, 1);
         private readonly SemaphoreSlim _writeLock = new SemaphoreSlim(1, 1);
 
         private SQLiteAsyncConnection _connection;
         private bool _initialized;
+
+        public SqliteLidMappingStorage(IAppDataPaths paths)
+        {
+            _paths = paths ?? throw new ArgumentNullException(nameof(paths));
+        }
 
         public async Task<IDictionary<string, string>> GetAsync(IEnumerable<string> keys)
         {
@@ -213,7 +216,7 @@ namespace Unison.Uwp.Data
 
                 SQLitePCL.Batteries.Init();
 
-                var path = Path.Combine(ApplicationData.Current.LocalFolder.Path, DatabaseFileName);
+                var path = UnisonDatabase.PathIn(_paths);
                 _connection = new SQLiteAsyncConnection(path);
                 await _connection.CreateTableAsync<LidMappingRow>().ConfigureAwait(false);
                 _initialized = true;

@@ -60,6 +60,8 @@ using Unison.Uwp.Services.Socket;
 using Unison.Uwp.Transport;
 using ProfilePictureResult = Unison.WhatsAppClient.Abstractions.ProfilePictureResult;
 using Unison.WhatsAppClient.Abstractions;
+using Unison.WhatsAppClient.Helpers;
+using Unison.Persistence;
 
 namespace Unison.Uwp.Client
 {
@@ -216,7 +218,8 @@ namespace Unison.Uwp.Client
             _reuseLoadedKeyState = sharedKeyStore != null && reuseLoadedKeyState;
             _signal = new SignalHandler(_authState, _keyStore);
             // Prefer the DI singleton so JidAliasTable and ContactFacade share one cache (3.7b).
-            _lidMappings = lidMappings ?? new LidMappingStore(new SqliteLidMappingStorage());
+            _lidMappings = lidMappings ?? new LidMappingStore(
+                new LidMappingStorageAdapter(new SqliteLidMappingStorage(new WinRtAppDataPaths())));
             _log = new DelegateSocketLog(line =>
             {
                 Diag.W("[Bridge] " + line);

@@ -180,7 +180,6 @@
     <Compile Include="Services\AvatarCacheService.cs" />
     <Compile Include="Services\MediaCacheService.cs" />
     <Compile Include="Services\MediaDerivationService.cs" />
-    <Compile Include="Services\UsyncGate.cs" />
     <Compile Include="Services\LocalSettingsService.cs" />
     <Compile Include="Services\WaWebClientVersionService.cs" />
     <Compile Include="Services\Socket\WaTransportAdapter.cs" />
@@ -195,8 +194,6 @@
     <Compile Include="Services\WhatsApp\ConnectionHostDependencies.cs" />
     <Compile Include="Services\WhatsApp\UwpSessionStorageWipe.cs" />
     <Compile Include="Services\WhatsApp\UwpConnectionSocketSessionFactory.cs" />
-    <Compile Include="Services\LidMappingPersistHost.cs" />
-    <Compile Include="Services\SyncWorkloadLidMappingPersistPolicy.cs" />
     <Compile Include="Services\Network\WinRtNetworkAccess.cs" />
     <Compile Include="Services\WinRtAppMemoryInfo.cs" />
     <Compile Include="Services\WinRtAppDataPaths.cs" />
@@ -286,7 +283,6 @@
     <Compile Include="Client\SocketBridge.cs" />
     <Compile Include="Client\QuotedMessageStub.cs" />
     <Compile Include="Client\SocketContracts.cs" />
-    <Compile Include="Client\ProfilePictureQueryCache.cs" />
     <Compile Include="Client\AuthStore.cs" />
     <Compile Include="Client\FileKeyStore.cs" />
     <Compile Include="Client\SessionLogger.cs" />
@@ -346,8 +342,6 @@
     <Compile Include="Services\Diagnostics\ChatOpenMetadataProbe.cs" />
     <Compile Include="Services\VerboseLog.cs" />
     <Compile Include="Data\MessageStore.cs" />
-    <Compile Include="Data\SqliteLidMappingStorage.cs" />
-    <Compile Include="Data\Entities\LidMappingRow.cs" />
     <Compile Include="UI\Controls\LoginInstructionHeader.xaml.cs">
       <DependentUpon>LoginInstructionHeader.xaml</DependentUpon>
     </Compile>
