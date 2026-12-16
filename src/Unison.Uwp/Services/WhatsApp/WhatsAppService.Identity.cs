@@ -165,43 +165,5 @@ namespace Unison.Uwp.Services.WhatsApp
                     break;
             }
         }
-
-        /// <summary>
-        /// Reconciles our own identity with what the server just said. A companion learns its LID
-        /// and its number separately, and a mismatch here is not cosmetic: messages get signed
-        /// under an identity the recipients are not expecting.
-        /// </summary>
-        void ISelfIdentityHealHost.HealOwnIdentityAfterUsync(string normalizedUser, string normalizedLid)
-        {
-            string meLid = _authSlot.Current?.Me?.Lid;
-            if (string.IsNullOrEmpty(meLid) || _authSlot.Current?.Me == null)
-            {
-                return;
-            }
-
-            string normalizedMeLid = NormalizeJid(meLid);
-            SelfIdentityHealingAction action = SelfIdentityHealingDecision.Decide(
-                normalizedUser,
-                normalizedLid,
-                _authSlot.Current.Me.Id,
-                normalizedMeLid);
-
-            if (action == SelfIdentityHealingAction.HealMeId)
-            {
-                Log("[WhatsAppService] IDENTITY HEALING (USync): Me.Lid (" + meLid + ") belongs to PN " +
-                    normalizedLid + ", but current Me.Id is " + _authSlot.Current.Me.Id + ". Fixing...");
-                _authSlot.Current.Me.Id = normalizedLid;
-                _ = _connectionSession.PersistAuthState.RunAsync(null, "usync-identity-heal");
-            }
-            else if (action == SelfIdentityHealingAction.PurgeForeignMapping)
-            {
-                Log("[WhatsAppService] IDENTITY CORRUPTION DETECTED (USync): Me.Id (" + normalizedUser +
-                    ") is mapped to foreign LID " + normalizedLid + ". PURGING...");
-                _authSlot.Current.Me.Id = meLid;
-                JidAlias.Remove(normalizedUser);
-                _ = _connectionSession.PersistAuthState.RunAsync(null, "usync-identity-purge");
-            }
-        }
-
     }
 }

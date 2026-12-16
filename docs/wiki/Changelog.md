@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Usync identity heal leaves WhatsAppService
+
+`ISelfIdentityHealHost` is now `SelfIdentityHealOwner` in `Unison.WhatsAppClient/Helpers/Connection`, a DI singleton over `ConnectionSlot<AuthState>`, `JidAliasTable` and `ConnectionSessionHost.PersistAuthState` (resolved lazily). Same decision (`SelfIdentityHealingDecision`), same log lines and save reasons (`usync-identity-heal` / `usync-identity-purge`). `WhatsAppService` no longer implements the interface. `SelfIdentityHealOwnerTests` cover heal, purge, matching pair and no LID.
+
 ## Chat-open metadata probe leaves UWP
 
 `ChatOpenMetadataProbe` moved to `Unison.WhatsAppClient/Helpers/Diagnostics` as a DI singleton (`IRuntimeDiagnostics` + `IHistoryChatPreviewStore`). It no longer reaches `App.Services` itself; the four `ChatDetailView` code-behinds resolve it once when opening a chat. Same `meta-ram` / `meta-sql` events; still no group-metadata IQ. Check: open a 1:1 and a group; health log still shows both events.

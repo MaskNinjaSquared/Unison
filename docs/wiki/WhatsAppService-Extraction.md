@@ -40,7 +40,7 @@ No behaviour change for users. Prep so later diffs are one cluster, not a 16k-li
 | `WhatsAppService.Connection.cs` | Connect / resume / pairing / reconnect / suspend / broker transfer |
 | ~~`WhatsAppService.Media.cs`~~ | Removed earlier — media on façades / cache services |
 | `WhatsAppService.StartupPhases.cs` | Quiet-wait / memory-headroom host wiring (`StartupQuietGate`) |
-| `WhatsAppService.Identity.cs` | Canonical JID, alias LID/PN, `IResolvedNameApplyHost`, `ISelfIdentityHealHost` |
+| `WhatsAppService.Identity.cs` | Canonical JID, alias LID/PN, `IResolvedNameApplyHost` (usync identity heal is `SelfIdentityHealOwner`) |
 | ~~`WhatsAppService.AppState.cs`~~ | Removed — `ForgetChatStorageHost` + `AppStateLocalHost` |
 | `WhatsAppService.Persistence.cs` | chats.json debounce, load persisted UI, suspend tail |
 | ~~`WhatsAppService.Receipts.cs`~~ | Removed — `IOutgoingReceiptHost` is the UWP `OutgoingReceiptHost` (DI) |
@@ -198,7 +198,7 @@ Full agent boundary table: [Netstandard WhatsApp client — Agent execution boun
 
 - `IncomingMessagePump` is a DI singleton (`IIncomingMessageEnqueueHost` + `IIncomingPumpControl`); the client no longer implements enqueue.
 - `IHistoryOnDemandSocket` → `BridgeHistoryOnDemandSocket` (HistoryFacade); client dispatch uses `SocketOwnedHistoryOnDemand`.
-- `ISocketAliasRegistrar` → `BridgeSocketAliasRegistrar`; auth heal is `ISelfIdentityHealHost` on the client.
+- `ISocketAliasRegistrar` → `BridgeSocketAliasRegistrar`; auth heal is `ISelfIdentityHealHost` → `SelfIdentityHealOwner` (WhatsAppClient, over the auth slot + `JidAliasTable` + `PersistAuthState`).
 - Catalogue debounce Timer lives in `ChatCatalogDebounceTimer` (not Persistence fields).
 - Pin/reaction durable writes use `ILiveMessagePersist` / shared `LiveMessagePersist`; `ChatMessageCache.TryApplyPinFields` owns pin field writes.
 - MessageFacade initial-sync probe reads `UwpSessionProvider.Socket`, not `WhatsAppService` directly (cuts one Create/DI cycle through the god client).

@@ -262,27 +262,12 @@ namespace Unison.Uwp
             services.AddSingleton<IKeyStore>(sp => new FileKeyStore(
                 sp.GetRequiredService<IAppDataPaths>(),
                 sp.GetRequiredService<IRuntimeDiagnostics>()));
-            services.AddSingleton<IMessageStore>(sp =>
-            {
-                // Same gate as WhatsAppService.Log (Conditional DEBUG + VerboseLog); cannot
-                // bind that method to Action because of [Conditional("DEBUG")].
-                Action<string> log = null;
-#if DEBUG
-                log = line =>
-                {
-                    if (VerboseLog.IsEnabled)
-                    {
-                        System.Diagnostics.Debug.WriteLine(line);
-                    }
-                };
-#endif
-                return new MessageStore(
-                    sp.GetRequiredService<IAppDataPaths>(),
-                    sp.GetRequiredService<ILocalSettings>(),
-                    sp.GetRequiredService<IRuntimeDiagnostics>(),
-                    log,
-                    () => Unison.Uwp.Helpers.LocalizedStrings.Get("Chat_SelfFallbackName", "You"));
-            });
+            services.AddSingleton<IMessageStore>(sp => new MessageStore(
+                sp.GetRequiredService<IAppDataPaths>(),
+                sp.GetRequiredService<ILocalSettings>(),
+                sp.GetRequiredService<IRuntimeDiagnostics>(),
+                CreateVerboseLog(),
+                () => Unison.Uwp.Helpers.LocalizedStrings.Get("Chat_SelfFallbackName", "You")));
             services.AddSingleton<IPersonStore, PersonStore>();
             services.AddSingleton<IGroupRosterStore>(sp =>
                 new GroupRosterStore(
@@ -832,8 +817,11 @@ namespace Unison.Uwp
             });
             services.AddSingleton<IHistoryOnDemandSocket>(sp => new BridgeHistoryOnDemandSocket(
                 sp.GetRequiredService<IWhatsAppSocketProvider>()));
-            services.AddSingleton<ISelfIdentityHealHost>(
-                sp => sp.GetRequiredService<WhatsAppService>());
+            services.AddSingleton<ISelfIdentityHealHost>(sp => new SelfIdentityHealOwner(
+                sp.GetRequiredService<ConnectionSlot<AuthState>>(),
+                sp.GetRequiredService<JidAliasTable>(),
+                reason => sp.GetRequiredService<ConnectionSessionHost>().PersistAuthState.RunAsync(null, reason),
+                CreateVerboseLog()));
             services.AddSingleton<ISocketAliasRegistrar>(sp => new BridgeSocketAliasRegistrar(
                 sp.GetRequiredService<IWhatsAppSocketProvider>(),
                 sp.GetRequiredService<ISelfIdentityHealHost>()));
@@ -1753,6 +1741,25 @@ namespace Unison.Uwp
                     "close-hook-failed",
                     "reason=" + ex.GetType().Name);
             }
+        }
+
+        /// <summary>
+        /// Same gate as <see cref="WhatsAppService.Log"/> (DEBUG + VerboseLog). That method cannot be
+        /// bound to an Action because of [Conditional("DEBUG")]; null in Release.
+        /// </summary>
+        private static Action<string> CreateVerboseLog()
+        {
+#if DEBUG
+            return line =>
+            {
+                if (VerboseLog.IsEnabled)
+                {
+                    System.Diagnostics.Debug.WriteLine(line);
+                }
+            };
+#else
+            return null;
+#endif
         }
 
         /// <summary>CoreWindow hwnd for the tray stub (Win32 hide/show of the frame).</summary>
