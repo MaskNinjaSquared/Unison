@@ -47,7 +47,7 @@ using Unison.WhatsAppClient.Helpers;
 
 namespace Unison.Uwp.Services.WhatsApp
 {
-    public partial class WhatsAppService : INotifyPropertyChanged, IConnectionSessionHost, IOfflineReplayHost, IPostReplayMaintenanceHost, IPostMessageEnrichmentHost, IPlaceholderResendSocket, IRuntimeSnapshotSource, IConversationResyncHost, IConnectionEnsureHost, IConnectionResumeHost, IConnectionPairingStage2Host, IConnectionBrokerTransferHost, IConnectionSoftReconnectHost, IConnectionLifecycleHost, IConnectionConnectGateSource, IConnectionConnectPrepareHost, IConnectionSocketAssignment, IConnectionAssignedSocketClearHost, IStartupUiHost, IInitializeConnectionStateHost, IBrokerReconnectConsumeHost, IPublishConnectionUpdateHost, IDropCurrentSocketForFastResumeHost, IConnectionHealthMonitorIoHost, IConnectAsyncHost, IPostSyncMaintenanceIoHost, IStartupMaintenanceHostPort
+    public partial class WhatsAppService : INotifyPropertyChanged, IConnectionSessionHost, IOfflineReplayHost, IPostReplayMaintenanceHost, IPostMessageEnrichmentHost, IPlaceholderResendSocket, IConversationResyncHost, IConnectionEnsureHost, IConnectionResumeHost, IConnectionPairingStage2Host, IConnectionBrokerTransferHost, IConnectionSoftReconnectHost, IConnectionLifecycleHost, IConnectionConnectGateSource, IConnectionConnectPrepareHost, IConnectionSocketAssignment, IConnectionAssignedSocketClearHost, IStartupUiHost, IInitializeConnectionStateHost, IBrokerReconnectConsumeHost, IPublishConnectionUpdateHost, IDropCurrentSocketForFastResumeHost, IConnectionHealthMonitorIoHost, IConnectAsyncHost, IPostSyncMaintenanceIoHost, IStartupMaintenanceHostPort
     {
         public event PropertyChangedEventHandler PropertyChanged;
         protected void OnPropertyChanged([CallerMemberName] string propertyName = null)
@@ -201,6 +201,11 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly CurrentSocketHealthHost _currentSocketHealth;
 
         private bool _isConnecting = false;
+
+        internal bool IsConnecting => _isConnecting;
+
+        internal DateTime LastConnectionEventUtc =>
+            DiagnosticUtcTicks.ToDateTime(Interlocked.Read(ref _diagnosticsLastConnectionEventUtcTicks));
         /// <summary>Reconnect / pairing / logout latches; shared DI singleton.</summary>
         private readonly ConnectionSessionFlags _sessionFlags;
 
@@ -238,8 +243,6 @@ namespace Unison.Uwp.Services.WhatsApp
         // Refactor Phase A: always-on counters. They are intentionally independent
         // from verbose protocol logging and contain no message text or contact data.
         // Applied-message counts live on IncomingMessagePump; decrypted counts on DecryptedEventCounter.
-        private readonly DecryptedEventCounter _decryptedEvents;
-        private readonly SendDiagnosticsCounters _sendCounters;
         private long _diagnosticsLastConnectionEventUtcTicks;
 
         private readonly SessionEstablishedGate _sessionEstablished;

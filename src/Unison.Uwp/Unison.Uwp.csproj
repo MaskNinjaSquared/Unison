@@ -305,7 +305,7 @@
     <Compile Include="Services\WhatsApp\WhatsAppService.HostAdapters.cs" />
     <Compile Include="Services\WhatsApp\WhatsAppService.SessionFlagsHost.cs" />
     <Compile Include="Services\WhatsApp\WhatsAppService.HistoryHosts.cs" />
-    <Compile Include="Services\WhatsApp\WhatsAppService.DiagnosticsHost.cs" />
+    <Compile Include="Services\Diagnostics\WebPSnapshotFields.cs" />
     <Compile Include="Services\WhatsApp\WhatsAppService.CtorWiring.cs" />
     <Compile Include="Services\LocalContactsService.cs" />
     <Compile Include="Services\WindowsContactListPublisher.cs" />

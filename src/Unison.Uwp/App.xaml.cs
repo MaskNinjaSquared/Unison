@@ -535,7 +535,6 @@ namespace Unison.Uwp
                 sp.GetRequiredService<ConnectionEventHub>(),
                 sp.GetRequiredService<SessionEstablishedGate>(),
                 sp.GetRequiredService<FirstSyncListHoldState>(),
-                sp.GetRequiredService<DecryptedEventCounter>(),
                 sp.GetRequiredService<QrCodeWireOwner>(),
                 sp.GetRequiredService<SocketFacadeWireOwner>(),
                 sp.GetRequiredService<InboundWireNodeOwner>(),
@@ -550,8 +549,7 @@ namespace Unison.Uwp
                 sp.GetRequiredService<AuthStore>(),
                 sp.GetRequiredService<BackgroundDisplayNamesPersistence>(),
                 sp.GetRequiredService<ISessionStorageWipe>(),
-                sp.GetRequiredService<StartupQuietWaits>(),
-                sp.GetRequiredService<SendDiagnosticsCounters>()));
+                sp.GetRequiredService<StartupQuietWaits>()));
             services.AddSingleton<SendDiagnosticsCounters>();
             services.AddSingleton(sp => new StartupQuietWaits(
                 sp.GetRequiredService<ActiveChat>(),
@@ -781,6 +779,29 @@ namespace Unison.Uwp
                 sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>(),
                 sp.GetRequiredService<ConnectionSlot<AuthState>>(),
                 sp.GetRequiredService<ConnectionHostDependencies>()));
+            services.AddSingleton<IRuntimeSnapshotSource>(sp => new RuntimeSnapshotOwner(
+                new RuntimeSnapshotHostFacts
+                {
+                    IsConnecting = () => sp.GetRequiredService<WhatsAppService>().IsConnecting,
+                    LastConnectionEventUtc = () => sp.GetRequiredService<WhatsAppService>().LastConnectionEventUtc,
+                    AddPlatformFields = Unison.Uwp.Services.Diagnostics.WebPSnapshotFields.Apply
+                },
+                sp.GetRequiredService<ConnectionEventHub>(),
+                sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>(),
+                sp.GetRequiredService<ConnectionSessionFlags>(),
+                sp.GetRequiredService<ReconnectHost>().Coordinator,
+                sp.GetRequiredService<InitialSyncProgressState>(),
+                sp.GetRequiredService<SyncStatusChannel>(),
+                sp.GetRequiredService<HistoryOnDemandRegistry>(),
+                sp.GetRequiredService<HistoryCatchUpHost>(),
+                sp.GetRequiredService<DecryptedEventCounter>(),
+                sp.GetRequiredService<IncomingMessagePump>(),
+                sp.GetRequiredService<SendDiagnosticsCounters>(),
+                sp.GetRequiredService<ChatCatalogPersistenceHost>(),
+                sp.GetRequiredService<ChatStateStore>(),
+                () => sp.GetRequiredService<IChatService>(),
+                sp.GetRequiredService<IAppMemoryInfo>(),
+                sp.GetRequiredService<LidMappingStore>()));
             // The send flow lives on MessageFacade; only ensure-connected still goes through the client.
             services.AddSingleton<IOutgoingMessageHost>(sp => new OutgoingMessageOwner(
                 () => sp.GetRequiredService<IConnectionEnsureHost>(),
@@ -1466,7 +1487,7 @@ namespace Unison.Uwp
 
             Services = services.BuildServiceProvider(validateScopes: true);
             var runtimeDiagnostics = Services.GetRequiredService<IRuntimeDiagnostics>();
-            var whatsAppImpl = Services.GetRequiredService<WhatsAppService>();
+            Services.GetRequiredService<WhatsAppService>();
             // Subscribes to ActiveChat.Changed in its ctor; must exist before the first chat opens.
             Services.GetRequiredService<ActiveChatCacheSideEffects>();
             // The root frame was built on the UI thread, so its dispatcher is the one the client
@@ -1494,7 +1515,7 @@ namespace Unison.Uwp
 #if DEBUG
             Services.GetRequiredService<IDebugSendService>().Start();
 #endif
-            RuntimeDiagnosticsService.Instance.AttachSnapshotSource(whatsAppImpl);
+            RuntimeDiagnosticsService.Instance.AttachSnapshotSource(Services.GetRequiredService<IRuntimeSnapshotSource>());
 
             // Seed LocalSettings WaWebClientVersion with the pinned embedded version. The
             // Baileys refresh stays off: its 2.3000.1057620564 breaks the prekey fetch (400).

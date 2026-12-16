@@ -18,7 +18,6 @@ namespace Unison.Uwp.Services.WhatsApp
             ConnectionEventHub events,
             SessionEstablishedGate sessionEstablished,
             FirstSyncListHoldState firstSyncHold,
-            DecryptedEventCounter decryptedEvents,
             QrCodeWireOwner qrCode,
             SocketFacadeWireOwner socketFacade,
             InboundWireNodeOwner inboundWireNode,
@@ -33,10 +32,8 @@ namespace Unison.Uwp.Services.WhatsApp
             AuthStore authStore,
             BackgroundDisplayNamesPersistence backgroundDisplayNames,
             ISessionStorageWipe sessionStorageWipe,
-            StartupQuietWaits quietWaits,
-            SendDiagnosticsCounters sendCounters)
+            StartupQuietWaits quietWaits)
         {
-            SendCounters = sendCounters ?? throw new ArgumentNullException(nameof(sendCounters));
             QuietWaits = quietWaits ?? throw new ArgumentNullException(nameof(quietWaits));
             SessionStorageWipe = sessionStorageWipe
                 ?? throw new ArgumentNullException(nameof(sessionStorageWipe));
@@ -59,8 +56,6 @@ namespace Unison.Uwp.Services.WhatsApp
             SessionEstablished = sessionEstablished
                 ?? throw new ArgumentNullException(nameof(sessionEstablished));
             FirstSyncHold = firstSyncHold ?? throw new ArgumentNullException(nameof(firstSyncHold));
-            DecryptedEvents = decryptedEvents
-                ?? throw new ArgumentNullException(nameof(decryptedEvents));
             QrCode = qrCode ?? throw new ArgumentNullException(nameof(qrCode));
             SocketFacade = socketFacade ?? throw new ArgumentNullException(nameof(socketFacade));
             InboundWireNode = inboundWireNode
@@ -89,8 +84,6 @@ namespace Unison.Uwp.Services.WhatsApp
 
         public FirstSyncListHoldState FirstSyncHold { get; }
 
-        public DecryptedEventCounter DecryptedEvents { get; }
-
         public QrCodeWireOwner QrCode { get; }
 
         public SocketFacadeWireOwner SocketFacade { get; }
@@ -106,7 +99,5 @@ namespace Unison.Uwp.Services.WhatsApp
         public ISessionStorageWipe SessionStorageWipe { get; }
 
         public StartupQuietWaits QuietWaits { get; }
-
-        public SendDiagnosticsCounters SendCounters { get; }
     }
 }

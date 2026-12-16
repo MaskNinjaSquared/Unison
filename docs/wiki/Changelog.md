@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Runtime snapshot leaves WhatsAppService
+
+`WhatsAppService.DiagnosticsHost.cs` is gone. `IRuntimeSnapshotSource` is `RuntimeSnapshotOwner` in `Unison.WhatsAppClient/Helpers/Diagnostics`, a DI singleton that reads the shared connection, sync, pump, persistence and send counters. The client only supplies `IsConnecting` and the last connection-event time (`RuntimeSnapshotHostFacts`); the WebP codec probes stay in UWP (`WebPSnapshotFields`). `App` attaches the registered source instead of the client. Same snapshot fields. Check: export a diagnostics report and confirm the health samples still fill in.
+
 ## Outgoing message host leaves WhatsAppService
 
 `WhatsAppService.OutgoingHost.cs` is gone. `IOutgoingMessageHost` is `OutgoingMessageOwner` in `Unison.WhatsAppClient/Helpers/Messages`, a DI singleton over the socket slot, `LiveMessagePersist`, `ChatCatalogPersistenceHost` (outbox queue + debounced save), `ConnectionSessionHost.InvalidateSocket`, `ConnectionEventHub`, `SendDiagnosticsCounters` and diagnostics. Ensure-connected still goes through the client (`IConnectionEnsureHost`, resolved lazily); reconnect is unchanged. Same send journal lines (`text-attempt`, `text-accepted`, `text-failed`, `text-transport-attempt-failed`). Check on the device: 1:1 and group text, an image, an audio and a document; send while offline then reconnect.
