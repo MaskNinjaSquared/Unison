@@ -782,7 +782,7 @@ namespace Unison.Uwp
             services.AddSingleton<IWhatsAppSocketProvider>(
                 sp => sp.GetRequiredService<BridgeSessionProvider>());
             services.AddSingleton<Unison.Voip.Abstractions.ICallSignalingChannel>(sp =>
-                new Unison.Uwp.Services.Calls.SocketCallSignalingChannel(
+                new Unison.WhatsAppClient.Calls.SocketCallSignalingChannel(
                     sp.GetRequiredService<AppSessionProvider>(),
                     () =>
                     {

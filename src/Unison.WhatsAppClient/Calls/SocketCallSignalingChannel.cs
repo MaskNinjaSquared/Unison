@@ -5,11 +5,10 @@ using Unison.Socket.Abstractions;
 using Unison.Socket.Messages;
 using Unison.Socket.Session;
 using Unison.Socket.UseCases.Calls;
-using Unison.Uwp.Client;
 using Unison.Voip.Abstractions;
 using AppSessionProvider = Unison.WhatsAppClient.Abstractions.IWhatsAppSessionProvider;
 
-namespace Unison.Uwp.Services.Calls
+namespace Unison.WhatsAppClient.Calls
 {
     /// <summary>
     /// Forwards offer/preaccept/accept/reject/terminate onto the live session connection.

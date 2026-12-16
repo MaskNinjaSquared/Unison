@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Call signaling leaves UWP
+
+`SocketCallSignalingChannel` moved to `Unison.WhatsAppClient/Calls`, next to `CallFacade`; it only needs the portable session provider, Socket and Voip. Audio and UDP stay in UWP (`UwpCallIoFactory`). The empty `LegacyInfoText` class is gone. Check on Mobile: incoming call rings, reject, outgoing call connects.
+
 ## Socket slot hosts leave UWP
 
 `OutgoingReceiptHost` (`Helpers/Messages`) and `SlotConnectionSocketControl` (`Helpers/Connection`) moved to `Unison.WhatsAppClient` unchanged; both only need `ConnectionSlot<IWhatsAppSocket>` and `JidAliasTable`. Tests cover the slot control (connected vs transport open, detach, disconnect then dispose) with a recording `IWhatsAppSocket` proxy. Check on Mobile: logout, clear session, group send receipts (double tick in a group).
