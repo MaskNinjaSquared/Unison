@@ -47,7 +47,7 @@ using Unison.WhatsAppClient.Helpers;
 
 namespace Unison.Uwp.Services.WhatsApp
 {
-    public partial class WhatsAppService : INotifyPropertyChanged, IConnectionSessionHost, IOfflineReplayHost, IPostReplayMaintenanceHost, IPostMessageEnrichmentHost, IPlaceholderResendSocket, IConversationResyncHost, IConnectionEnsureHost, IConnectionResumeHost, IConnectionPairingStage2Host, IConnectionBrokerTransferHost, IConnectionSoftReconnectHost, IConnectionLifecycleHost, IConnectionConnectGateSource, IConnectionConnectPrepareHost, IConnectionSocketAssignment, IConnectionAssignedSocketClearHost, IStartupUiHost, IInitializeConnectionStateHost, IBrokerReconnectConsumeHost, IPublishConnectionUpdateHost, IDropCurrentSocketForFastResumeHost, IConnectionHealthMonitorIoHost, IConnectAsyncHost, IPostSyncMaintenanceIoHost, IStartupMaintenanceHostPort
+    public partial class WhatsAppService : INotifyPropertyChanged, IConnectionSessionHost, IOfflineReplayHost, IPostReplayMaintenanceHost, IPostMessageEnrichmentHost, IPlaceholderResendSocket, IConnectionEnsureHost, IConnectionResumeHost, IConnectionPairingStage2Host, IConnectionBrokerTransferHost, IConnectionSoftReconnectHost, IConnectionLifecycleHost, IConnectionConnectGateSource, IConnectionConnectPrepareHost, IConnectionSocketAssignment, IConnectionAssignedSocketClearHost, IStartupUiHost, IInitializeConnectionStateHost, IBrokerReconnectConsumeHost, IPublishConnectionUpdateHost, IDropCurrentSocketForFastResumeHost, IConnectionHealthMonitorIoHost, IConnectAsyncHost, IPostSyncMaintenanceIoHost, IStartupMaintenanceHostPort
     {
         public event PropertyChangedEventHandler PropertyChanged;
         protected void OnPropertyChanged([CallerMemberName] string propertyName = null)
@@ -440,20 +440,6 @@ namespace Unison.Uwp.Services.WhatsApp
                 chatState, chatRows, activeChat, syncStatus, syncWork, historyMessages, chatPreviews, usyncGate, avatarFetcher, mediaCache, jidAlias, displayNames, historyRequests,
                 catchUp, initialSync, productPolicy, startupMaintenance, postReplayMaintenance, selfProfile, personStore, groupRosterStore, chatStore, messageStore, systemInfo, ui, pendingMessages, lidMappings, socketSessions, listPaintGate, appMemory, localSettings, resolveContacts, resolveMessages, resolveChats, resolveGroups, resolveHistory, resolveDeferredAvatars, incomingPump, liveMessages, diagnostics, initGate, sessionFlags, socketSlot, authSlot, wire);
         }
-
-        /// <summary>
-        /// Clears local chats/messages and asks WhatsApp for a fresh history sync.
-        /// Auth / Noise session stay intact (unlike <see cref="ClearSessionAsync"/>).
-        /// Unlike pairing, an already-linked companion will not receive INITIAL_BOOTSTRAP
-        /// again unless we request FULL_HISTORY_SYNC_ON_DEMAND (and often need a fresh
-        /// pull connection). Reports wipe then prepare phases; awaits history (or timeout).
-        /// </summary>
-        public Task ResyncConversationsAsync(IProgress<ConversationResyncPhase> progress = null) =>
-            _startupHost.ResyncConversationsAsync(progress);
-
-        /// <inheritdoc cref="IConversationResyncHost.ClearConversationCachesAsync"/>
-        public Task ClearConversationCachesAsync() =>
-            _startupHost.ClearConversationCachesAsync();
 
         /// <summary>
         /// PN + LID (+ canonical) keys for SQLite history reads and avatar lookups.

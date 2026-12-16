@@ -38,23 +38,5 @@ namespace Unison.Uwp.Services.WhatsApp
 
         private Task PersistChatCatalogAsync(ChatCatalogSnapshot snapshot) =>
             ChatCatalogPreviewPersist.UpsertAsync(_chatPreviews, snapshot);
-
-        async Task IConversationResyncHost.ResyncChatListAppStateFlagsAsync()
-        {
-            try
-            {
-                var bridge = _socketSlot.Current as SocketBridge;
-                if (bridge == null)
-                {
-                    return;
-                }
-
-                await bridge.ResyncAppStateReportingAllAsync().ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("[WhatsAppService] ResyncChatListAppStateFlags failed: " + ex.Message);
-            }
-        }
     }
 }

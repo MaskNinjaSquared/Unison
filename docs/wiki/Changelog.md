@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Conversation resync host leaves WhatsAppService
+
+`IConversationResyncHost` is now `ConversationResyncOwner` in `Unison.WhatsAppClient/Helpers/Connection`, over `StartupMaintenanceHost` (wipe + resync, cache wipe) and a host-supplied app-state re-report (`SocketBridge.ResyncAppStateReportingAllAsync` on the live socket). Failures of the re-report are still logged and swallowed. `WhatsAppService` loses `ResyncConversationsAsync` / `ClearConversationCachesAsync` and the port. Check: Settings, resync conversations.
+
 ## Runtime snapshot leaves WhatsAppService
 
 `WhatsAppService.DiagnosticsHost.cs` is gone. `IRuntimeSnapshotSource` is `RuntimeSnapshotOwner` in `Unison.WhatsAppClient/Helpers/Diagnostics`, a DI singleton that reads the shared connection, sync, pump, persistence and send counters. The client only supplies `IsConnecting` and the last connection-event time (`RuntimeSnapshotHostFacts`); the WebP codec probes stay in UWP (`WebPSnapshotFields`). `App` attaches the registered source instead of the client. Same snapshot fields. Check: export a diagnostics report and confirm the health samples still fill in.

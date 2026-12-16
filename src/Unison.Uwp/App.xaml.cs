@@ -875,10 +875,12 @@ namespace Unison.Uwp
                 sp.GetRequiredService<IAvatarCache>(),
                 sp.GetRequiredService<IProfilePictureEncoder>()));
 
-            // Falls back to the service's own resync when the socket is down and the session
+            // Falls back to the startup host's resync when the socket is down and the session
             // provider has nothing to give it.
-            services.AddSingleton<IConversationResyncHost>(
-                sp => sp.GetRequiredService<WhatsAppService>());
+            services.AddSingleton<IConversationResyncHost>(sp => new ConversationResyncOwner(
+                sp.GetRequiredService<StartupMaintenanceHost>(),
+                () => (sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>().Current as SocketBridge)
+                    ?.ResyncAppStateReportingAllAsync()));
             services.AddSingleton<IHistorySyncHost>(
                 sp => sp.GetRequiredService<HistoryCatchUpHost>());
             services.AddSingleton<IHistoryCatchUpHost>(
