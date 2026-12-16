@@ -37,7 +37,6 @@ using System.Diagnostics;
 using System.Threading.Tasks;
 using System.Linq;
 using Windows.UI.Xaml.Media;
-using Unison.WhatsAppClient.Helpers;
 
 namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
 {
