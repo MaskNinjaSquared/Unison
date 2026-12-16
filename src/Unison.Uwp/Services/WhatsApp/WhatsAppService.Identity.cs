@@ -46,12 +46,6 @@ namespace Unison.Uwp.Services.WhatsApp
             _socketSlot.Current?.RegisterJidAlias(jidA, jidB, source);
         }
 
-        internal void RegisterSocketAliases(string source)
-        {
-            var aliases = JidAlias.Snapshot();
-            _socketSlot.Current?.RegisterJidAliases(aliases, source);
-        }
-
         public string ResolveDisplayName(string jid, string context = null) =>
             _displayNames.Resolve(jid, context);
 

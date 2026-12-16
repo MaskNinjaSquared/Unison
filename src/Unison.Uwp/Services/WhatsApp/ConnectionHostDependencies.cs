@@ -18,11 +18,6 @@ namespace Unison.Uwp.Services.WhatsApp
         public ConnectionHostDependencies(
             ConnectionEventHub events,
             SessionEstablishedGate sessionEstablished,
-            FirstSyncListHoldState firstSyncHold,
-            QrCodeWireOwner qrCode,
-            SocketFacadeWireOwner socketFacade,
-            InboundWireNodeOwner inboundWireNode,
-            DecryptedMessageWireOwner decryptedMessage,
             ReconnectHost reconnect,
             CurrentSocketHealthHost currentSocketHealth,
             HistoryCatchUpHost historyCatchUp,
@@ -62,13 +57,6 @@ namespace Unison.Uwp.Services.WhatsApp
             Events = events ?? throw new ArgumentNullException(nameof(events));
             SessionEstablished = sessionEstablished
                 ?? throw new ArgumentNullException(nameof(sessionEstablished));
-            FirstSyncHold = firstSyncHold ?? throw new ArgumentNullException(nameof(firstSyncHold));
-            QrCode = qrCode ?? throw new ArgumentNullException(nameof(qrCode));
-            SocketFacade = socketFacade ?? throw new ArgumentNullException(nameof(socketFacade));
-            InboundWireNode = inboundWireNode
-                ?? throw new ArgumentNullException(nameof(inboundWireNode));
-            DecryptedMessage = decryptedMessage
-                ?? throw new ArgumentNullException(nameof(decryptedMessage));
         }
 
         public ReconnectHost Reconnect { get; }
@@ -88,16 +76,6 @@ namespace Unison.Uwp.Services.WhatsApp
         public ConnectionEventHub Events { get; }
 
         public SessionEstablishedGate SessionEstablished { get; }
-
-        public FirstSyncListHoldState FirstSyncHold { get; }
-
-        public QrCodeWireOwner QrCode { get; }
-
-        public SocketFacadeWireOwner SocketFacade { get; }
-
-        public InboundWireNodeOwner InboundWireNode { get; }
-
-        public DecryptedMessageWireOwner DecryptedMessage { get; }
 
         public AuthStore AuthStore { get; }
 

@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Socket event wiring no longer goes through WhatsAppService
+
+`SocketEventHandlerWiring` is a DI singleton over the wire owners (QR, socket façade, inbound node, decrypted message, `ConnectionSessionHost`, `OfflineReplayWireHost`) and the socket slot; the factory calls it directly. `ConnectionSocketSessionRequest.WireOwner` is gone. `WhatsAppService.HostAdapters.cs` (wire accessors) and `RegisterSocketAliases` deleted; four wire owners and `FirstSyncHold` left `ConnectionHostDependencies`.
+
 ## Socket factory resolves remote façades from DI
 
 `UwpConnectionSocketSessionFactory` takes a `SocketRemoteFacades` bag of lazy `Func`s (chats, contacts, messages, groups) instead of reading them off the `WhatsAppService` wire owner. The service drops `GroupFacade` / `ChatsFacade` and the group-façade resolver; `Messages` / `Contacts` are private.

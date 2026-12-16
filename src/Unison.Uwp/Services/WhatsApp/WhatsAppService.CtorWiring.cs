@@ -81,10 +81,6 @@ namespace Unison.Uwp.Services.WhatsApp
 
             _events = wire.Events;
             _sessionEstablished = wire.SessionEstablished;
-            _qrCodeWire = wire.QrCode;
-            _socketFacadeWire = wire.SocketFacade;
-            _inboundWireNode = wire.InboundWireNode;
-            _decryptedMessageWire = wire.DecryptedMessage;
             _authStore = wire.AuthStore;
             _quietWaits = wire.QuietWaits;
             _selfAccount = wire.SelfAccount;

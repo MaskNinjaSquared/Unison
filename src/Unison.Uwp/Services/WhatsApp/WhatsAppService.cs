@@ -208,10 +208,6 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly OfflineReplayFlush _offlineReplayFlush;
         private readonly BackgroundDisplayNamesPersistence _backgroundDisplayNames;
         private readonly ClearSessionOwner _clearSession;
-        private readonly QrCodeWireOwner _qrCodeWire;
-        private readonly SocketFacadeWireOwner _socketFacadeWire;
-        private readonly InboundWireNodeOwner _inboundWireNode;
-        private readonly DecryptedMessageWireOwner _decryptedMessageWire;
         private readonly SyncStatusChannel _syncStatus;
 
         // Offline messages are intentionally kept off the UI thread while a large replay

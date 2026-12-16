@@ -62,8 +62,7 @@ namespace Unison.Core.Tests.Helpers
             public ConnectionSocketSessionRequest CreateSocketSessionRequest(bool reuseLoadedKeyState) =>
                 new ConnectionSocketSessionRequest
                 {
-                    ReuseLoadedKeyState = reuseLoadedKeyState,
-                    WireOwner = this
+                    ReuseLoadedKeyState = reuseLoadedKeyState
                 };
 
             public void AssignSocketSession(object session) => Assigned = session != null;

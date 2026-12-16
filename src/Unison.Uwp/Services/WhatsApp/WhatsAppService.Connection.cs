@@ -1143,8 +1143,7 @@ namespace Unison.Uwp.Services.WhatsApp
                 AuthState = _authSlot.Current,
                 SharedKeyStore = _sharedKeyStore,
                 ReuseLoadedKeyState = reuseLoadedKeyState,
-                LidMappings = _lidMappings,
-                WireOwner = this
+                LidMappings = _lidMappings
             };
 
         void IConnectionSocketAssignment.AssignSocketSession(object session) =>

@@ -329,7 +329,18 @@ namespace Unison.Uwp
                     Contacts = () => sp.GetRequiredService<IContactService>(),
                     Messages = () => sp.GetRequiredService<IMessageWireIngress>(),
                     Groups = () => sp.GetRequiredService<IGroupService>()
-                }));
+                },
+                sp.GetRequiredService<SocketEventHandlerWiring>()));
+            services.AddSingleton(sp => new SocketEventHandlerWiring(
+                sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>(),
+                sp.GetRequiredService<JidAliasTable>(),
+                sp.GetRequiredService<QrCodeWireOwner>(),
+                sp.GetRequiredService<SocketFacadeWireOwner>(),
+                sp.GetRequiredService<InboundWireNodeOwner>(),
+                sp.GetRequiredService<DecryptedMessageWireOwner>(),
+                sp.GetRequiredService<ConnectionSessionHost>(),
+                sp.GetRequiredService<OfflineReplayWireHost>(),
+                message => sp.GetRequiredService<WhatsAppService>().PairingTrace(message)));
             services.AddSingleton<ILidMappingMemory>(sp =>
                 new LidMappingMemoryAdapter(sp.GetRequiredService<LidMappingStore>()));
             services.AddSingleton(sp =>
@@ -552,11 +563,6 @@ namespace Unison.Uwp
             services.AddSingleton(sp => new ConnectionHostDependencies(
                 sp.GetRequiredService<ConnectionEventHub>(),
                 sp.GetRequiredService<SessionEstablishedGate>(),
-                sp.GetRequiredService<FirstSyncListHoldState>(),
-                sp.GetRequiredService<QrCodeWireOwner>(),
-                sp.GetRequiredService<SocketFacadeWireOwner>(),
-                sp.GetRequiredService<InboundWireNodeOwner>(),
-                sp.GetRequiredService<DecryptedMessageWireOwner>(),
                 sp.GetRequiredService<ReconnectHost>(),
                 sp.GetRequiredService<CurrentSocketHealthHost>(),
                 sp.GetRequiredService<HistoryCatchUpHost>(),

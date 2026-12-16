@@ -30,6 +30,7 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly IWaWebClientVersionService _waWebVersion;
         private readonly PersistedMessageLookup _persistedLookup;
         private readonly SocketRemoteFacades _facades;
+        private readonly SocketEventHandlerWiring _eventWiring;
 
         public UwpConnectionSocketSessionFactory(
             IWhatsAppTransportFactory transports,
@@ -40,8 +41,10 @@ namespace Unison.Uwp.Services.WhatsApp
             ICallService calls,
             IWaWebClientVersionService waWebVersion,
             PersistedMessageLookup persistedLookup,
-            SocketRemoteFacades facades)
+            SocketRemoteFacades facades,
+            SocketEventHandlerWiring eventWiring)
         {
+            _eventWiring = eventWiring ?? throw new ArgumentNullException(nameof(eventWiring));
             _facades = facades ?? throw new ArgumentNullException(nameof(facades));
             _persistedLookup = persistedLookup ?? throw new ArgumentNullException(nameof(persistedLookup));
             _calls = calls ?? throw new ArgumentNullException(nameof(calls));
@@ -58,14 +61,6 @@ namespace Unison.Uwp.Services.WhatsApp
             if (request == null)
             {
                 throw new ArgumentNullException(nameof(request));
-            }
-
-            var owner = request.WireOwner as WhatsAppService;
-            if (owner == null)
-            {
-                throw new ArgumentException(
-                    "WireOwner must be WhatsAppService until the wire target is a portable host.",
-                    nameof(request));
             }
 
             var auth = request.AuthState as AuthState;
@@ -98,7 +93,7 @@ namespace Unison.Uwp.Services.WhatsApp
                 _calls,
                 _persistedLookup.ResolveSentForRetryAsync);
 
-            SocketEventHandlerWiring.Attach(bridge, owner);
+            _eventWiring.Attach(bridge);
 
             _diagnostics.Write(
                 "connection",

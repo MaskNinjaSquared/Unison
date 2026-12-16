@@ -2,109 +2,144 @@
 // SocketEventHandlerWiring
 //
 // Event wiring body. Called from UwpConnectionSocketSessionFactory so portable
-// ConnectionConnectOpen never names IWhatsAppSocket; UWP-only. Wire owners on
-// WhatsAppService own the dispatches; this file only gates stale sockets.
+// ConnectionConnectOpen never names IWhatsAppSocket; UWP-only. The wire owners
+// (DI singletons) own the dispatches; this class only gates stale sockets.
 // =============================================================================
 using System;
 using System.Diagnostics;
 using System.Threading.Tasks;
+using Unison.Core.State;
 using Unison.Uwp.Client;
 using Unison.WhatsAppClient.Abstractions;
+using Unison.WhatsAppClient.Helpers;
 
 namespace Unison.Uwp.Services.WhatsApp
 {
-    internal static class SocketEventHandlerWiring
+    public sealed class SocketEventHandlerWiring
     {
-        public static void Attach(IWhatsAppSocket socket, WhatsAppService owner)
+        private readonly ConnectionSlot<IWhatsAppSocket> _socketSlot;
+        private readonly JidAliasTable _jidAlias;
+        private readonly QrCodeWireOwner _qrCode;
+        private readonly SocketFacadeWireOwner _socketFacade;
+        private readonly InboundWireNodeOwner _inboundWireNode;
+        private readonly DecryptedMessageWireOwner _decryptedMessage;
+        private readonly ConnectionSessionHost _session;
+        private readonly OfflineReplayWireHost _offlineReplay;
+        private readonly Action<string> _pairingTrace;
+
+        public SocketEventHandlerWiring(
+            ConnectionSlot<IWhatsAppSocket> socketSlot,
+            JidAliasTable jidAlias,
+            QrCodeWireOwner qrCode,
+            SocketFacadeWireOwner socketFacade,
+            InboundWireNodeOwner inboundWireNode,
+            DecryptedMessageWireOwner decryptedMessage,
+            ConnectionSessionHost session,
+            OfflineReplayWireHost offlineReplay,
+            Action<string> pairingTrace)
+        {
+            _socketSlot = socketSlot ?? throw new ArgumentNullException(nameof(socketSlot));
+            _jidAlias = jidAlias ?? throw new ArgumentNullException(nameof(jidAlias));
+            _qrCode = qrCode ?? throw new ArgumentNullException(nameof(qrCode));
+            _socketFacade = socketFacade ?? throw new ArgumentNullException(nameof(socketFacade));
+            _inboundWireNode = inboundWireNode ?? throw new ArgumentNullException(nameof(inboundWireNode));
+            _decryptedMessage = decryptedMessage ?? throw new ArgumentNullException(nameof(decryptedMessage));
+            _session = session ?? throw new ArgumentNullException(nameof(session));
+            _offlineReplay = offlineReplay ?? throw new ArgumentNullException(nameof(offlineReplay));
+            _pairingTrace = pairingTrace ?? throw new ArgumentNullException(nameof(pairingTrace));
+        }
+
+        private bool IsCurrentSocket(object sender) =>
+            sender != null && ReferenceEquals(_socketSlot.Current, sender);
+
+        public void Attach(IWhatsAppSocket socket)
         {
             if (socket == null)
             {
                 throw new ArgumentNullException(nameof(socket));
             }
 
-            if (owner == null)
-            {
-                throw new ArgumentNullException(nameof(owner));
-            }
-
             socket.OnQRCodeReceived += (s, qr) =>
-                owner.QrCodeWire.Handle(qr, owner.IsCurrentSocket(s));
+                _qrCode.Handle(qr, IsCurrentSocket(s));
 
             socket.OnPresenceUpdate += (s, e) =>
             {
-                if (!owner.IsCurrentSocket(s))
+                if (!IsCurrentSocket(s))
                 {
                     return;
                 }
 
-                owner.SocketFacadeWire.HandlePresence(e);
+                _socketFacade.HandlePresence(e);
             };
-            owner.RegisterSocketAliases("service-known-aliases");
+
+            // Goes to the socket in the slot, which is still the previous one while a new
+            // socket is being wired.
+            _socketSlot.Current?.RegisterJidAliases(_jidAlias.Snapshot(), "service-known-aliases");
 
             socket.OnAuthStateUpdate += async (s, e) =>
             {
-                if (!owner.IsCurrentSocket(s))
+                if (!IsCurrentSocket(s))
                 {
                     return;
                 }
 
-                await owner.AuthStateWire.RunAsync().ConfigureAwait(false);
+                await _session.AuthStateWire.RunAsync().ConfigureAwait(false);
             };
 
             socket.OnConnectionUpdate += (s, status) =>
             {
-                if (!owner.IsCurrentSocket(s))
+                if (!IsCurrentSocket(s))
                 {
                     Debug.WriteLine("[WhatsAppService] Ignoring stale socket status: " + status);
                     return;
                 }
 
-                owner.ConnectionUpdateWire.Handle(status);
+                _session.ConnectionUpdateWire.Handle(status);
             };
 
             socket.OnSessionInitialized += async (s, e) =>
             {
-                if (!owner.IsCurrentSocket(s))
+                if (!IsCurrentSocket(s))
                 {
-                    owner.PairingTrace("OnSessionInitialized IGNORED (stale socket)");
+                    _pairingTrace("OnSessionInitialized IGNORED (stale socket)");
                     return;
                 }
 
-                await owner.SessionInitializedWire.RunAsync().ConfigureAwait(false);
+                await _session.SessionInitializedWire.RunAsync().ConfigureAwait(false);
             };
 
             socket.OnStreamError += (s, code) =>
-                owner.SocketErrorWire.HandleStreamError(code, owner.IsCurrentSocket(s));
+                _session.SocketErrorWire.HandleStreamError(code, IsCurrentSocket(s));
 
             socket.OnError += async (s, ex) =>
-                await owner.SocketErrorWire.HandleErrorAsync(
+                await _session.SocketErrorWire.HandleErrorAsync(
                     ex,
-                    owner.IsCurrentSocket(s),
+                    IsCurrentSocket(s),
                     socket.IsConnected,
                     socket.IsHandshakeComplete).ConfigureAwait(false);
 
             socket.OnMessage += (s, node) =>
             {
-                if (!owner.IsCurrentSocket(s))
+                if (!IsCurrentSocket(s))
                 {
                     return;
                 }
 
-                owner.InboundWireNode.Handle(node);
+                _inboundWireNode.Handle(node);
             };
 
             // Not gated on current socket — see HistorySyncWireApply header.
             socket.OnHistorySyncReceived += (s, sync) =>
-                owner.HistorySyncWire.Run(sync);
+                _offlineReplay.HistorySyncWire.Run(sync);
 
             socket.OnDecryptedMessageReceived += (s, e) =>
             {
-                if (!owner.IsCurrentSocket(s) || e == null)
+                if (!IsCurrentSocket(s) || e == null)
                 {
                     return Task.CompletedTask;
                 }
 
-                owner.DecryptedMessageWire.Handle(
+                _decryptedMessage.Handle(
                     e.FromJid,
                     e.Participant,
                     e.ParticipantAlt,
@@ -125,12 +160,12 @@ namespace Unison.Uwp.Services.WhatsApp
 
             socket.OnMissingMessageDetected += (s, e) =>
             {
-                if (!owner.IsCurrentSocket(s) || e == null)
+                if (!IsCurrentSocket(s) || e == null)
                 {
                     return;
                 }
 
-                owner.SocketFacadeWire.HandleMissingMessage(
+                _socketFacade.HandleMissingMessage(
                     e.ChatJid,
                     e.Participant,
                     e.MessageId,
@@ -141,12 +176,12 @@ namespace Unison.Uwp.Services.WhatsApp
 
             socket.OnOutgoingMessageStatusChanged += (s, e) =>
             {
-                if (!owner.IsCurrentSocket(s))
+                if (!IsCurrentSocket(s))
                 {
                     return;
                 }
 
-                _ = owner.SocketFacadeWire.HandleOutgoingStatusAsync(
+                _ = _socketFacade.HandleOutgoingStatusAsync(
                     e?.MessageId,
                     e?.Status,
                     e?.Error);
@@ -154,22 +189,22 @@ namespace Unison.Uwp.Services.WhatsApp
 
             socket.OnReceiptReceived += (s, node) =>
             {
-                if (!owner.IsCurrentSocket(s))
+                if (!IsCurrentSocket(s))
                 {
                     return;
                 }
 
-                _ = owner.SocketFacadeWire.HandleReceiptAsync(node);
+                _ = _socketFacade.HandleReceiptAsync(node);
             };
 
             socket.OnReceivedPendingNotifications += async (s, offlineCount) =>
             {
-                if (!owner.IsCurrentSocket(s))
+                if (!IsCurrentSocket(s))
                 {
                     return;
                 }
 
-                await owner.OfflineReplayReleaseWire.RunAsync(offlineCount).ConfigureAwait(false);
+                await _offlineReplay.OfflineReplayRelease.RunAsync(offlineCount).ConfigureAwait(false);
             };
 
             // Dirty bits and server_sync are answered inside the session now: the socket layer
