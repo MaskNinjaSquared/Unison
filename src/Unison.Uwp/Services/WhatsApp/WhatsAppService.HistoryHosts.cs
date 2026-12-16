@@ -29,7 +29,7 @@ namespace Unison.Uwp.Services.WhatsApp
             PublishConnectionUpdateDispatch.Run(this, status);
 
         void IHistoryCatchUpHostPort.TrySchedulePostMessageEnrichment(string reason) =>
-            PostMessageEnrichmentDispatch.TrySchedule(this, reason);
+            _postSyncIo.TrySchedulePostMessageEnrichment(reason);
 
         Task<bool> IHistoryCatchUpHostPort.WaitForStartupQuietAsync(
             TimeSpan budget,

@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Post-sync maintenance hosts leave WhatsAppService
+
+The three post-sync ports that schedule each other (`IPostSyncMaintenanceIoHost`, `IPostReplayMaintenanceHost`, `IPostMessageEnrichmentHost`) are one owner, `PostSyncMaintenanceIo`, in `Unison.WhatsAppClient/Helpers/Connection`. It also owns the "waiting for list paint" latch and its `ChatListInitialPaintGate.Released` handler. The post-replay quiet wait and delayed-bulk decision come from `PostReplayMaintenanceCoordinator` as delegates, so WhatsAppClient takes no product type; façades are resolved lazily. `StartupMaintenanceHost` gets it as its post-sync I/O instead of the client. Same journal events and the same order (messages first, then names / groups / avatars). `WhatsAppService.HostAdapters.cs` keeps only the wire-owner accessors. Check on the device: cold start with offline messages; names, groups and avatars still fill in after the list paints.
+
 ## Conversation resync host leaves WhatsAppService
 
 `IConversationResyncHost` is now `ConversationResyncOwner` in `Unison.WhatsAppClient/Helpers/Connection`, over `StartupMaintenanceHost` (wipe + resync, cache wipe) and a host-supplied app-state re-report (`SocketBridge.ResyncAppStateReportingAllAsync` on the live socket). Failures of the re-report are still logged and swallowed. `WhatsAppService` loses `ResyncConversationsAsync` / `ClearConversationCachesAsync` and the port. Check: Settings, resync conversations.

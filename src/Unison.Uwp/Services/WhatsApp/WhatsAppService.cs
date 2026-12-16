@@ -47,7 +47,7 @@ using Unison.WhatsAppClient.Helpers;
 
 namespace Unison.Uwp.Services.WhatsApp
 {
-    public partial class WhatsAppService : INotifyPropertyChanged, IConnectionSessionHost, IOfflineReplayHost, IPostReplayMaintenanceHost, IPostMessageEnrichmentHost, IPlaceholderResendSocket, IConnectionEnsureHost, IConnectionResumeHost, IConnectionPairingStage2Host, IConnectionBrokerTransferHost, IConnectionSoftReconnectHost, IConnectionLifecycleHost, IConnectionConnectGateSource, IConnectionConnectPrepareHost, IConnectionSocketAssignment, IConnectionAssignedSocketClearHost, IStartupUiHost, IInitializeConnectionStateHost, IBrokerReconnectConsumeHost, IPublishConnectionUpdateHost, IDropCurrentSocketForFastResumeHost, IConnectionHealthMonitorIoHost, IConnectAsyncHost, IPostSyncMaintenanceIoHost, IStartupMaintenanceHostPort
+    public partial class WhatsAppService : INotifyPropertyChanged, IConnectionSessionHost, IOfflineReplayHost, IPlaceholderResendSocket, IConnectionEnsureHost, IConnectionResumeHost, IConnectionPairingStage2Host, IConnectionBrokerTransferHost, IConnectionSoftReconnectHost, IConnectionLifecycleHost, IConnectionConnectGateSource, IConnectionConnectPrepareHost, IConnectionSocketAssignment, IConnectionAssignedSocketClearHost, IStartupUiHost, IInitializeConnectionStateHost, IBrokerReconnectConsumeHost, IPublishConnectionUpdateHost, IDropCurrentSocketForFastResumeHost, IConnectionHealthMonitorIoHost, IConnectAsyncHost, IStartupMaintenanceHostPort
     {
         public event PropertyChangedEventHandler PropertyChanged;
         protected void OnPropertyChanged([CallerMemberName] string propertyName = null)
@@ -150,7 +150,6 @@ namespace Unison.Uwp.Services.WhatsApp
 
         private IHistorySyncTuning HistoryTuning => _productPolicy;
 
-        private IEnrichmentTuning EnrichmentTuning => _productPolicy;
 
         private async Task WarmPersonStoreAsync()
         {
@@ -273,8 +272,6 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly SocketFacadeWireOwner _socketFacadeWire;
         private readonly InboundWireNodeOwner _inboundWireNode;
         private readonly DecryptedMessageWireOwner _decryptedMessageWire;
-        private int _enrichmentAwaitingListPaint;
-        private ChatListInitialPaintGate _listPaintGate;
         private readonly SyncStatusChannel _syncStatus;
 
         // Offline messages are intentionally kept off the UI thread while a large replay
@@ -284,7 +281,7 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly ActiveChat _activeChat;
         private readonly InitialSyncProgressState _initialSync;
         private readonly SyncProductPolicy _productPolicy;
-        private readonly PostReplayMaintenanceCoordinator _postReplayMaintenance;
+        private readonly PostSyncMaintenanceIo _postSyncIo;
         private readonly SelfProfileState _selfProfile;
 
 
@@ -358,22 +355,6 @@ namespace Unison.Uwp.Services.WhatsApp
                 }
 
                 return JidHelper.TryPhoneFromJid(_authSlot.Current?.Me?.Id);
-            }
-        }
-
-        /// <summary>
-        /// These are raised from the socket's own threads, so a facade that throws would otherwise
-        /// take the read loop down with it. The client reports and keeps going either way.
-        /// </summary>
-        private static void RaiseReport(Action raise, string name)
-        {
-            try
-            {
-                raise();
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("[WhatsAppService] " + name + " subscriber failed: " + ex.Message);
             }
         }
 
@@ -463,27 +444,6 @@ namespace Unison.Uwp.Services.WhatsApp
         }
 
 
-
-        /// <summary>
-        /// Single forward to <see cref="IDeferredAvatarResolution"/> for enrichment / catch-up /
-        /// first-sync unlock hosts (was three near-identical Schedule lines).
-        /// </summary>
-        private void ScheduleDeferredAvatarsCore(string reason, TimeSpan? delay)
-        {
-            IDeferredAvatarResolution deferred = DeferredAvatars;
-            if (deferred == null)
-            {
-                return;
-            }
-
-            if (delay.HasValue)
-            {
-                deferred.Schedule(reason, delay.Value);
-                return;
-            }
-
-            deferred.Schedule(reason);
-        }
 
         /// <summary>
         /// True when ConnectAsync must stand down: the account was refused, or a wipe already

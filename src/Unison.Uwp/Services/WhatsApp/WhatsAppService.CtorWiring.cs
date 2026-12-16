@@ -101,6 +101,7 @@ namespace Unison.Uwp.Services.WhatsApp
             _decryptedMessageWire = wire.DecryptedMessage;
             _authStore = wire.AuthStore;
             _quietWaits = wire.QuietWaits;
+            _postSyncIo = wire.PostSyncIo;
 
             _diagnostics = diagnostics ?? throw new ArgumentNullException(nameof(diagnostics));
             _initGate = initGate ?? throw new ArgumentNullException(nameof(initGate));
@@ -145,8 +146,6 @@ namespace Unison.Uwp.Services.WhatsApp
             _resolveDeferredAvatars = resolveDeferredAvatars;
             _incomingPump = incomingPump ?? throw new ArgumentNullException(nameof(incomingPump));
             _ui = ui ?? throw new ArgumentNullException(nameof(ui));
-            _listPaintGate = listPaintGate ?? new ChatListInitialPaintGate();
-            _listPaintGate.Released += OnChatListInitialPaintReleased;
             _chatRows = chatRows ?? throw new ArgumentNullException(nameof(chatRows));
             _activeChat = activeChat ?? throw new ArgumentNullException(nameof(activeChat));
             _syncStatus = syncStatus ?? throw new ArgumentNullException(nameof(syncStatus));
@@ -156,8 +155,6 @@ namespace Unison.Uwp.Services.WhatsApp
             _initialSync = initialSync ?? throw new ArgumentNullException(nameof(initialSync));
             _productPolicy = productPolicy ?? throw new ArgumentNullException(nameof(productPolicy));
             _ = startupMaintenance;
-            _postReplayMaintenance = postReplayMaintenance
-                ?? throw new ArgumentNullException(nameof(postReplayMaintenance));
             _selfProfile = selfProfile ?? throw new ArgumentNullException(nameof(selfProfile));
             _startupHost.BindSelfProfile(ReadSelfProfileAccount, IsOwnPhoneEchoLabel);
             _historyMessages = historyMessages ?? throw new ArgumentNullException(nameof(historyMessages));

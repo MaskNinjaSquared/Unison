@@ -549,7 +549,34 @@ namespace Unison.Uwp
                 sp.GetRequiredService<AuthStore>(),
                 sp.GetRequiredService<BackgroundDisplayNamesPersistence>(),
                 sp.GetRequiredService<ISessionStorageWipe>(),
-                sp.GetRequiredService<StartupQuietWaits>()));
+                sp.GetRequiredService<StartupQuietWaits>(),
+                sp.GetRequiredService<PostSyncMaintenanceIo>()));
+            services.AddSingleton(sp => new PostSyncMaintenanceIo(
+                new PostSyncMaintenanceIo.ReplayPolicy
+                {
+                    QuietWait = () => sp.GetRequiredService<PostReplayMaintenanceCoordinator>().QuietWait,
+                    RunDelayedBulkAfterReplay = offlineCount =>
+                        sp.GetRequiredService<PostReplayMaintenanceCoordinator>().RunDelayedBulkAfterReplay(offlineCount)
+                },
+                new PostSyncMaintenanceIo.LateBound
+                {
+                    Chats = () => sp.GetRequiredService<IChatService>(),
+                    Contacts = () => sp.GetRequiredService<IContactService>(),
+                    Groups = () => sp.GetRequiredService<IGroupService>(),
+                    DeferredAvatars = () => sp.GetRequiredService<IDeferredAvatarResolution>(),
+                    Startup = () => sp.GetRequiredService<StartupMaintenanceHost>()
+                },
+                sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>(),
+                sp.GetRequiredService<IAppVisibility>(),
+                sp.GetRequiredService<HistoryCatchUpHost>(),
+                sp.GetRequiredService<HistoryOnDemandRegistry>(),
+                sp.GetRequiredService<ChatListInitialPaintGate>(),
+                sp.GetRequiredService<StartupQuietWaits>(),
+                sp.GetRequiredService<SyncStatusChannel>(),
+                sp.GetRequiredService<SyncWorkGate>(),
+                sp.GetRequiredService<IEnrichmentTuning>(),
+                sp.GetRequiredService<IAppMemoryInfo>(),
+                sp.GetRequiredService<IRuntimeDiagnostics>()));
             services.AddSingleton<SendDiagnosticsCounters>();
             services.AddSingleton(sp => new StartupQuietWaits(
                 sp.GetRequiredService<ActiveChat>(),
@@ -629,7 +656,7 @@ namespace Unison.Uwp
                 sp.GetRequiredService<IRuntimeDiagnostics>()));
             services.AddSingleton(sp => new StartupMaintenanceHost(
                 () => sp.GetRequiredService<WhatsAppService>(),
-                () => sp.GetRequiredService<WhatsAppService>(),
+                () => sp.GetRequiredService<PostSyncMaintenanceIo>(),
                 () => sp.GetRequiredService<IContactService>(),
                 () => sp.GetRequiredService<IChatService>(),
                 sp.GetRequiredService<ChatCatalogPersistenceHost>(),
