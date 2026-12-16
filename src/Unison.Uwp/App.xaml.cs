@@ -1023,8 +1023,9 @@ namespace Unison.Uwp
                 sp.GetRequiredService<HistoryCatchUpHost>(),
                 sp.GetRequiredService<SyncStatusChannel>(),
                 sp.GetRequiredService<IRuntimeDiagnostics>()));
-            services.AddSingleton<IConnectionSoftReconnectHost>(
-                sp => sp.GetRequiredService<WhatsAppService>());
+            services.AddSingleton<IConnectionSoftReconnectHost>(sp => new SoftReconnectHostOwner(
+                sp.GetRequiredService<ReconnectHost>().Coordinator,
+                sp.GetRequiredService<HistoryCatchUpHost>()));
             services.AddSingleton<IConnectionLifecycleHost>(
                 sp => sp.GetRequiredService<WhatsAppService>());
             services.AddSingleton<IConnectionEnsureHost>(

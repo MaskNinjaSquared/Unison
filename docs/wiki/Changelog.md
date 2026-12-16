@@ -2,6 +2,10 @@
 
 Newest first.
 
+## IConnectionSoftReconnectHost leaves WhatsAppService
+
+`Unison.WhatsAppClient/Helpers/Connection/SoftReconnectHostOwner` forwards the two scheduling entry points to `SoftReconnectCoordinator` and the catch-up reconnect fallback (reconnect loop untouched). The two resume-flag members moved next to the other `IConnectionResumeHost` members in `Connection.cs`; `WhatsAppService.HistoryHosts.cs` and `WhatsAppService.SessionFlagsHost.cs` deleted.
+
 ## IHistoryCatchUpHostPort leaves WhatsAppService
 
 `Unison.WhatsAppClient/Helpers/History/HistoryCatchUpHostPortOwner`: quiet waits, enrichment and catalogue persist go to their owners; health-monitor stop and status publish stay on the host as delegates (monitor body untouched). The dead `WhatsAppService.Persistence.cs` partial (no callers) and the service's `IHistoryChatPreviewStore` dependency are gone.

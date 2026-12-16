@@ -217,7 +217,7 @@ namespace Unison.Uwp.Services.WhatsApp
 
         // --- IConnectionHealthOwnerPort --------------------------------------
 
-        bool IConnectionHealthOwnerPort.IsHistoryCatchUpActive => IsHistoryCatchUpActive();
+        bool IConnectionHealthOwnerPort.IsHistoryCatchUpActive => _historyCatchUp.IsHistoryCatchUpActive;
 
         void IConnectionHealthOwnerPort.RequestSoftReconnect(string reason) =>
             _softReconnect.Schedule(reason);
@@ -524,6 +524,10 @@ namespace Unison.Uwp.Services.WhatsApp
         /// App / <c>ConnectionFacade</c> still call on the client for foreground resume.
         /// </summary>
         public Task ResumeAsync() => ConnectionResume.RunAsync(this);
+
+        bool IConnectionResumeHost.IsFatalSessionEnded => _sessionFlags.FatalSessionEnded;
+
+        void IConnectionResumeHost.ClearSuppressReconnect() => _sessionFlags.SuppressReconnect = false;
 
         Task<bool> IConnectionResumeHost.IsRegisteredAsync() => IsRegisteredAsync();
 
