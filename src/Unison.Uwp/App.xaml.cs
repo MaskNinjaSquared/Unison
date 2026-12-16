@@ -272,7 +272,7 @@ namespace Unison.Uwp
             services.AddSingleton<IHistoryMessageStore, HistoryMessageStore>();
             services.AddSingleton<IHistoryStatusStore, HistoryStatusStore>();
 
-            services.AddSingleton<IAvatarCache, AvatarCacheService>();
+            services.AddSingleton<IAvatarCache>(sp => new AvatarCacheService(sp.GetRequiredService<IAppDataPaths>()));
             services.AddSingleton<MediaCacheService>();
             services.AddSingleton<IMediaCache>(sp => sp.GetRequiredService<MediaCacheService>());
             // Built by hand because the constructor is internal: type activation only sees

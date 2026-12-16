@@ -19,9 +19,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Unison.Core.Contracts;
 using Unison.Core.State;
-using Windows.Storage;
 
-namespace Unison.Uwp.Services
+namespace Unison.WhatsAppClient.Helpers
 {
     public sealed class AvatarCacheService : IAvatarCache
     {
@@ -41,9 +40,18 @@ namespace Unison.Uwp.Services
         // TryGet runs per chat row; the index replaces a File.Exists + stat per call.
         // A file removed behind our back fails to load and comes out via DeleteIfCached.
         private readonly FileStampIndex _index = new FileStampIndex();
+        private readonly string _avatarFolderPath;
+        private readonly Func<string, Task<byte[]>> _download;
 
-        public AvatarCacheService()
+        public AvatarCacheService(IAppDataPaths paths, Func<string, Task<byte[]>> download = null)
         {
+            if (paths == null)
+            {
+                throw new ArgumentNullException(nameof(paths));
+            }
+
+            _avatarFolderPath = Path.Combine(paths.LocalFolderPath, MediaFolderName, AvatarFolderName);
+            _download = download ?? AvatarHttpClient.GetByteArrayAsync;
             _ = Task.Run(() => LoadIndex());
         }
 
@@ -72,7 +80,7 @@ namespace Unison.Uwp.Services
                 }
                 else
                 {
-                    string filePath = Path.Combine(AvatarFolderPath, fileName);
+                    string filePath = Path.Combine(_avatarFolderPath, fileName);
                     if (!File.Exists(filePath))
                     {
                         return false;
@@ -108,7 +116,7 @@ namespace Unison.Uwp.Services
             }
 
             token.ThrowIfCancellationRequested();
-            byte[] bytes = await AvatarHttpClient.GetByteArrayAsync(remoteUrl);
+            byte[] bytes = await _download(remoteUrl);
             token.ThrowIfCancellationRequested();
 
             if (bytes == null || bytes.Length == 0)
@@ -116,12 +124,19 @@ namespace Unison.Uwp.Services
                 return null;
             }
 
-            var local = ApplicationData.Current.LocalFolder;
-            var mediaFolder = await local.CreateFolderAsync(MediaFolderName, CreationCollisionOption.OpenIfExists);
-            var avatarFolder = await mediaFolder.CreateFolderAsync(AvatarFolderName, CreationCollisionOption.OpenIfExists);
+            Directory.CreateDirectory(_avatarFolderPath);
             string fileName = BuildFileName(jid, variant);
-            var file = await avatarFolder.CreateFileAsync(fileName, CreationCollisionOption.ReplaceExisting);
-            await FileIO.WriteBytesAsync(file, bytes);
+            using (var file = new FileStream(
+                Path.Combine(_avatarFolderPath, fileName),
+                FileMode.Create,
+                FileAccess.Write,
+                FileShare.None,
+                4096,
+                useAsync: true))
+            {
+                await file.WriteAsync(bytes, 0, bytes.Length).ConfigureAwait(false);
+            }
+
             _index.Set(fileName, DateTime.UtcNow);
 
             string localUri = LocalUriPrefix + fileName;
@@ -146,7 +161,7 @@ namespace Unison.Uwp.Services
             _index.Remove(fileName);
             try
             {
-                string filePath = Path.Combine(AvatarFolderPath, fileName);
+                string filePath = Path.Combine(_avatarFolderPath, fileName);
                 if (File.Exists(filePath))
                 {
                     File.Delete(filePath);
@@ -158,17 +173,12 @@ namespace Unison.Uwp.Services
             }
         }
 
-        private static string AvatarFolderPath => Path.Combine(
-            ApplicationData.Current.LocalFolder.Path,
-            MediaFolderName,
-            AvatarFolderName);
-
         private void LoadIndex()
         {
             var watch = Stopwatch.StartNew();
             try
             {
-                var folder = new DirectoryInfo(AvatarFolderPath);
+                var folder = new DirectoryInfo(_avatarFolderPath);
                 var listing = new List<KeyValuePair<string, DateTime>>();
                 if (folder.Exists)
                 {

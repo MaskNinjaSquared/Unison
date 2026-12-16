@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Avatar cache leaves UWP
+
+`AvatarCacheService` moved to `Unison.WhatsAppClient/Helpers/Contacts`. It finds `LocalFolder/MediaCache/Avatars` through `IAppDataPaths` and writes with `System.IO` (`FileMode.Create`, same overwrite as `ReplaceExisting`) instead of `StorageFolder` / `FileIO`. File names, the `ms-appdata` URI and the stamp index are unchanged. An optional download delegate lets tests save without the network. Check on Mobile: chat list pictures after a cold start, a contact who just changed picture.
+
 ## Call signaling leaves UWP
 
 `SocketCallSignalingChannel` moved to `Unison.WhatsAppClient/Calls`, next to `CallFacade`; it only needs the portable session provider, Socket and Voip. Audio and UDP stay in UWP (`UwpCallIoFactory`). The empty `LegacyInfoText` class is gone. Check on Mobile: incoming call rings, reject, outgoing call connects.
