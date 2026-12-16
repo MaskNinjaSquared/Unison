@@ -239,13 +239,8 @@ namespace Unison.Uwp.Services.WhatsApp
         // from verbose protocol logging and contain no message text or contact data.
         // Applied-message counts live on IncomingMessagePump; decrypted counts on DecryptedEventCounter.
         private readonly DecryptedEventCounter _decryptedEvents;
-        private long _diagnosticsSendAttemptCount;
-        private long _diagnosticsSendSuccessCount;
-        private long _diagnosticsSendFailureCount;
+        private readonly SendDiagnosticsCounters _sendCounters;
         private long _diagnosticsLastConnectionEventUtcTicks;
-        private long _diagnosticsLastSendAttemptUtcTicks;
-        private long _diagnosticsLastSendSuccessUtcTicks;
-        private long _diagnosticsLastSendFailureUtcTicks;
 
         private readonly SessionEstablishedGate _sessionEstablished;
         private readonly ConnectionEventHub _events;

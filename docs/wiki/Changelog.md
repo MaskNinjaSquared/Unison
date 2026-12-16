@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Send diagnostics counters leave WhatsAppService
+
+The six send counters (attempt / success / failure and their last UTC stamps) are `SendDiagnosticsCounters` in `Unison.WhatsAppClient/Helpers/Diagnostics`, a DI singleton. The send host records through it and the runtime snapshot reads it; same snapshot fields. `SendDiagnosticsCountersTests` cover the never state and per-slot stamps.
+
 ## Background resolution gate leaves WhatsAppService
 
 `IBackgroundResolutionGate` is now `BackgroundResolutionGateOwner` in `Unison.WhatsAppClient/Helpers/Connection`, a DI singleton over `StartupQuietWaits`, the socket slot, `SyncWorkGate`, `HistoryCatchUpHost`, `SyncStatusChannel` and diagnostics. Same answers and the same `background-resolution-deferred` line; `WhatsAppService` no longer implements the port.

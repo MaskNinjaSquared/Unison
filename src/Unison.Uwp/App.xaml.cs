@@ -550,7 +550,9 @@ namespace Unison.Uwp
                 sp.GetRequiredService<AuthStore>(),
                 sp.GetRequiredService<BackgroundDisplayNamesPersistence>(),
                 sp.GetRequiredService<ISessionStorageWipe>(),
-                sp.GetRequiredService<StartupQuietWaits>()));
+                sp.GetRequiredService<StartupQuietWaits>(),
+                sp.GetRequiredService<SendDiagnosticsCounters>()));
+            services.AddSingleton<SendDiagnosticsCounters>();
             services.AddSingleton(sp => new StartupQuietWaits(
                 sp.GetRequiredService<ActiveChat>(),
                 sp.GetRequiredService<SyncStatusChannel>(),

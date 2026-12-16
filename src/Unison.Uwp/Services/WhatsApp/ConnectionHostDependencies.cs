@@ -33,8 +33,10 @@ namespace Unison.Uwp.Services.WhatsApp
             AuthStore authStore,
             BackgroundDisplayNamesPersistence backgroundDisplayNames,
             ISessionStorageWipe sessionStorageWipe,
-            StartupQuietWaits quietWaits)
+            StartupQuietWaits quietWaits,
+            SendDiagnosticsCounters sendCounters)
         {
+            SendCounters = sendCounters ?? throw new ArgumentNullException(nameof(sendCounters));
             QuietWaits = quietWaits ?? throw new ArgumentNullException(nameof(quietWaits));
             SessionStorageWipe = sessionStorageWipe
                 ?? throw new ArgumentNullException(nameof(sessionStorageWipe));
@@ -104,5 +106,7 @@ namespace Unison.Uwp.Services.WhatsApp
         public ISessionStorageWipe SessionStorageWipe { get; }
 
         public StartupQuietWaits QuietWaits { get; }
+
+        public SendDiagnosticsCounters SendCounters { get; }
     }
 }

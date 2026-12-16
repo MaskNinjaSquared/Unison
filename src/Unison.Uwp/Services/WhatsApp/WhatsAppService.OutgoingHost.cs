@@ -131,8 +131,7 @@ namespace Unison.Uwp.Services.WhatsApp
 
         void IOutgoingMessageHost.RecordSendAttempt(string messageId)
         {
-            Interlocked.Increment(ref _diagnosticsSendAttemptCount);
-            Interlocked.Exchange(ref _diagnosticsLastSendAttemptUtcTicks, DateTime.UtcNow.Ticks);
+            _sendCounters.RecordAttempt();
             _diagnostics.Write(
                 "send",
                 "text-attempt",
@@ -141,15 +140,13 @@ namespace Unison.Uwp.Services.WhatsApp
 
         void IOutgoingMessageHost.RecordSendSuccess(string messageId)
         {
-            Interlocked.Increment(ref _diagnosticsSendSuccessCount);
-            Interlocked.Exchange(ref _diagnosticsLastSendSuccessUtcTicks, DateTime.UtcNow.Ticks);
+            _sendCounters.RecordSuccess();
             _diagnostics.Write("send", "text-accepted", "messageId=" + messageId);
         }
 
         void IOutgoingMessageHost.RecordSendFailure(string messageId, Exception error)
         {
-            Interlocked.Increment(ref _diagnosticsSendFailureCount);
-            Interlocked.Exchange(ref _diagnosticsLastSendFailureUtcTicks, DateTime.UtcNow.Ticks);
+            _sendCounters.RecordFailure();
             _diagnostics.RecordException(
                 "send",
                 "text-failed",
