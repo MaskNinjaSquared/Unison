@@ -57,5 +57,14 @@ namespace Unison.WhatsAppClient.Helpers
                 return _byId.TryGetValue(messageId.Trim(), out secret) ? secret : null;
             }
         }
+
+        public void Clear()
+        {
+            lock (_gate)
+            {
+                _byId.Clear();
+                _order.Clear();
+            }
+        }
     }
 }

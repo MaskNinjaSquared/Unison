@@ -1013,7 +1013,8 @@ namespace Unison.Uwp
                 sp.GetRequiredService<HeldStatusPersist>(),
                 sp.GetRequiredService<ISyncLoadMode>(),
                 () => sp.GetRequiredService<ICallService>(),
-                sp.GetRequiredService<IMediaQualityTuning>()));
+                sp.GetRequiredService<IMediaQualityTuning>(),
+                sp.GetRequiredService<IConnectionEventSource>()));
             // AttachedUiDispatcher (not IDispatcher/DispatcherService): PropertyChanged from the
             // incoming pump must marshal onto the live frame dispatcher, or IsRevoked/HasReactions
             // bindings throw RPC_E_WRONG_THREAD on Mobile.

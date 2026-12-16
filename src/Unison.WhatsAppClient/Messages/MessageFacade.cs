@@ -155,9 +155,16 @@ namespace Unison.WhatsAppClient.Messages
             HeldStatusPersist heldStatusPersist = null,
             ISyncLoadMode loadMode = null,
             Func<ICallService> resolveCalls = null,
-            IMediaQualityTuning mediaQuality = null)
+            IMediaQualityTuning mediaQuality = null,
+            IConnectionEventSource connectionEvents = null)
         {
             _mediaQuality = mediaQuality;
+            if (connectionEvents != null)
+            {
+                // Message secrets are account key material; the SQLite copy is wiped on logout, this one must go too.
+                connectionEvents.OnSessionCleared += (sender, e) => _messageSecrets.Clear();
+            }
+
             _loadMode = loadMode;
             _diagnostics = diagnostics;
             _heldStatusPersist = heldStatusPersist;
