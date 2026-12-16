@@ -47,6 +47,7 @@ namespace Unison.WhatsAppClient.Helpers
                 LocalMediaBatchIndex = row.LocalMediaBatchIndex,
                 LocalMediaBatchCount = row.LocalMediaBatchCount,
                 IsRevoked = row.IsRevoked,
+                IsEdited = row.IsEdited,
                 IsForwarded = row.IsForwarded,
                 IsPinned = row.IsPinned,
                 PinnedAtUtc = row.PinnedAtUtc,

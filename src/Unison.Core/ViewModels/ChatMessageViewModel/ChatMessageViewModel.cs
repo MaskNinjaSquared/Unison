@@ -290,6 +290,12 @@ namespace Unison.Core.ViewModels
                 RaiseCore(nameof(ForwardedLabelText));
             }
 
+            if (name == nameof(ChatMessage.IsEdited) ||
+                name == nameof(ChatMessage.IsRevoked))
+            {
+                RaiseCore(nameof(ShowEditedLabel));
+            }
+
             if (name == nameof(ChatMessage.ViewCount) ||
                 name == nameof(ChatMessage.ShowViewCount) ||
                 name == nameof(ChatMessage.ViewCountText))
@@ -1200,6 +1206,7 @@ namespace Unison.Core.ViewModels
         public bool ShowTextContent => Model.ShowTextContent;
 
         public bool IsRevoked => Model.IsRevoked;
+        public bool IsEdited => Model.IsEdited;
         public bool HasQuote => Model.HasQuote;
         public string QuotedText => Model.QuotedText;
         public ChatPreviewKind QuotedKind => Model.QuotedKind;
@@ -1788,6 +1795,13 @@ namespace Unison.Core.ViewModels
             _strings != null
                 ? _strings.Get("ChatDetail_Forwarded", "Forwarded")
                 : "Forwarded";
+
+        public bool ShowEditedLabel => Model.IsEdited && !Model.IsRevoked;
+
+        public string EditedLabelText =>
+            _strings != null
+                ? _strings.Get("ChatDetail_Edited", "Edited")
+                : "Edited";
 
         /// <summary>Group author photo URI for the bubble-side avatar.</summary>
         public string ContactUri

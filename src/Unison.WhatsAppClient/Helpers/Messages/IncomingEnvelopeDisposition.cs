@@ -20,6 +20,8 @@ namespace Unison.WhatsAppClient.Helpers
         Placeholder,
         StatusBroadcast,
         Revoke,
+        /// <summary>The sender edited an earlier message (protocol MESSAGE_EDIT).</summary>
+        MessageEdit,
         PinInChat,
         /// <summary>Reaction payload (after proto unwrap). Needs UI only when applying.</summary>
         Reaction
@@ -76,6 +78,11 @@ namespace Unison.WhatsAppClient.Helpers
             if (message?.ProtocolMessage != null && (int)message.ProtocolMessage.Type == 0)
             {
                 return IncomingEnvelopeKind.Revoke;
+            }
+
+            if (IncomingMessageEdit.IsPayload(message) || MessageSecretEdit.IsPayload(message))
+            {
+                return IncomingEnvelopeKind.MessageEdit;
             }
 
             if (message?.PinInChatMessage != null)

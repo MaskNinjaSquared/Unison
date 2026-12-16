@@ -131,6 +131,7 @@ namespace Unison.WhatsAppClient.Helpers
                 LocalMediaBatchCount = message.LocalMediaBatchCount,
                 SendState = FromStatus(message.Status, message.IsFromMe),
                 IsRevoked = revoked,
+                IsEdited = message.IsEdited,
                 IsForwarded = message.IsForwarded,
                 IsPinned = message.IsPinned,
                 PinnedAtUtc = message.PinnedAtUtc,

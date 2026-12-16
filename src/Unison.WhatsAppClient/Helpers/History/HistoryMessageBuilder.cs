@@ -74,6 +74,7 @@ namespace Unison.WhatsAppClient.Helpers
                     .Where(m => m?.Message != null && m.Message.Key != null &&
                                 !string.IsNullOrWhiteSpace(m.Message.Key.Id))
                     .Select(m => m.Message)
+                    .Concat(HistoryEditStandIn.Build(conv))
                     .OrderByDescending(m => m.MessageTimestamp);
 
                 int kept = 0;
@@ -125,6 +126,7 @@ namespace Unison.WhatsAppClient.Helpers
 
                 ApplyPinsToAccepted(byId, batch.Pins, chatJid);
                 ApplyRevokesToAccepted(byId, batch.Revokes, chatJid);
+                ApplyEditsToAccepted(byId, batch.Edits, chatJid);
 
                 acceptedNewestFirst.Reverse();
                 batch.Messages.AddRange(acceptedNewestFirst);
@@ -201,6 +203,7 @@ namespace Unison.WhatsAppClient.Helpers
 
             CollectInlineReactions(info, chatJid, isGroup, pushNames, batch);
             CollectInlinePin(info, chatJid, batch);
+            CollectSecret(info, batch);
 
             Message msg = HistorySyncContentFilter.Unwrap(info.Message);
             if (msg == null)
@@ -244,6 +247,95 @@ namespace Unison.WhatsAppClient.Helpers
                         MessageId = targetId.Trim()
                     });
                 }
+            }
+
+            CollectEdit(info.Message, chatJid, batch);
+        }
+
+        /// <summary>
+        /// Keeps each original's messageSecret so a live secret-encrypted edit of a message that
+        /// only arrived through history can still be decrypted.
+        /// </summary>
+        private static void CollectSecret(WebMessageInfo info, HistoryMessageWriteBatch batch)
+        {
+            string id = info.Key?.Id;
+            if (string.IsNullOrWhiteSpace(id) || MessageSecretEdit.IsPayload(info.Message))
+            {
+                return;
+            }
+
+            byte[] secret = info.MessageSecret != null && info.MessageSecret.Length > 0
+                ? info.MessageSecret.ToByteArray()
+                : MessageSecretEdit.ReadSecret(info.Message);
+            if (secret == null)
+            {
+                return;
+            }
+
+            batch.Secrets.Add(new HistoryMessageSecret { MessageId = id.Trim(), Secret = secret });
+        }
+
+        /// <summary>
+        /// Envelopes walk newest-first, so the first edit seen for a target is the latest one;
+        /// older edits of the same message are dropped rather than written over it.
+        /// </summary>
+        private static void CollectEdit(Message message, string chatJid, HistoryMessageWriteBatch batch)
+        {
+            string targetId;
+            string text;
+            if (!IncomingMessageEdit.TryRead(message, out targetId, out text) ||
+                string.IsNullOrWhiteSpace(targetId) ||
+                text == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < batch.Edits.Count; i++)
+            {
+                HistoryMessageEdit existing = batch.Edits[i];
+                if (existing != null &&
+                    string.Equals(existing.MessageId, targetId, StringComparison.Ordinal) &&
+                    string.Equals(existing.ChatJid, chatJid, StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+            }
+
+            batch.Edits.Add(new HistoryMessageEdit
+            {
+                ChatJid = chatJid,
+                MessageId = targetId,
+                Text = text
+            });
+        }
+
+        private static void ApplyEditsToAccepted(
+            Dictionary<string, HistoryMessage> byId,
+            List<HistoryMessageEdit> edits,
+            string chatJid)
+        {
+            if (byId == null || edits == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < edits.Count; i++)
+            {
+                HistoryMessageEdit edit = edits[i];
+                HistoryMessage row;
+                if (edit == null ||
+                    edit.Text == null ||
+                    string.IsNullOrWhiteSpace(edit.MessageId) ||
+                    !string.Equals(edit.ChatJid, chatJid, StringComparison.OrdinalIgnoreCase) ||
+                    !byId.TryGetValue(edit.MessageId, out row) ||
+                    row == null ||
+                    row.IsRevoked)
+                {
+                    continue;
+                }
+
+                row.Body = edit.Text;
+                row.IsEdited = true;
             }
         }
 

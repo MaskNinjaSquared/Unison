@@ -64,6 +64,8 @@ namespace Unison.Uwp.Data.Entities
 
         public bool IsRevoked { get; set; }
 
+        public bool IsEdited { get; set; }
+
         public bool IsForwarded { get; set; }
 
         public bool IsPinned { get; set; }

@@ -15,6 +15,10 @@ namespace Unison.Core.Models
 
         public List<HistoryMessageRevoke> Revokes { get; } = new List<HistoryMessageRevoke>();
 
+        public List<HistoryMessageEdit> Edits { get; } = new List<HistoryMessageEdit>();
+
+        public List<HistoryMessageSecret> Secrets { get; } = new List<HistoryMessageSecret>();
+
         /// <summary>
         /// When true, live upsert replaces the reaction rows of <see cref="ReactionOwnerMessageIds"/>
         /// (history sync stays additive).
@@ -41,7 +45,9 @@ namespace Unison.Core.Models
                 return Messages.Count == 0 &&
                        Reactions.Count == 0 &&
                        Pins.Count == 0 &&
-                       Revokes.Count == 0;
+                       Revokes.Count == 0 &&
+                       Edits.Count == 0 &&
+                       Secrets.Count == 0;
             }
         }
     }

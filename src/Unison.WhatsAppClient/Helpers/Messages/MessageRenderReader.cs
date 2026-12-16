@@ -358,6 +358,12 @@ namespace Unison.WhatsAppClient.Helpers
                 return true;
             }
 
+            // An edit is applied to the message it names (IncomingMessageEdit), never rendered.
+            if (protocol.Type == Proto.Message.Types.ProtocolMessage.Types.Type.MessageEdit)
+            {
+                return true;
+            }
+
             if (protocol.HistorySyncNotification != null)
             {
                 return true;
