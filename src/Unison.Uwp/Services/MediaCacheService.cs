@@ -21,7 +21,7 @@ using Windows.Storage;
 
 namespace Unison.Uwp.Services
 {
-    public sealed class MediaCacheService : IMediaCache
+    public sealed class MediaCacheService : IMediaCache, IMediaCacheFiles
     {
         private const string RootFolderName = "MediaCache";
         private const string UriPrefix = "ms-appdata:///local/" + RootFolderName + "/";
@@ -185,6 +185,10 @@ namespace Unison.Uwp.Services
         /// </summary>
         internal static string LocalFolderPath(MediaCacheKind kind) =>
             Path.Combine(ApplicationData.Current.LocalFolder.Path, RootFolderName, SubfolderName(kind));
+
+        string IMediaCacheFiles.LocalFolderPath(MediaCacheKind kind) => LocalFolderPath(kind);
+
+        string IMediaCacheFiles.UriFor(MediaCacheKind kind, string fileName) => UriFor(kind, fileName);
 
         internal string BuildFileName(string fileBase, string extension) =>
             SanitizeFileBase(fileBase) + (extension ?? string.Empty);

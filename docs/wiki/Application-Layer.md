@@ -83,15 +83,13 @@ Unison.WhatsAppClient/          (netstandard — portable façades)
   Messages/MediaAvailability.cs
   Helpers/Contacts/AvatarFetcher.cs / ChatAvatarFetch.cs / JidResolver.cs
   Helpers/Messages/MediaDownloadGate.cs / BaileysMediaDownload.cs
+  Helpers/History/HistoryThumbnailMaterializer.cs   over IMediaCacheFiles (Core)
   Helpers/…                   domain policy helpers (closed batches from Core)
 
 Unison.Uwp/Services/WhatsApp/
   Messages/BridgeMessageWireActions.cs
   Chats/BridgeChatAccountActions.cs
   Groups/BridgeGroupWireActions.cs
-  History/HistoryThumbnailMaterializer.cs
-  History/WinRtHistoryMessageThumbnailMaterializer.cs
-  Status/WinRtStatusThumbnailMaterializer.cs
   Diagnostics/DebugSendService.cs
   WhatsAppService.cs         compatibility client (partial)
   WhatsAppService.*.cs       Connection / Media / Groups / Avatars / Identity /

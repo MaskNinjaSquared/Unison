@@ -201,11 +201,8 @@
     <Compile Include="Services\WhatsApp\Chats\BridgeChatAccountActions.cs" />
     <Compile Include="Services\WhatsApp\Groups\BridgeGroupWireActions.cs" />
     <Compile Include="Services\WhatsApp\Channels\BridgeChannelWireActions.cs" />
-    <Compile Include="Services\WhatsApp\History\HistoryThumbnailMaterializer.cs" />
-    <Compile Include="Services\WhatsApp\History\WinRtHistoryMessageThumbnailMaterializer.cs" />
     <Compile Include="Services\WhatsApp\History\BridgeHistoryOnDemandSocket.cs" />
     <Compile Include="Services\WhatsApp\Identity\BridgeSocketAliasRegistrar.cs" />
-    <Compile Include="Services\WhatsApp\Status\WinRtStatusThumbnailMaterializer.cs" />
     <Compile Include="Services\Network\WinRtNetworkAccess.cs" />
     <Compile Include="Services\WinRtAppMemoryInfo.cs" />
     <Compile Include="Services\WhatsApp\Messages\BridgeMessageWireActions.cs" />

@@ -57,7 +57,6 @@ using Unison.Uwp.Services.WhatsApp.Groups;
 using Unison.Uwp.Services.WhatsApp.History;
 using Unison.Uwp.Services.WhatsApp.Identity;
 using Unison.Uwp.Services.WhatsApp.Messages;
-using Unison.Uwp.Services.WhatsApp.Status;
 using Unison.WhatsAppClient.Contacts;
 using Unison.WhatsAppClient.Groups;
 using Unison.WhatsAppClient.History;
@@ -827,8 +826,9 @@ namespace Unison.Uwp
                 sp => sp.GetRequiredService<HistoryCatchUpHost>());
             services.AddSingleton<IHistoryCatchUpHost>(
                 sp => sp.GetRequiredService<HistoryCatchUpHost>());
-            services.AddSingleton<IStatusThumbnailMaterializer, WinRtStatusThumbnailMaterializer>();
-            services.AddSingleton<IHistoryMessageThumbnailMaterializer, WinRtHistoryMessageThumbnailMaterializer>();
+            services.AddSingleton(sp => new HistoryThumbnailMaterializer(sp.GetRequiredService<MediaCacheService>()));
+            services.AddSingleton<IStatusThumbnailMaterializer>(sp => sp.GetRequiredService<HistoryThumbnailMaterializer>());
+            services.AddSingleton<IHistoryMessageThumbnailMaterializer>(sp => sp.GetRequiredService<HistoryThumbnailMaterializer>());
             services.AddSingleton(sp => new HistoryFacade(
                 sp.GetRequiredService<AppSessionProvider>(),
                 () => sp.GetRequiredService<IConnectionService>(),

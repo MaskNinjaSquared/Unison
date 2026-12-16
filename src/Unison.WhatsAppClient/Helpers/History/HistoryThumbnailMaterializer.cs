@@ -6,17 +6,24 @@ using System.Threading.Tasks;
 using Unison.Core.Contracts;
 using Unison.Core.Helpers;
 using Unison.Core.Models;
-using Unison.WhatsAppClient.Helpers;
+using Unison.WhatsAppClient.Abstractions;
 
-namespace Unison.Uwp.Services.WhatsApp.History
+namespace Unison.WhatsAppClient.Helpers
 {
     /// <summary>
     /// Writes history-sync jpeg/png thumbnails to <c>MediaCache/Images/*_thumb</c>
     /// and stores the ms-appdata URI on the row (no base64 in SQLite).
     /// </summary>
-    internal static class HistoryThumbnailMaterializer
+    public sealed class HistoryThumbnailMaterializer : IHistoryMessageThumbnailMaterializer, IStatusThumbnailMaterializer
     {
-        public static Task MaterializeMessageThumbsAsync(IList<HistoryMessage> messages)
+        private readonly IMediaCacheFiles _files;
+
+        public HistoryThumbnailMaterializer(IMediaCacheFiles files)
+        {
+            _files = files ?? throw new ArgumentNullException(nameof(files));
+        }
+
+        public Task MaterializeAsync(IList<HistoryMessage> messages)
         {
             if (messages == null || messages.Count == 0)
             {
@@ -91,7 +98,7 @@ namespace Unison.Uwp.Services.WhatsApp.History
             });
         }
 
-        public static Task MaterializeStatusThumbsAsync(IList<HistoryStatus> statuses)
+        public Task MaterializeAsync(IList<HistoryStatus> statuses)
         {
             if (statuses == null || statuses.Count == 0)
             {
@@ -163,23 +170,11 @@ namespace Unison.Uwp.Services.WhatsApp.History
             });
         }
 
-        /// <summary>True when a local URI points at a protocol thumb cache file (not full media).</summary>
-        public static bool IsThumbCacheUri(string uri)
-        {
-            if (string.IsNullOrWhiteSpace(uri))
-            {
-                return false;
-            }
-
-            return uri.IndexOf("_thumb.", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   uri.EndsWith("_thumb", StringComparison.OrdinalIgnoreCase);
-        }
-
-        private static string EnsureImageCacheFolder()
+        private string EnsureImageCacheFolder()
         {
             try
             {
-                string folder = MediaCacheService.LocalFolderPath(MediaCacheKind.Image);
+                string folder = _files.LocalFolderPath(MediaCacheKind.Image);
                 Directory.CreateDirectory(folder);
                 return folder;
             }
@@ -190,7 +185,7 @@ namespace Unison.Uwp.Services.WhatsApp.History
             }
         }
 
-        private static string WriteThumbFile(
+        private string WriteThumbFile(
             string folder,
             string fileEncSha256Base64,
             string messageId,
@@ -212,7 +207,7 @@ namespace Unison.Uwp.Services.WhatsApp.History
                 File.WriteAllBytes(path, bytes);
             }
 
-            return MediaCacheService.UriFor(MediaCacheKind.Image, fileName);
+            return _files.UriFor(MediaCacheKind.Image, fileName);
         }
 
         private static bool IsPng(byte[] bytes)

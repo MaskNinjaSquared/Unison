@@ -2,6 +2,10 @@
 
 Newest first.
 
+## History thumbnails leave UWP
+
+`HistoryThumbnailMaterializer` moved to `Unison.WhatsAppClient/Helpers/History` as an instance class implementing both `IHistoryMessageThumbnailMaterializer` and `IStatusThumbnailMaterializer`. The folder path and row URI come through the new Core `IMediaCacheFiles`, which `MediaCacheService` implements; files are still written with `System.IO` on a worker thread. The `WinRtHistoryMessageThumbnailMaterializer` / `WinRtStatusThumbnailMaterializer` forwarders and an unused copy of `IsThumbCacheUri` are gone. Move-only; check on Mobile: thumbnails in a group after first sync, status thumbnails.
+
 ## Avatar fetch leaves UWP
 
 `AvatarFetcher` and `ChatAvatarFetch` moved to `Unison.WhatsAppClient/Helpers/Contacts`. They reach the wire through `IAvatarSocketProvider` / `IAvatarSocket` (picture URL, group metadata, newsletter metadata, handshake flag). `IWhatsAppSocket` now extends `IAvatarSocket`, so `SocketBridge` answers the same calls unchanged, and `BridgeSessionProvider` hands out the same per-use socket. `ProfilePictureResult` is a WhatsAppClient type. `AvatarFetcher` implements `IGroupAvatarActions` directly; the `BridgeGroupAvatarActions` forwarder is gone. Move-only; check on Mobile: chat list pictures, a group with a parent community picture, a channel picture.
