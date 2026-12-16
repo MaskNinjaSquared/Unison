@@ -38,7 +38,6 @@ using Unison.Socket.Abstractions;
 using Unison.Socket.Media;
 using Unison.Socket.Signal;
 using Unison.Uwp.Client;
-using Unison.Uwp.Data;
 using Unison.Persistence;
 using Unison.Uwp.Services;
 using Unison.Uwp.Services.Calls;
@@ -277,7 +276,8 @@ namespace Unison.Uwp
                     sp.GetRequiredService<IAppDataPaths>(),
                     sp.GetRequiredService<ILocalSettings>(),
                     sp.GetRequiredService<IRuntimeDiagnostics>(),
-                    log);
+                    log,
+                    () => Unison.Uwp.Helpers.LocalizedStrings.Get("Chat_SelfFallbackName", "You"));
             });
             services.AddSingleton<IPersonStore, PersonStore>();
             services.AddSingleton<IGroupRosterStore>(sp =>

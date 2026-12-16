@@ -12,10 +12,8 @@ using Unison.Core.Constants;
 using Unison.Core.Contracts;
 using Unison.Core.Helpers;
 using Unison.Core.Models;
-using Unison.Uwp.Helpers;
-using Unison.WhatsAppClient.Helpers;
 
-namespace Unison.Uwp.Data
+namespace Unison.Persistence
 {
     /// <summary>
     /// Persistent storage for messages and chat metadata.
@@ -97,17 +95,20 @@ namespace Unison.Uwp.Data
         private readonly ILocalSettings _settings;
         private readonly IRuntimeDiagnostics _diagnostics;
         private readonly Action<string> _log;
+        private readonly Func<string> _selfFallbackName;
 
         public MessageStore(
             IAppDataPaths paths,
             ILocalSettings settings,
             IRuntimeDiagnostics diagnostics,
-            Action<string> log = null)
+            Action<string> log = null,
+            Func<string> selfFallbackName = null)
         {
             _paths = paths ?? throw new ArgumentNullException(nameof(paths));
             _settings = settings ?? throw new ArgumentNullException(nameof(settings));
             _diagnostics = diagnostics ?? throw new ArgumentNullException(nameof(diagnostics));
             _log = log ?? (_ => { });
+            _selfFallbackName = selfFallbackName ?? (() => "You");
         }
 
         /// <summary>
@@ -1155,7 +1156,7 @@ namespace Unison.Uwp.Data
                     string author = ChatPreviewNormalizer.FormatListAuthorPrefix(
                         latest,
                         isGroup,
-                        LocalizedStrings.Get("Chat_SelfFallbackName", "You"),
+                        _selfFallbackName(),
                         stripParticipant);
                     string preview = ChatPreviewNormalizer.FormatListPreview(latest, isGroup);
                     if (string.IsNullOrWhiteSpace(preview))

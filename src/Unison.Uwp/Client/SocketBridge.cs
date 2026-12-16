@@ -54,7 +54,6 @@ using Unison.Socket.UseCases.Auth;
 using Unison.Socket.UseCases.Chats;
 using Unison.Socket.UseCases.Messages;
 using Unison.Socket.WABinary;
-using Unison.Uwp.Data;
 using Unison.Uwp.Services;
 using Unison.Uwp.Services.Socket;
 using Unison.Uwp.Transport;

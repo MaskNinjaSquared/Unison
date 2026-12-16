@@ -327,7 +327,6 @@
     <Compile Include="Services\RuntimeDiagnosticsService.cs" />
     <Compile Include="Services\Diagnostics\ChatOpenMetadataProbe.cs" />
     <Compile Include="Services\VerboseLog.cs" />
-    <Compile Include="Data\MessageStore.cs" />
     <Compile Include="UI\Controls\LoginInstructionHeader.xaml.cs">
       <DependentUpon>LoginInstructionHeader.xaml</DependentUpon>
     </Compile>

@@ -11,7 +11,6 @@ using Unison.Core.Helpers;
 using Unison.Core.Mappers;
 using Unison.Core.Models;
 using Unison.Baileys.Protocol;
-using Unison.Uwp.Data;
 using Unison.Baileys.Crypto;
 using Unison.Uwp.Transport;
 using Proto;

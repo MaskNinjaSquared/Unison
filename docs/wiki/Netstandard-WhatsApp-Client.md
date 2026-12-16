@@ -412,7 +412,7 @@ supplies a root path and native init). Do **not** start this until Phase D has
 |---|---|---|
 | Contracts `IMessageStore`, `IChatStore`, `IHistoryMessageStore`, `IPersonStore`, … | Core | Façades / client already depend on these |
 | `ChatStore`, `History*Store`, `PersonStore`, `GroupRosterStore`, `CallLogStore`, … | UWP `Data/` | `sqlite-net-pcl` + `unison.db` under `ApplicationData.Current.LocalFolder` |
-| `MessageStore` | UWP `Data/` | **JSON** under LocalFolder (WinRT `StorageFolder`), not SQLite |
+| `MessageStore` | `Unison.Persistence` | **JSON** under LocalFolder (`System.IO` over `IAppDataPaths`), not SQLite |
 | `SQLitePCL.Batteries.Init()` | UWP `App` | Must stay at process start (and any second process that opens the DB) |
 | Background preview/broker files | `Unison.Background` | Own small stores; **must not** reference Core or WhatsAppClient |
 
@@ -468,7 +468,7 @@ corrupts the only copy of chat history. Require on-device open-chat + first sync
 - **.NET Native:** sqlite-net maps rows by reflection. Entities in the app assembly were covered by `*Application*` in `Default.rd.xml`; `Unison.Persistence` has its own `Dynamic="Required Public"` line. A store moved without it works in Debug and loses its columns in Release, so check a Release ARM build after each S3 step.
 - **S3 done (except LID mapping).** Moved with their rows: `HistoryMigrationStore`, `GroupRosterStore`, `PersonStore`, `HistoryChatPreviewStore`, `ChatStore`, `HistoryStatusStore`, `HistoryMessageStore`, plus `StaleOutgoingSweep`. Helpers used by one store only moved with it (`ChatLocalStateApply`, `HistoryStatusMediaMerge`, `HistorySqlCursor`); the shared `HistoryLiveMessageMapper` is in `Unison.Core/Mappers` and the thumb-cache URI rule is `Core.Helpers.MediaThumbCacheUri`, so Persistence still references Core only. `MovedStoresSmokeTests` open every store over one temp `unison.db` (tests share one xUnit collection because sqlite-net's pool is process-wide).
 - **LID mapping moved too.** `SqliteLidMappingStorage` + `LidMappingRow` are in Persistence behind the Core `ILidMappingRows` port; `LidMappingStorageAdapter` (WhatsAppClient) turns that into the Socket `ILidMappingStorage`, so Persistence still has no protocol reference. Table `LidMapping` unchanged.
-- **Still in UWP:** `MessageStore` is S4 (JSON over `StorageFolder`). **S4 step 1 done:** ctor takes `IAppDataPaths` / `ILocalSettings` / `IRuntimeDiagnostics` / log action; I/O still WinRT.
+- **S4 done.** `MessageStore` is in `Unison.Persistence` and does its JSON I/O with `System.IO` under `IAppDataPaths.LocalFolderPath/MessageStore/{syncId}` (same tree as before). Write rules unchanged: temp file → refuse 0 bytes → `.bak` copy → copy over main → delete temp; journal appends; files are UTF-8 without BOM. The ctor takes `IAppDataPaths`, `ILocalSettings`, `IRuntimeDiagnostics`, a log action and the localized "You" label (`Func<string>`). `ParticipantStripIdentity` moved to `Core.Helpers` so Persistence still references Core only. I/O traces are tagged `[MessageStore.IO]`; failures also go to diagnostics as `io-*` events. `Default.rd.xml` gives Persistence `Serialize="Required Public"` like the app assembly had (Newtonsoft over the outbox envelope). `MessageStoreTests` cover epoch rotation, sidecar copy, legacy/orphan cleanup, backups, outbox and journal on a temp folder.
 
 **Agent boundary:** S1–S2 OK on a cheaper model (mechanical + temp-dir tests). S3–S4 need
 careful review / Opus if schema or wipe/syncId behaviour is touched. Sharing DB with
