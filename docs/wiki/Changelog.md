@@ -2,6 +2,10 @@
 
 Newest first.
 
+## ConnectionLifecycleHost owns suspend and shutdown
+
+IConnectionLifecycleHost (journal flush, pump drain/reset, health stop, background cancel, socket teardown, persist tail budget) moves from WhatsAppService to Unison.WhatsAppClient ConnectionLifecycleHost (DI). The force-fresh-on-resume latch moves into ConnectionSessionFlags so lifecycle and resume share it.
+
 ## ConnectionBrokerTransferHost owns the broker transfer port
 
 IConnectionBrokerTransferHost (ready check, broker-owned check, health stop/restart, display-name persist, socket transfer, journal) moves from WhatsAppService to Unison.WhatsAppClient ConnectionBrokerTransferHost (DI). Suspend and status publish stay lazy delegates to the host. Still answers true only when the socket reports ownership moved.

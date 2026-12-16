@@ -35,8 +35,10 @@ namespace Unison.Uwp.Services.WhatsApp
             ContactLabelDecisionLog contactLabelLog,
             ConnectionHealthHost health,
             BrokerReconnectConsumeHost brokerReconnect,
-            ConnectionBrokerTransferHost brokerTransfer)
+            ConnectionBrokerTransferHost brokerTransfer,
+            ConnectionLifecycleHost lifecycle)
         {
+            Lifecycle = lifecycle ?? throw new ArgumentNullException(nameof(lifecycle));
             BrokerTransfer = brokerTransfer ?? throw new ArgumentNullException(nameof(brokerTransfer));
             BrokerReconnect = brokerReconnect ?? throw new ArgumentNullException(nameof(brokerReconnect));
             Health = health ?? throw new ArgumentNullException(nameof(health));
@@ -105,5 +107,7 @@ namespace Unison.Uwp.Services.WhatsApp
         public BrokerReconnectConsumeHost BrokerReconnect { get; }
 
         public ConnectionBrokerTransferHost BrokerTransfer { get; }
+
+        public ConnectionLifecycleHost Lifecycle { get; }
     }
 }

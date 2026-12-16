@@ -465,7 +465,7 @@ namespace Unison.Uwp.Services.WhatsApp
             _brokerReconnect.ConsumeAsync();
 
         void IConnectionResumeHost.MarkForceFreshConnectOnResume() =>
-                Interlocked.Exchange(ref _forceFreshConnectOnResume, 1);
+                _sessionFlags.MarkForceFreshConnectOnResume();
 
         async Task<bool> IConnectionResumeHost.TryReclaimBrokerOwnedSocketAsync()
         {
@@ -483,7 +483,7 @@ namespace Unison.Uwp.Services.WhatsApp
                 {
                     if (await brokerSocket.ReclaimSocketFromBrokerAsync())
                     {
-                        Interlocked.Exchange(ref _forceFreshConnectOnResume, 0);
+                        _sessionFlags.ClearForceFreshConnectOnResume();
                         StartConnectionHealthMonitor(brokerSocket);
                         _incomingPump.RestartIfNeeded();
                         PublishConnectionUpdateDispatch.Run(this, "connected");
@@ -502,12 +502,12 @@ namespace Unison.Uwp.Services.WhatsApp
                         ex);
                 }
 
-                Interlocked.Exchange(ref _forceFreshConnectOnResume, 1);
+                _sessionFlags.MarkForceFreshConnectOnResume();
             return false;
         }
 
         bool IConnectionResumeHost.ConsumeForceFreshConnectOnResume() =>
-            Interlocked.Exchange(ref _forceFreshConnectOnResume, 0) == 1;
+            _sessionFlags.ConsumeForceFreshConnectOnResume();
 
         Task IConnectionResumeHost.EnsureConnectedAsync(int timeoutMs, bool forceFreshTransport) =>
             EnsureConnectedAsync(timeoutMs, forceFreshTransport);
@@ -960,94 +960,13 @@ namespace Unison.Uwp.Services.WhatsApp
         /// Orchestration lives in <see cref="ConnectionLifecycle"/>.
         /// </summary>
         public Task PrepareForSuspendAsync() =>
-            ConnectionLifecycle.PrepareForSuspendAsync(this);
+            _lifecycle.PrepareForSuspendAsync();
 
         /// <summary>
         /// Stops reconnect loops, disconnects socket traffic, and optionally persists state.
         /// Orchestration lives in <see cref="ConnectionLifecycle"/>.
         /// </summary>
         public Task ShutdownAsync(bool persist = true) =>
-            ConnectionLifecycle.ShutdownAsync(this, persist);
-
-        Task IConnectionLifecycleHost.FlushIncomingJournalForSuspendAsync() =>
-            _messageStore.FlushPendingIncomingJournalAsync();
-
-        void IConnectionLifecycleHost.WriteLifecycleJournal(string eventName, string detail) =>
-            _diagnostics.Write("lifecycle", eventName, detail);
-
-        void IConnectionLifecycleHost.RecordLifecycleException(string eventName, Exception error)
-        {
-            if (string.Equals(eventName, "shutdown-disconnect-failed", StringComparison.Ordinal))
-            {
-                Debug.WriteLine(
-                    "[WhatsAppService] Shutdown disconnect failed: " +
-                    (error != null ? error.Message : string.Empty));
-                return;
-            }
-
-            _diagnostics.RecordException("lifecycle", eventName, error);
-        }
-
-        void IConnectionLifecycleHost.BeginShutdownLatch()
-        {
-            Interlocked.Exchange(ref _forceFreshConnectOnResume, 1);
-            _sessionFlags.SuppressReconnect = true;
-        }
-
-        void IConnectionLifecycleHost.StopHealthMonitor(string reason) =>
-            StopConnectionHealthMonitor(reason);
-
-        void IConnectionLifecycleHost.CancelBackgroundWorkForShutdown()
-        {
-            Contacts?.CancelBackgroundResolution();
-            _startupHost.CancelPostSync();
-            _historyCatchUp.CancelHydrationDayRetry();
-            DeferredAvatars?.Cancel();
-            Contacts?.CancelAliasFollowUp();
-            _offlineReplayFlush?.ClearTimer();
-        }
-
-        void IConnectionLifecycleHost.ResetPersistScheduler() =>
-            _catalogPersistence.ResetPersistScheduler();
-
-        Task IConnectionLifecycleHost.WaitForIncomingQueueDrainAsync(int timeoutMs) =>
-            _incomingPump.WaitForDrainAsync(timeoutMs);
-
-        void IConnectionLifecycleHost.DisconnectAndDisposeSocket()
-            {
-                var socket = _socketSlot.Current;
-                _socketSlot.Current = null;
-                if (socket != null)
-                {
-                    socket.Disconnect();
-                    socket.Dispose();
-            }
-                }
-
-        void IConnectionLifecycleHost.PublishSuspended() =>
-                PublishConnectionUpdateDispatch.Run(this, "suspended");
-
-        void IConnectionLifecycleHost.ResetIncomingPumpForSuspend() =>
-                _incomingPump.Reset("suspend", requeueCurrent: true);
-
-        async Task IConnectionLifecycleHost.PersistSuspendTailWithBudgetAsync(int budgetMs)
-        {
-            var persistTail = _catalogPersistence.PersistSuspendTailAsync();
-            var completed = await Task.WhenAny(persistTail, Task.Delay(budgetMs)).ConfigureAwait(false);
-            if (completed == persistTail)
-            {
-                await persistTail.ConfigureAwait(false);
-                _diagnostics.Write(
-                    "lifecycle",
-                    "suspend-persist-tail-complete");
-            }
-            else
-            {
-                _diagnostics.Write(
-                    "lifecycle",
-                    "suspend-persist-tail-deferred",
-                    "milliseconds=" + budgetMs + "; journal=durable");
-            }
-        }
+            _lifecycle.ShutdownAsync(persist);
     }
 }

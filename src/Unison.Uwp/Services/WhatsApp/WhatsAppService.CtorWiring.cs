@@ -100,7 +100,6 @@ namespace Unison.Uwp.Services.WhatsApp
             }
 
             _catalogPersistence = wire.CatalogPersistence;
-            _offlineReplayFlush = _catalogPersistence.OfflineReplayFlush;
             _historyCatchUp = wire.HistoryCatchUp;
             _connectionSession = wire.ConnectionSession;
             _startupHost = wire.StartupMaintenance;
@@ -110,6 +109,7 @@ namespace Unison.Uwp.Services.WhatsApp
             _health = wire.Health;
             _brokerReconnect = wire.BrokerReconnect;
             _brokerTransfer = wire.BrokerTransfer;
+            _lifecycle = wire.Lifecycle;
             _chatState = chatState;
             _messageStore = messageStore ?? throw new ArgumentNullException(nameof(messageStore));
             _appMemory = appMemory ?? new WinRtAppMemoryInfo();
@@ -172,7 +172,7 @@ namespace Unison.Uwp.Services.WhatsApp
                 {
                     _sharedKeyStore = null;
                     _startupHost.ResetPersistedUiLoaded();
-                    Interlocked.Exchange(ref _forceFreshConnectOnResume, 0);
+                    _sessionFlags.ClearForceFreshConnectOnResume();
                 },
                 () =>
                 {

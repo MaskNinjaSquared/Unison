@@ -17,6 +17,7 @@ namespace Unison.WhatsAppClient.Helpers
         private volatile bool _countPreSessionCloseAsFatal;
         private volatile bool _qrDeliveredThisConnection;
         private int _preSessionCloseStreak;
+        private int _forceFreshConnectOnResume;
 
         public bool SuppressReconnect
         {
@@ -82,5 +83,19 @@ namespace Unison.WhatsAppClient.Helpers
 
         public int ResetPreSessionCloseStreak() =>
             Interlocked.Exchange(ref _preSessionCloseStreak, 0);
+
+        /// <summary>
+        /// Set on suspend / shutdown / failed broker reclaim so the next resume opens a
+        /// fresh transport instead of trusting the old socket.
+        /// </summary>
+        public void MarkForceFreshConnectOnResume() =>
+            Interlocked.Exchange(ref _forceFreshConnectOnResume, 1);
+
+        public void ClearForceFreshConnectOnResume() =>
+            Interlocked.Exchange(ref _forceFreshConnectOnResume, 0);
+
+        /// <summary>Reads and clears the latch in one step.</summary>
+        public bool ConsumeForceFreshConnectOnResume() =>
+            Interlocked.Exchange(ref _forceFreshConnectOnResume, 0) == 1;
     }
 }

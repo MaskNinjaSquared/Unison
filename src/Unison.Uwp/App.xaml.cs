@@ -580,13 +580,27 @@ namespace Unison.Uwp
                 sp.GetRequiredService<ContactLabelDecisionLog>(),
                 sp.GetRequiredService<ConnectionHealthHost>(),
                 sp.GetRequiredService<BrokerReconnectConsumeHost>(),
-                sp.GetRequiredService<ConnectionBrokerTransferHost>()));
+                sp.GetRequiredService<ConnectionBrokerTransferHost>(),
+                sp.GetRequiredService<ConnectionLifecycleHost>()));
+            services.AddSingleton(sp => new ConnectionLifecycleHost(
+                sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>(),
+                sp.GetRequiredService<ConnectionSessionFlags>(),
+                sp.GetRequiredService<ConnectionHealthHost>(),
+                sp.GetRequiredService<IncomingMessagePump>(),
+                sp.GetRequiredService<IMessageStore>(),
+                sp.GetRequiredService<ChatCatalogPersistenceHost>(),
+                sp.GetRequiredService<HistoryCatchUpHost>(),
+                sp.GetRequiredService<StartupMaintenanceHost>(),
+                sp.GetRequiredService<IRuntimeDiagnostics>(),
+                () => sp.GetRequiredService<IContactService>(),
+                () => sp.GetRequiredService<IDeferredAvatarResolution>(),
+                status => PublishConnectionUpdateDispatch.Run(sp.GetRequiredService<WhatsAppService>(), status)));
             services.AddSingleton(sp => new ConnectionBrokerTransferHost(
                 sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>(),
                 sp.GetRequiredService<ConnectionHealthHost>(),
                 sp.GetRequiredService<BackgroundDisplayNamesPersistence>(),
                 sp.GetRequiredService<IRuntimeDiagnostics>(),
-                () => sp.GetRequiredService<WhatsAppService>().PrepareForSuspendAsync(),
+                () => sp.GetRequiredService<ConnectionLifecycleHost>().PrepareForSuspendAsync(),
                 status => PublishConnectionUpdateDispatch.Run(sp.GetRequiredService<WhatsAppService>(), status)));
             services.AddSingleton(sp => new BrokerReconnectConsumeHost(
                 sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>(),
@@ -1048,7 +1062,7 @@ namespace Unison.Uwp
                 sp.GetRequiredService<ReconnectHost>().Coordinator,
                 sp.GetRequiredService<HistoryCatchUpHost>()));
             services.AddSingleton<IConnectionLifecycleHost>(
-                sp => sp.GetRequiredService<WhatsAppService>());
+                sp => sp.GetRequiredService<ConnectionLifecycleHost>());
             services.AddSingleton<IConnectionEnsureHost>(
                 sp => sp.GetRequiredService<WhatsAppService>());
             services.AddSingleton<IConnectionResumeHost>(

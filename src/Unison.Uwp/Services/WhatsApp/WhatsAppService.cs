@@ -47,7 +47,7 @@ using Unison.WhatsAppClient.Helpers;
 
 namespace Unison.Uwp.Services.WhatsApp
 {
-    public partial class WhatsAppService : INotifyPropertyChanged, IConnectionSessionHost, IConnectionEnsureHost, IConnectionResumeHost, IConnectionPairingStage2Host, IConnectionLifecycleHost, IConnectionConnectGateSource, IConnectionConnectPrepareHost, IConnectionSocketAssignment, IConnectionAssignedSocketClearHost, IInitializeConnectionStateHost, IPublishConnectionUpdateHost, IDropCurrentSocketForFastResumeHost, IConnectAsyncHost, IStartupMaintenanceHostPort
+    public partial class WhatsAppService : INotifyPropertyChanged, IConnectionSessionHost, IConnectionEnsureHost, IConnectionResumeHost, IConnectionPairingStage2Host, IConnectionConnectGateSource, IConnectionConnectPrepareHost, IConnectionSocketAssignment, IConnectionAssignedSocketClearHost, IInitializeConnectionStateHost, IPublishConnectionUpdateHost, IDropCurrentSocketForFastResumeHost, IConnectAsyncHost, IStartupMaintenanceHostPort
     {
         public event PropertyChangedEventHandler PropertyChanged;
         protected void OnPropertyChanged([CallerMemberName] string propertyName = null)
@@ -163,13 +163,13 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly ConnectionHealthHost _health;
         private readonly BrokerReconnectConsumeHost _brokerReconnect;
         private readonly ConnectionBrokerTransferHost _brokerTransfer;
+        private readonly ConnectionLifecycleHost _lifecycle;
         /// <summary>
         /// InitializeConnectionStateAsync SemaphoreSlim ? owned by
         /// <see cref="InitGateOwner"/>.
         /// </summary>
         private readonly InitGateOwner _initGate;
         private FileKeyStore _sharedKeyStore;
-        private int _forceFreshConnectOnResume;
         /// <summary>
         /// Connect + resume/ensure SemaphoreSlim gates ? owned by
         /// <see cref="ConnectionGateLocks"/>.
@@ -199,7 +199,6 @@ namespace Unison.Uwp.Services.WhatsApp
         /// <summary>Catalogue save scheduling, row buffer and the queued-message flush.</summary>
         private readonly ChatCatalogPersistenceHost _catalogPersistence;
         /// <summary>Owned by <see cref="ChatCatalogPersistenceHost"/>.</summary>
-        private readonly OfflineReplayFlush _offlineReplayFlush;
         private readonly ClearSessionOwner _clearSession;
 
         // Offline messages are intentionally kept off the UI thread while a large replay
