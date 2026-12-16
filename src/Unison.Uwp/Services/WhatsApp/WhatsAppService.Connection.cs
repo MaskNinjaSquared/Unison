@@ -538,78 +538,7 @@ namespace Unison.Uwp.Services.WhatsApp
         /// only when ownership moved — never a fake handoff.
         /// </summary>
         public Task<bool> TransferActiveSocketToBrokerAsync(string reason) =>
-            ConnectionBrokerTransfer.RunAsync(this, reason);
-
-        bool IConnectionBrokerTransferHost.HasReadyForegroundSocket
-        {
-            get
-            {
-                var socket = _socketSlot.Current;
-                return ConnectionTransportReady.IsReady(
-                    socket != null,
-                    socket != null && socket.IsConnected,
-                    socket != null && socket.IsHandshakeComplete);
-            }
-        }
-
-        bool IConnectionBrokerTransferHost.IsAlreadyBrokerOwned
-        {
-            get
-            {
-                var socket = _socketSlot.Current;
-                return socket != null && socket.IsSocketOwnedByBroker;
-            }
-        }
-
-        void IConnectionBrokerTransferHost.StopHealthMonitor(string reason) =>
-            StopConnectionHealthMonitor(reason);
-
-        void IConnectionBrokerTransferHost.RestartHealthMonitor()
-        {
-            var socket = _socketSlot.Current;
-            if (socket != null)
-            {
-                StartConnectionHealthMonitor(socket);
-            }
-        }
-
-        Task IConnectionBrokerTransferHost.PersistBackgroundDisplayNamesAsync() =>
-                    _backgroundDisplayNames.PersistAsync();
-
-        Task IConnectionBrokerTransferHost.PrepareForSuspendAsync() =>
-            PrepareForSuspendAsync();
-
-        Task<bool> IConnectionBrokerTransferHost.TransferSocketToBrokerAsync(string reason)
-        {
-            var socket = _socketSlot.Current;
-            if (socket == null)
-            {
-                return Task.FromResult(false);
-            }
-
-            return socket.TransferSocketToBrokerAsync(reason);
-        }
-
-        void IConnectionBrokerTransferHost.PublishBackgroundConnection() =>
-            PublishConnectionUpdateDispatch.Run(this, "background");
-
-        void IConnectionBrokerTransferHost.WriteBrokerJournal(string eventName, string detail)
-        {
-            string enriched = detail;
-            if (string.Equals(eventName, "service-transfer-complete", StringComparison.Ordinal))
-            {
-                var socket = _socketSlot.Current;
-                enriched = "transport=" +
-                    (socket != null ? socket.TransportName : string.Empty) +
-                    "; " +
-                    detail;
-            }
-
-            _diagnostics.Write("socket-broker", eventName, enriched);
-        }
-
-        void IConnectionBrokerTransferHost.RecordBrokerException(string eventName, Exception error) =>
-            _diagnostics.RecordException("socket-broker", eventName, error);
+            _brokerTransfer.RunAsync(reason);
 
         /// <summary>
         /// Ensures that the socket is usable before an operation that requires the

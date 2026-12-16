@@ -26,7 +26,6 @@ namespace Unison.Uwp.Services.WhatsApp
             StartupMaintenanceHost startupMaintenance,
             OfflineReplayWireHost offlineReplayWire,
             AuthStore authStore,
-            BackgroundDisplayNamesPersistence backgroundDisplayNames,
             ISessionStorageWipe sessionStorageWipe,
             StartupQuietWaits quietWaits,
             PostSyncMaintenanceIo postSyncIo,
@@ -35,8 +34,10 @@ namespace Unison.Uwp.Services.WhatsApp
             SelfIdentityAliases selfAliases,
             ContactLabelDecisionLog contactLabelLog,
             ConnectionHealthHost health,
-            BrokerReconnectConsumeHost brokerReconnect)
+            BrokerReconnectConsumeHost brokerReconnect,
+            ConnectionBrokerTransferHost brokerTransfer)
         {
+            BrokerTransfer = brokerTransfer ?? throw new ArgumentNullException(nameof(brokerTransfer));
             BrokerReconnect = brokerReconnect ?? throw new ArgumentNullException(nameof(brokerReconnect));
             Health = health ?? throw new ArgumentNullException(nameof(health));
             SelfAliases = selfAliases ?? throw new ArgumentNullException(nameof(selfAliases));
@@ -48,8 +49,6 @@ namespace Unison.Uwp.Services.WhatsApp
             SessionStorageWipe = sessionStorageWipe
                 ?? throw new ArgumentNullException(nameof(sessionStorageWipe));
             AuthStore = authStore ?? throw new ArgumentNullException(nameof(authStore));
-            BackgroundDisplayNames = backgroundDisplayNames
-                ?? throw new ArgumentNullException(nameof(backgroundDisplayNames));
             OfflineReplayWire = offlineReplayWire
                 ?? throw new ArgumentNullException(nameof(offlineReplayWire));
             CatalogPersistence = catalogPersistence
@@ -87,8 +86,6 @@ namespace Unison.Uwp.Services.WhatsApp
 
         public AuthStore AuthStore { get; }
 
-        public BackgroundDisplayNamesPersistence BackgroundDisplayNames { get; }
-
         public ISessionStorageWipe SessionStorageWipe { get; }
 
         public StartupQuietWaits QuietWaits { get; }
@@ -106,5 +103,7 @@ namespace Unison.Uwp.Services.WhatsApp
         public ConnectionHealthHost Health { get; }
 
         public BrokerReconnectConsumeHost BrokerReconnect { get; }
+
+        public ConnectionBrokerTransferHost BrokerTransfer { get; }
     }
 }

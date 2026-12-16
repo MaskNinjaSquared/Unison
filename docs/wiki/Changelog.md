@@ -2,6 +2,10 @@
 
 Newest first.
 
+## ConnectionBrokerTransferHost owns the broker transfer port
+
+IConnectionBrokerTransferHost (ready check, broker-owned check, health stop/restart, display-name persist, socket transfer, journal) moves from WhatsAppService to Unison.WhatsAppClient ConnectionBrokerTransferHost (DI). Suspend and status publish stay lazy delegates to the host. Still answers true only when the socket reports ownership moved.
+
 ## BrokerReconnectConsumeHost owns the broker reconnect consume
 
 Interprocess lease, broker ownership snapshot and broker socket + Noise teardown move from WhatsAppService to a DI class in Unison.Uwp (SocketActivityInformation is WinRT). Resume calls it through the service field.

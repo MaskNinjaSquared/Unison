@@ -47,7 +47,7 @@ using Unison.WhatsAppClient.Helpers;
 
 namespace Unison.Uwp.Services.WhatsApp
 {
-    public partial class WhatsAppService : INotifyPropertyChanged, IConnectionSessionHost, IConnectionEnsureHost, IConnectionResumeHost, IConnectionPairingStage2Host, IConnectionBrokerTransferHost, IConnectionLifecycleHost, IConnectionConnectGateSource, IConnectionConnectPrepareHost, IConnectionSocketAssignment, IConnectionAssignedSocketClearHost, IInitializeConnectionStateHost, IPublishConnectionUpdateHost, IDropCurrentSocketForFastResumeHost, IConnectAsyncHost, IStartupMaintenanceHostPort
+    public partial class WhatsAppService : INotifyPropertyChanged, IConnectionSessionHost, IConnectionEnsureHost, IConnectionResumeHost, IConnectionPairingStage2Host, IConnectionLifecycleHost, IConnectionConnectGateSource, IConnectionConnectPrepareHost, IConnectionSocketAssignment, IConnectionAssignedSocketClearHost, IInitializeConnectionStateHost, IPublishConnectionUpdateHost, IDropCurrentSocketForFastResumeHost, IConnectAsyncHost, IStartupMaintenanceHostPort
     {
         public event PropertyChangedEventHandler PropertyChanged;
         protected void OnPropertyChanged([CallerMemberName] string propertyName = null)
@@ -162,6 +162,7 @@ namespace Unison.Uwp.Services.WhatsApp
         /// </summary>
         private readonly ConnectionHealthHost _health;
         private readonly BrokerReconnectConsumeHost _brokerReconnect;
+        private readonly ConnectionBrokerTransferHost _brokerTransfer;
         /// <summary>
         /// InitializeConnectionStateAsync SemaphoreSlim ? owned by
         /// <see cref="InitGateOwner"/>.
@@ -199,7 +200,6 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly ChatCatalogPersistenceHost _catalogPersistence;
         /// <summary>Owned by <see cref="ChatCatalogPersistenceHost"/>.</summary>
         private readonly OfflineReplayFlush _offlineReplayFlush;
-        private readonly BackgroundDisplayNamesPersistence _backgroundDisplayNames;
         private readonly ClearSessionOwner _clearSession;
 
         // Offline messages are intentionally kept off the UI thread while a large replay

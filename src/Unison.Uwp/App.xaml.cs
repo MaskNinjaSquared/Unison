@@ -571,7 +571,6 @@ namespace Unison.Uwp
                 sp.GetRequiredService<StartupMaintenanceHost>(),
                 sp.GetRequiredService<OfflineReplayWireHost>(),
                 sp.GetRequiredService<AuthStore>(),
-                sp.GetRequiredService<BackgroundDisplayNamesPersistence>(),
                 sp.GetRequiredService<ISessionStorageWipe>(),
                 sp.GetRequiredService<StartupQuietWaits>(),
                 sp.GetRequiredService<PostSyncMaintenanceIo>(),
@@ -580,7 +579,15 @@ namespace Unison.Uwp
                 sp.GetRequiredService<SelfIdentityAliases>(),
                 sp.GetRequiredService<ContactLabelDecisionLog>(),
                 sp.GetRequiredService<ConnectionHealthHost>(),
-                sp.GetRequiredService<BrokerReconnectConsumeHost>()));
+                sp.GetRequiredService<BrokerReconnectConsumeHost>(),
+                sp.GetRequiredService<ConnectionBrokerTransferHost>()));
+            services.AddSingleton(sp => new ConnectionBrokerTransferHost(
+                sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>(),
+                sp.GetRequiredService<ConnectionHealthHost>(),
+                sp.GetRequiredService<BackgroundDisplayNamesPersistence>(),
+                sp.GetRequiredService<IRuntimeDiagnostics>(),
+                () => sp.GetRequiredService<WhatsAppService>().PrepareForSuspendAsync(),
+                status => PublishConnectionUpdateDispatch.Run(sp.GetRequiredService<WhatsAppService>(), status)));
             services.AddSingleton(sp => new BrokerReconnectConsumeHost(
                 sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>(),
                 sp.GetRequiredService<ConnectionHealthHost>(),
@@ -1047,7 +1054,7 @@ namespace Unison.Uwp
             services.AddSingleton<IConnectionResumeHost>(
                 sp => sp.GetRequiredService<WhatsAppService>());
             services.AddSingleton<IConnectionBrokerTransferHost>(
-                sp => sp.GetRequiredService<WhatsAppService>());
+                sp => sp.GetRequiredService<ConnectionBrokerTransferHost>());
             services.AddSingleton<IConnectionEventSource>(
                 sp => sp.GetRequiredService<ConnectionEventHub>());
             services.AddSingleton<IConnectionSessionHost>(

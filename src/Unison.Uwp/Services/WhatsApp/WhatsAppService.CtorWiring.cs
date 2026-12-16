@@ -109,6 +109,7 @@ namespace Unison.Uwp.Services.WhatsApp
             _softReconnect = _reconnectHost.Coordinator;
             _health = wire.Health;
             _brokerReconnect = wire.BrokerReconnect;
+            _brokerTransfer = wire.BrokerTransfer;
             _chatState = chatState;
             _messageStore = messageStore ?? throw new ArgumentNullException(nameof(messageStore));
             _appMemory = appMemory ?? new WinRtAppMemoryInfo();
@@ -139,7 +140,6 @@ namespace Unison.Uwp.Services.WhatsApp
                     Phone = CurrentUserPhone
                 },
                 wire.ContactLabelLog.Write);
-            _backgroundDisplayNames = wire.BackgroundDisplayNames;
             _clearSession = new ClearSessionOwner(
                 message => Log("[WhatsAppService] " + message),
                 wire.SessionStorageWipe,
