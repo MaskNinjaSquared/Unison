@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Proto;
+using Unison.Core.Mappers;
 using Unison.Core.Contracts;
 using Unison.WhatsAppClient.Mappers;
 using Unison.Core.Contracts.Tuning;

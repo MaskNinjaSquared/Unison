@@ -308,16 +308,7 @@ namespace Unison.WhatsAppClient.Helpers
         }
 
         /// <summary>Protocol thumbs live under MediaCache as <c>*_thumb</c> files.</summary>
-        public static bool IsThumbCacheUri(string uri)
-        {
-            if (string.IsNullOrWhiteSpace(uri))
-            {
-                return false;
-            }
-
-            return uri.IndexOf("_thumb.", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   uri.EndsWith("_thumb", StringComparison.OrdinalIgnoreCase);
-        }
+        public static bool IsThumbCacheUri(string uri) => MediaThumbCacheUri.Matches(uri);
 
         private static void ApplyReactions(ChatMessage message, HistoryMessage row)
         {

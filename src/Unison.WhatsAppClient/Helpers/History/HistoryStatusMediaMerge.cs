@@ -105,7 +105,7 @@ namespace Unison.WhatsAppClient.Helpers
 
         private static bool IsFullMediaUri(string uri)
         {
-            return !string.IsNullOrWhiteSpace(uri) && !HistoryMessageMapper.IsThumbCacheUri(uri);
+            return !string.IsNullOrWhiteSpace(uri) && !MediaThumbCacheUri.Matches(uri);
         }
 
         private static string PreferNonEmpty(string preferred, string fallback)
