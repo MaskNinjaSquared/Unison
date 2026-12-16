@@ -13,14 +13,8 @@ using AppSessionProvider = Unison.WhatsAppClient.Abstractions.IWhatsAppSessionPr
 
 namespace Unison.Uwp.Services.Socket
 {
-    internal interface IWhatsAppSessionProvider : AppSessionProvider
+    internal interface IWhatsAppSessionProvider : AppSessionProvider, IWhatsAppSocketProvider
     {
-        /// <summary>
-        /// The bridge itself, for the few facades that need the app-side surface rather than the
-        /// raw session: the legacy events it republishes, and the modules the session keeps
-        /// internal. Null under the same conditions as <see cref="AppSessionProvider.Current"/>.
-        /// </summary>
-        IWhatsAppSocket Socket { get; }
     }
 
     /// <summary>

@@ -47,17 +47,10 @@ using Unison.Uwp.Services.Network;
 using Unison.Uwp.Services.Socket;
 using Unison.Uwp.Services.Themes;
 using Unison.Uwp.Services.WhatsApp;
-using Unison.Uwp.Services.WhatsApp.Channels;
-using Unison.Uwp.Services.WhatsApp.Chats;
 using Unison.WhatsAppClient.Channels;
 using Unison.WhatsAppClient.Chats;
 using Unison.WhatsAppClient.Connection;
-using Unison.Uwp.Services.WhatsApp.Contacts;
 using Unison.Uwp.Services.WhatsApp.Diagnostics;
-using Unison.Uwp.Services.WhatsApp.Groups;
-using Unison.Uwp.Services.WhatsApp.History;
-using Unison.Uwp.Services.WhatsApp.Identity;
-using Unison.Uwp.Services.WhatsApp.Messages;
 using Unison.WhatsAppClient.Contacts;
 using Unison.WhatsAppClient.Groups;
 using Unison.WhatsAppClient.History;
@@ -785,6 +778,8 @@ namespace Unison.Uwp
                 sp => sp.GetRequiredService<BridgeSessionProvider>());
             services.AddSingleton<IAvatarSocketProvider>(
                 sp => sp.GetRequiredService<BridgeSessionProvider>());
+            services.AddSingleton<IWhatsAppSocketProvider>(
+                sp => sp.GetRequiredService<BridgeSessionProvider>());
             services.AddSingleton<Unison.Voip.Abstractions.ICallSignalingChannel>(sp =>
                 new Unison.Uwp.Services.Calls.SocketCallSignalingChannel(
                     sp.GetRequiredService<AppSessionProvider>(),
@@ -809,11 +804,11 @@ namespace Unison.Uwp
                 return facade;
             });
             services.AddSingleton<IHistoryOnDemandSocket>(sp => new BridgeHistoryOnDemandSocket(
-                sp.GetRequiredService<UwpSessionProvider>()));
+                sp.GetRequiredService<IWhatsAppSocketProvider>()));
             services.AddSingleton<ISelfIdentityHealHost>(
                 sp => sp.GetRequiredService<WhatsAppService>());
             services.AddSingleton<ISocketAliasRegistrar>(sp => new BridgeSocketAliasRegistrar(
-                sp.GetRequiredService<UwpSessionProvider>(),
+                sp.GetRequiredService<IWhatsAppSocketProvider>(),
                 sp.GetRequiredService<ISelfIdentityHealHost>()));
 
             services.AddSingleton<IProfileService>(sp => new AppProfileFacade(
@@ -872,7 +867,7 @@ namespace Unison.Uwp
             services.AddSingleton<IHistoryWireIngress>(sp => sp.GetRequiredService<HistoryFacade>());
 
             services.AddSingleton<IStatusWireActions>(sp => new BridgeStatusWireActions(
-                sp.GetRequiredService<UwpSessionProvider>()));
+                sp.GetRequiredService<IWhatsAppSocketProvider>()));
             services.AddSingleton(sp => new StatusFacade(
                 sp.GetRequiredService<IHistoryStatusStore>(),
                 sp.GetRequiredService<IPersonStore>(),
@@ -958,7 +953,7 @@ namespace Unison.Uwp
                 sp.GetRequiredService<ISessionLogger>(),
                 sp.GetRequiredService<IMediaSocketDownload>()));
             services.AddSingleton<IMessageWireActions>(sp => new BridgeMessageWireActions(
-                sp.GetRequiredService<UwpSessionProvider>()));
+                sp.GetRequiredService<IWhatsAppSocketProvider>()));
             services.AddSingleton<IOutgoingReceiptHost>(sp => new OutgoingReceiptHost(
                 sp.GetRequiredService<JidAliasTable>(),
                 sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>()));
@@ -1066,7 +1061,7 @@ namespace Unison.Uwp
                 sp.GetRequiredService<AttachedUiDispatcher>(),
                 sp.GetRequiredService<IChatCatalogPersistence>()));
             services.AddSingleton<IContactBlockActions>(sp => new BridgeContactBlockActions(
-                sp.GetRequiredService<UwpSessionProvider>()));
+                sp.GetRequiredService<IWhatsAppSocketProvider>()));
             services.AddSingleton<IContactService>(sp => new ContactFacade(
                 sp.GetRequiredService<AppSessionProvider>(),
                 sp.GetRequiredService<ILocalContactsService>(),
@@ -1126,7 +1121,7 @@ namespace Unison.Uwp
             services.AddSingleton<IMissingMessageChatHost>(
                 sp => sp.GetRequiredService<MessageFacade>());
             services.AddSingleton<IChatAccountActions>(sp => new BridgeChatAccountActions(
-                sp.GetRequiredService<UwpSessionProvider>()));
+                sp.GetRequiredService<IWhatsAppSocketProvider>()));
             services.AddSingleton<SessionTipAuthorCache>();
             services.AddSingleton(sp => new ChatFacade(
                 sp.GetRequiredService<IChatAccountActions>(),
@@ -1191,7 +1186,7 @@ namespace Unison.Uwp
                 sp.GetRequiredService<IStringResources>(),
                 sp.GetRequiredService<ChatStateStore>().GroupSubjects));
             services.AddSingleton<IGroupWireActions>(sp => new BridgeGroupWireActions(
-                sp.GetRequiredService<UwpSessionProvider>()));
+                sp.GetRequiredService<IWhatsAppSocketProvider>()));
             services.AddSingleton<IGroupAvatarActions>(sp => sp.GetRequiredService<AvatarFetcher>());
             // One applier for GroupFacade and the receipt path (lazy Func on WhatsAppService).
             services.AddSingleton(sp =>
@@ -1262,7 +1257,7 @@ namespace Unison.Uwp
                 uiHolds: sp.GetRequiredService<IUiWorkHolds>()));
             services.AddSingleton<IProfilePictureEncoder, ProfilePictureEncoder>();
             services.AddSingleton<IChannelWireActions>(sp => new BridgeChannelWireActions(
-                sp.GetRequiredService<UwpSessionProvider>()));
+                sp.GetRequiredService<IWhatsAppSocketProvider>()));
             services.AddSingleton<IChannelService>(sp => new ChannelFacade(
                 sp.GetRequiredService<IChannelWireActions>(),
                 sp.GetRequiredService<AttachedUiDispatcher>(),

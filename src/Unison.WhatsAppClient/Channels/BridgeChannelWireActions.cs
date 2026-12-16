@@ -5,21 +5,19 @@
 // =============================================================================
 using System;
 using System.Threading.Tasks;
-using Unison.Uwp.Client;
 using Unison.WhatsAppClient.Abstractions;
-using UwpSessionProvider = Unison.Uwp.Services.Socket.IWhatsAppSessionProvider;
 
-namespace Unison.Uwp.Services.WhatsApp.Channels
+namespace Unison.WhatsAppClient.Channels
 {
     /// <summary>
     /// Internal: constructor takes the UWP bridge provider (<c>internal</c>), so this type
     /// cannot be public without widening that interface.
     /// </summary>
-    internal sealed class BridgeChannelWireActions : IChannelWireActions
+    public sealed class BridgeChannelWireActions : IChannelWireActions
     {
-        private readonly UwpSessionProvider _sessions;
+        private readonly IWhatsAppSocketProvider _sessions;
 
-        public BridgeChannelWireActions(UwpSessionProvider sessions)
+        public BridgeChannelWireActions(IWhatsAppSocketProvider sessions)
         {
             _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
         }

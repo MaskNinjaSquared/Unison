@@ -34,9 +34,7 @@ using Unison.Core.State;
 using Unison.Core.Contracts.Tuning;
 using Unison.Core.Product;
 using Unison.Uwp.Services;
-using Unison.Uwp.Services.WhatsApp.Chats;
 using Unison.WhatsAppClient.Chats;
-using Unison.Uwp.Services.WhatsApp.Contacts;
 using Unison.WhatsAppClient.Groups;
 using Unison.WhatsAppClient.History;
 using Unison.WhatsAppClient.Messages;
@@ -135,7 +133,6 @@ namespace Unison.Uwp.Services.WhatsApp
         private IDeferredAvatarResolution DeferredAvatars =>
             _resolveDeferredAvatars != null ? _resolveDeferredAvatars() : null;
 
-        /// <summary>Named away from the UWP <c>Services.WhatsApp.Groups</c> namespace.</summary>
         internal IGroupService GroupFacade => _resolveGroups != null ? _resolveGroups() : null;
 
         private IHistoryWireIngress History => _resolveHistory != null ? _resolveHistory() : null;

@@ -5,17 +5,15 @@
 // =============================================================================
 using System;
 using System.Threading.Tasks;
-using Unison.Uwp.Client;
 using Unison.WhatsAppClient.Abstractions;
-using UwpSessionProvider = Unison.Uwp.Services.Socket.IWhatsAppSessionProvider;
 
-namespace Unison.Uwp.Services.WhatsApp.Contacts
+namespace Unison.WhatsAppClient.Contacts
 {
-    internal sealed class BridgeContactBlockActions : IContactBlockActions
+    public sealed class BridgeContactBlockActions : IContactBlockActions
     {
-        private readonly UwpSessionProvider _sessions;
+        private readonly IWhatsAppSocketProvider _sessions;
 
-        public BridgeContactBlockActions(UwpSessionProvider sessions)
+        public BridgeContactBlockActions(IWhatsAppSocketProvider sessions)
         {
             _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
         }

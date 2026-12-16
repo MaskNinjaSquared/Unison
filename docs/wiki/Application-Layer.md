@@ -80,6 +80,12 @@ Unison.WhatsAppClient/          (netstandard — portable façades)
   Abstractions/IAvatarFetchActions.cs
   Abstractions/IChatAvatarFetch.cs
   Abstractions/IAvatarSocket.cs    picture lookups; IWhatsAppSocket extends it
+  Abstractions/IWhatsAppSocket.cs  + SocketEventArgs; SocketBridge implements it
+  Abstractions/IWhatsAppSocketProvider.cs   live socket for the Bridge* adapters
+  Messages/BridgeMessageWireActions.cs / Status/BridgeStatusWireActions.cs
+  Chats/BridgeChatAccountActions.cs / Groups/BridgeGroupWireActions.cs
+  Channels/BridgeChannelWireActions.cs / History/BridgeHistoryOnDemandSocket.cs
+  Contacts/BridgeContactBlockActions.cs / BridgeSocketAliasRegistrar.cs
   Messages/MediaAvailability.cs
   Helpers/Contacts/AvatarFetcher.cs / ChatAvatarFetch.cs / JidResolver.cs
   Helpers/Messages/MediaDownloadGate.cs / BaileysMediaDownload.cs
@@ -87,9 +93,6 @@ Unison.WhatsAppClient/          (netstandard — portable façades)
   Helpers/…                   domain policy helpers (closed batches from Core)
 
 Unison.Uwp/Services/WhatsApp/
-  Messages/BridgeMessageWireActions.cs
-  Chats/BridgeChatAccountActions.cs
-  Groups/BridgeGroupWireActions.cs
   Diagnostics/DebugSendService.cs
   WhatsAppService.cs         compatibility client (partial)
   WhatsAppService.*.cs       Connection / Media / Groups / Avatars / Identity /

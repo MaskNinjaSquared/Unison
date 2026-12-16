@@ -9,21 +9,19 @@ using System.Threading;
 using System.Threading.Tasks;
 using Unison.Baileys.Protocol;
 using Unison.Core.Models;
-using Unison.Uwp.Client;
 using Unison.WhatsAppClient.Abstractions;
-using UwpSessionProvider = Unison.Uwp.Services.Socket.IWhatsAppSessionProvider;
 
-namespace Unison.Uwp.Services.WhatsApp.Groups
+namespace Unison.WhatsAppClient.Groups
 {
     /// <summary>
     /// Internal: constructor takes the UWP bridge provider (<c>internal</c>), so this type
     /// cannot be public without widening that interface.
     /// </summary>
-    internal sealed class BridgeGroupWireActions : IGroupWireActions
+    public sealed class BridgeGroupWireActions : IGroupWireActions
     {
-        private readonly UwpSessionProvider _sessions;
+        private readonly IWhatsAppSocketProvider _sessions;
 
-        public BridgeGroupWireActions(UwpSessionProvider sessions)
+        public BridgeGroupWireActions(IWhatsAppSocketProvider sessions)
         {
             _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
         }

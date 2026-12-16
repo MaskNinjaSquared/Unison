@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Socket port and wire adapters leave UWP
+
+`IWhatsAppSocket` and its event args (`DecryptedMessageEventArgs`, `MissingMessageEventArgs`, `OutgoingMessageStatusEventArgs`, `DirtyNotificationEventArgs`) moved to `Unison.WhatsAppClient/Abstractions`. `PersistentKeyStore` (a WinRT `FileKeyStore`) left the interface; the one reader casts to `SocketBridge`. The eight `Bridge*` adapters (message, status, chat account, group, channel, contact block, history on-demand, alias registrar) moved next to their façades and take the new `IWhatsAppSocketProvider`, which `BridgeSessionProvider` implements. Move-only, except one netstandard fix: the alias registrar copies a read-only map with `Add`, since netstandard2.0 has no `Dictionary(IEnumerable<KeyValuePair>, comparer)` constructor. Check on Mobile: send, react, pin, delete, a group setting, block a contact, publish a text Status.
+
 ## Portable persistence — chat, status and history stores
 
 `ChatStore`, `HistoryStatusStore` and `HistoryMessageStore` (with `ChatRow`, `HistoryStatusRow`, `HistoryStatusViewerRow`, `HistoryMessageRow`, `HistoryMessageReactionRow`, `HistoryPendingEditRow`, `MessageSecretRow`) moved to `Unison.Persistence`, and so did the helpers only they use: `ChatLocalStateApply`, `HistoryStatusMediaMerge` and `HistorySqlCursor`. `HistoryLiveMessageMapper` lives in `Unison.Core/Mappers`, and the thumb-cache URI rule is `Core.Helpers.MediaThumbCacheUri`, so Persistence still references Core only. Schemas, migrations and init order are unchanged; ILC keeps metadata for all 13 Persistence entities. Only `SqliteLidMappingStorage` (implements a Socket interface) is still in `Unison.Uwp/Data`. Check on Mobile: open a chat with history, scroll up to older messages, reactions and edits, a status with media, the chat list after a cold start.

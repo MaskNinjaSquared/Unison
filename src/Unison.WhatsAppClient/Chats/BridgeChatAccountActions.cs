@@ -8,21 +8,19 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using Unison.Socket.AppState;
 using Unison.Socket.UseCases.Messages;
-using Unison.Uwp.Client;
 using Unison.WhatsAppClient.Abstractions;
-using UwpSessionProvider = Unison.Uwp.Services.Socket.IWhatsAppSessionProvider;
 
-namespace Unison.Uwp.Services.WhatsApp.Chats
+namespace Unison.WhatsAppClient.Chats
 {
     /// <summary>
     /// Internal: constructor takes the UWP bridge provider (<c>internal</c>), so this type
     /// cannot be public without widening that interface.
     /// </summary>
-    internal sealed class BridgeChatAccountActions : IChatAccountActions
+    public sealed class BridgeChatAccountActions : IChatAccountActions
     {
-        private readonly UwpSessionProvider _sessions;
+        private readonly IWhatsAppSocketProvider _sessions;
 
-        public BridgeChatAccountActions(UwpSessionProvider sessions)
+        public BridgeChatAccountActions(IWhatsAppSocketProvider sessions)
         {
             _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
         }

@@ -6,20 +6,18 @@
 using System;
 using System.Threading.Tasks;
 using Proto;
-using Unison.Uwp.Client;
 using Unison.WhatsAppClient.Abstractions;
-using UwpSessionProvider = Unison.Uwp.Services.Socket.IWhatsAppSessionProvider;
 
-namespace Unison.Uwp.Services.WhatsApp.Messages
+namespace Unison.WhatsAppClient.Messages
 {
     /// <summary>
     /// Internal: constructor takes the UWP bridge provider (<c>internal</c>).
     /// </summary>
-    internal sealed class BridgeMessageWireActions : IMessageWireActions
+    public sealed class BridgeMessageWireActions : IMessageWireActions
     {
-        private readonly UwpSessionProvider _sessions;
+        private readonly IWhatsAppSocketProvider _sessions;
 
-        public BridgeMessageWireActions(UwpSessionProvider sessions)
+        public BridgeMessageWireActions(IWhatsAppSocketProvider sessions)
         {
             _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
         }
