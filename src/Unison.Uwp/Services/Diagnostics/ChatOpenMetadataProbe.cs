@@ -77,7 +77,6 @@ namespace Unison.Uwp.Services.Diagnostics
         {
             return "chat=" + DiagnosticJidMask.Apply(chat.JID) +
                    "; nameLen=" + (chat.Name?.Length ?? 0) +
-                   "; name=" + Sanitize(chat.Name) +
                    "; kind=" + chat.Kind +
                    "; isGroup=" + chat.IsGroup +
                    "; personal=" + chat.IsPersonal +
@@ -108,7 +107,7 @@ namespace Unison.Uwp.Services.Diagnostics
                    "; rowJid=" + DiagnosticJidMask.Apply(row.Jid) +
                    "; lid=" + DiagnosticJidMask.Apply(row.LidJid) +
                    "; pn=" + DiagnosticJidMask.Apply(row.PnJid) +
-                   "; name=" + Sanitize(row.Name) +
+                   "; nameLen=" + (row.Name?.Trim().Length ?? 0) +
                    "; isGroup=" + row.IsGroup +
                    "; isCommunityAnnounce=" + row.IsCommunityAnnounce +
                    "; isCommunityParent=" + row.IsCommunityParent +
@@ -119,25 +118,6 @@ namespace Unison.Uwp.Services.Diagnostics
                    "; tipId=" + (row.LastMessageId ?? "-") +
                    "; deleted=" + (row.Status == ChatStatus.Deleted) +
                    "; syncType=" + (row.SyncType ?? "-");
-        }
-
-        private static string Sanitize(string value)
-        {
-            if (string.IsNullOrWhiteSpace(value))
-            {
-                return "-";
-            }
-
-            string trimmed = value.Trim();
-            if (trimmed.Length > 80)
-            {
-                trimmed = trimmed.Substring(0, 80) + "…";
-            }
-
-            return trimmed
-                .Replace('\r', ' ')
-                .Replace('\n', ' ')
-                .Replace(';', ',');
         }
     }
 }
