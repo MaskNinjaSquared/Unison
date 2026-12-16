@@ -59,7 +59,6 @@ namespace Unison.Uwp.Services.WhatsApp
             Func<IContactService> resolveContacts = null,
             Func<IMessageWireIngress> resolveMessages = null,
             Func<IChatService> resolveChats = null,
-            Func<IGroupService> resolveGroups = null,
             Func<IHistoryWireIngress> resolveHistory = null,
             Func<IDeferredAvatarResolution> resolveDeferredAvatars = null,
             IncomingMessagePump incomingPump = null,
@@ -125,7 +124,6 @@ namespace Unison.Uwp.Services.WhatsApp
             _resolveContacts = resolveContacts;
             _resolveMessages = resolveMessages;
             _resolveChats = resolveChats;
-            _resolveGroups = resolveGroups;
             _resolveHistory = resolveHistory;
             _resolveDeferredAvatars = resolveDeferredAvatars;
             _incomingPump = incomingPump ?? throw new ArgumentNullException(nameof(incomingPump));

@@ -29,6 +29,7 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly ICallService _calls;
         private readonly IWaWebClientVersionService _waWebVersion;
         private readonly PersistedMessageLookup _persistedLookup;
+        private readonly SocketRemoteFacades _facades;
 
         public UwpConnectionSocketSessionFactory(
             IWhatsAppTransportFactory transports,
@@ -38,8 +39,10 @@ namespace Unison.Uwp.Services.WhatsApp
             IRuntimeDiagnostics diagnostics,
             ICallService calls,
             IWaWebClientVersionService waWebVersion,
-            PersistedMessageLookup persistedLookup)
+            PersistedMessageLookup persistedLookup,
+            SocketRemoteFacades facades)
         {
+            _facades = facades ?? throw new ArgumentNullException(nameof(facades));
             _persistedLookup = persistedLookup ?? throw new ArgumentNullException(nameof(persistedLookup));
             _calls = calls ?? throw new ArgumentNullException(nameof(calls));
             _transports = transports ?? throw new ArgumentNullException(nameof(transports));
@@ -88,10 +91,10 @@ namespace Unison.Uwp.Services.WhatsApp
 
             SocketBridgeRemoteHooks.Attach(
                 bridge,
-                owner.ChatsFacade,
-                owner.Contacts,
-                owner.Messages,
-                owner.GroupFacade,
+                _facades.Chats(),
+                _facades.Contacts(),
+                _facades.Messages(),
+                _facades.Groups(),
                 _calls,
                 _persistedLookup.ResolveSentForRetryAsync);
 
@@ -170,5 +173,20 @@ namespace Unison.Uwp.Services.WhatsApp
             {
             }
         }
+    }
+
+    /// <summary>
+    /// Façades the remote hooks call into. Lazy because the façades depend on the client
+    /// the factory is built for.
+    /// </summary>
+    public sealed class SocketRemoteFacades
+    {
+        public Func<IChatService> Chats { get; set; }
+
+        public Func<IContactService> Contacts { get; set; }
+
+        public Func<IMessageWireIngress> Messages { get; set; }
+
+        public Func<IGroupService> Groups { get; set; }
     }
 }

@@ -314,7 +314,22 @@ namespace Unison.Uwp
             services.AddSingleton(sp => new PersistedMessageLookup(
                 sp.GetRequiredService<IHistoryMessageStore>(),
                 sp.GetRequiredService<IJidResolver>()));
-            services.AddSingleton<IConnectionSocketSessionFactory, UwpConnectionSocketSessionFactory>();
+            services.AddSingleton<IConnectionSocketSessionFactory>(sp => new UwpConnectionSocketSessionFactory(
+                sp.GetRequiredService<IWhatsAppTransportFactory>(),
+                sp.GetRequiredService<ISystemInfoProvider>(),
+                sp.GetRequiredService<ProfilePictureQueryCache>(),
+                sp.GetRequiredService<ISocketBootstrapTuning>(),
+                sp.GetRequiredService<IRuntimeDiagnostics>(),
+                sp.GetRequiredService<ICallService>(),
+                sp.GetRequiredService<IWaWebClientVersionService>(),
+                sp.GetRequiredService<PersistedMessageLookup>(),
+                new SocketRemoteFacades
+                {
+                    Chats = () => sp.GetRequiredService<IChatService>(),
+                    Contacts = () => sp.GetRequiredService<IContactService>(),
+                    Messages = () => sp.GetRequiredService<IMessageWireIngress>(),
+                    Groups = () => sp.GetRequiredService<IGroupService>()
+                }));
             services.AddSingleton<ILidMappingMemory>(sp =>
                 new LidMappingMemoryAdapter(sp.GetRequiredService<LidMappingStore>()));
             services.AddSingleton(sp =>
@@ -795,7 +810,6 @@ namespace Unison.Uwp
                 () => sp.GetRequiredService<IContactService>(),
                 () => sp.GetRequiredService<IMessageWireIngress>(),
                 () => sp.GetRequiredService<IChatService>(),
-                () => sp.GetRequiredService<IGroupService>(),
                 () => sp.GetRequiredService<IHistoryWireIngress>(),
                 () => sp.GetRequiredService<IDeferredAvatarResolution>(),
                 sp.GetRequiredService<IncomingMessagePump>(),

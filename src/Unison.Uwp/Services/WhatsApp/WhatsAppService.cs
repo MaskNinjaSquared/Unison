@@ -112,24 +112,20 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly Func<IMessageWireIngress> _resolveMessages;
         private readonly Func<IChatService> _resolveChats;
         private readonly Func<IContactService> _resolveContacts;
-        private readonly Func<IGroupService> _resolveGroups;
         private readonly Func<IHistoryWireIngress> _resolveHistory;
         private readonly Func<IDeferredAvatarResolution> _resolveDeferredAvatars;
 
-        internal IMessageWireIngress Messages => _resolveMessages != null ? _resolveMessages() : null;
+        private IMessageWireIngress Messages => _resolveMessages != null ? _resolveMessages() : null;
 
         private IChatService ChatFacade => _resolveChats != null ? _resolveChats() : null;
 
-        internal IContactService Contacts => _resolveContacts != null ? _resolveContacts() : null;
+        private IContactService Contacts => _resolveContacts != null ? _resolveContacts() : null;
 
         private IDeferredAvatarResolution DeferredAvatars =>
             _resolveDeferredAvatars != null ? _resolveDeferredAvatars() : null;
 
-        internal IGroupService GroupFacade => _resolveGroups != null ? _resolveGroups() : null;
-
         private IHistoryWireIngress History => _resolveHistory != null ? _resolveHistory() : null;
 
-        internal IChatService ChatsFacade => ChatFacade;
         private readonly bool _isWindowsMobile;
         private readonly IAppMemoryInfo _appMemory;
         private readonly ILocalSettings _localSettings;
@@ -305,7 +301,6 @@ namespace Unison.Uwp.Services.WhatsApp
             Func<IContactService> resolveContacts = null,
             Func<IMessageWireIngress> resolveMessages = null,
             Func<IChatService> resolveChats = null,
-            Func<IGroupService> resolveGroups = null,
             Func<IHistoryWireIngress> resolveHistory = null,
             Func<IDeferredAvatarResolution> resolveDeferredAvatars = null,
             IncomingMessagePump incomingPump = null,
@@ -318,7 +313,7 @@ namespace Unison.Uwp.Services.WhatsApp
         {
             return new WhatsAppService(
                 chatState, chatRows, activeChat, syncStatus, syncWork, chatPreviews, usyncGate, jidAlias, displayNames, historyRequests,
-                productPolicy, selfProfile, messageStore, systemInfo, ui, lidMappings, socketSessions, appMemory, localSettings, resolveContacts, resolveMessages, resolveChats, resolveGroups, resolveHistory, resolveDeferredAvatars, incomingPump, diagnostics, initGate, sessionFlags, socketSlot, authSlot, wire);
+                productPolicy, selfProfile, messageStore, systemInfo, ui, lidMappings, socketSessions, appMemory, localSettings, resolveContacts, resolveMessages, resolveChats, resolveHistory, resolveDeferredAvatars, incomingPump, diagnostics, initGate, sessionFlags, socketSlot, authSlot, wire);
         }
 
         /// <summary>

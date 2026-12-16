@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Socket factory resolves remote façades from DI
+
+`UwpConnectionSocketSessionFactory` takes a `SocketRemoteFacades` bag of lazy `Func`s (chats, contacts, messages, groups) instead of reading them off the `WhatsAppService` wire owner. The service drops `GroupFacade` / `ChatsFacade` and the group-façade resolver; `Messages` / `Contacts` are private.
+
 ## Sent-message retry lookup comes from DI
 
 `PersistedMessageLookup` is a DI singleton (history store + `IJidResolver`). `UwpConnectionSocketSessionFactory` passes its `ResolveSentForRetryAsync` to the remote hooks; the service drops the lookup, `ResolveSentMessageForRetryAsync` and its `IHistoryMessageStore` dependency.
