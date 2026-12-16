@@ -842,7 +842,7 @@ Schakel uit na diagnostiseren: het ingeschakeld laten vertraagd de app.</value>
     <value>Toont de synchronisatiestatus in de chatlijst.</value>
   </data>
   <data name="Settings_IconitoMode.Header" xml:space="preserve">
-    <value>Iconito Mode</value>
+    <value>Incognito Mode</value>
   </data>
   <data name="Settings_IconitoMode.Text" xml:space="preserve">
     <value>Open and read chats without sending read receipts to WhatsApp.</value>

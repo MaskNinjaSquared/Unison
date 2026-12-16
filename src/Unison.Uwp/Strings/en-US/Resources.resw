@@ -1322,7 +1322,7 @@ Disable after diagnosing: keeping it on slows the app.</value>
     <value>Show the synchronization status in the chat list.</value>
   </data>
   <data name="Settings_IconitoMode.Header" xml:space="preserve">
-    <value>Iconito Mode</value>
+    <value>Incognito Mode</value>
   </data>
   <data name="Settings_IconitoMode.Text" xml:space="preserve">
     <value>Open and read chats without sending read receipts to WhatsApp.</value>
