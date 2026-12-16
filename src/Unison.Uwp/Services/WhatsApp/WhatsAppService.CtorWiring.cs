@@ -39,7 +39,6 @@ namespace Unison.Uwp.Services.WhatsApp
         private WhatsAppService(
             ChatStateStore chatState,
             ChatRowIndex chatRows,
-            SyncStatusChannel syncStatus,
             SyncWorkGate syncWork,
             IHistoryChatPreviewStore chatPreviews,
             IUsyncGate usyncGate,
@@ -114,7 +113,6 @@ namespace Unison.Uwp.Services.WhatsApp
             _healthMonitors = new ConnectionHealthMonitorOwner(this);
             _chatState = chatState;
             _messageStore = messageStore ?? throw new ArgumentNullException(nameof(messageStore));
-            _isWindowsMobile = systemInfo.IsMobile();
             _appMemory = appMemory ?? new WinRtAppMemoryInfo();
             _localSettings = localSettings ?? throw new ArgumentNullException(nameof(localSettings));
             _resolveContacts = resolveContacts;
@@ -125,7 +123,6 @@ namespace Unison.Uwp.Services.WhatsApp
             _incomingPump = incomingPump ?? throw new ArgumentNullException(nameof(incomingPump));
             _ui = ui ?? throw new ArgumentNullException(nameof(ui));
             _chatRows = chatRows ?? throw new ArgumentNullException(nameof(chatRows));
-            _syncStatus = syncStatus ?? throw new ArgumentNullException(nameof(syncStatus));
             _syncWork = syncWork ?? throw new ArgumentNullException(nameof(syncWork));
             _historyRequests = historyRequests ?? throw new ArgumentNullException(nameof(historyRequests));
             _productPolicy = productPolicy ?? throw new ArgumentNullException(nameof(productPolicy));
@@ -206,7 +203,7 @@ namespace Unison.Uwp.Services.WhatsApp
             _chatState.Chats.CollectionChanged += (s, e) => _chatRows.Invalidate();
 
             Debug.WriteLine(
-                "[WhatsAppService] mobile=" + _isWindowsMobile +
+                "[WhatsAppService] mobile=" + systemInfo.IsMobile() +
                 ", memory=" + _appMemory.UsageLevel);
         }
     }

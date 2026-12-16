@@ -2,6 +2,10 @@
 
 Newest first.
 
+## WhatsAppService dead-member sweep
+
+Removed the unread `SyncStatusChannel` dependency, `CurrentUserAvatar`, the service's own `IsCurrentSocket` (socket wiring has its own) and `UsesSingleMediaDownloadSlot` (the media download gate asks `ISystemInfoProvider.IsMobile()` directly).
+
 ## IOfflineReplayHost leaves WhatsAppService
 
 `Unison.WhatsAppClient/Helpers/Connection/OfflineReplayHostOwner` (active chat, app visibility, catch-up host, catalogue persistence, diagnostics; the "synced" publish is a delegate to the host). `WhatsAppService.IncomingPump.cs` deleted; the service drops `ActiveChat` and `SchedulePersist`.

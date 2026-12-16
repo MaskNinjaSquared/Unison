@@ -126,13 +126,9 @@ namespace Unison.Uwp.Services.WhatsApp
 
         private IHistoryWireIngress History => _resolveHistory != null ? _resolveHistory() : null;
 
-        private readonly bool _isWindowsMobile;
         private readonly IAppMemoryInfo _appMemory;
         private readonly ILocalSettings _localSettings;
 
-        private bool IsWindowsMobile => _isWindowsMobile;
-
-        internal bool UsesSingleMediaDownloadSlot => IsWindowsMobile;
 
         private IHistorySyncTuning HistoryTuning => _productPolicy;
 
@@ -207,7 +203,6 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly OfflineReplayFlush _offlineReplayFlush;
         private readonly BackgroundDisplayNamesPersistence _backgroundDisplayNames;
         private readonly ClearSessionOwner _clearSession;
-        private readonly SyncStatusChannel _syncStatus;
 
         // Offline messages are intentionally kept off the UI thread while a large replay
         // is draining. Keep a compact per-chat summary so the chat list can still be
@@ -253,8 +248,6 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly SelfIdentityAliases _selfAliases;
         private readonly ContactDisplayNames _displayNames;
 
-        private string CurrentUserAvatar => _selfProfile.AvatarUrl;
-
         private string CurrentUserName => _selfProfile.Name;
 
         /// <summary>Account phone digits ? UI placeholder when the push name is unknown.</summary>
@@ -275,7 +268,6 @@ namespace Unison.Uwp.Services.WhatsApp
         internal static WhatsAppService Create(
             ChatStateStore chatState,
             ChatRowIndex chatRows,
-            SyncStatusChannel syncStatus,
             SyncWorkGate syncWork,
             IHistoryChatPreviewStore chatPreviews,
             IUsyncGate usyncGate,
@@ -305,7 +297,7 @@ namespace Unison.Uwp.Services.WhatsApp
             ConnectionHostDependencies wire = null)
         {
             return new WhatsAppService(
-                chatState, chatRows, syncStatus, syncWork, chatPreviews, usyncGate, jidAlias, displayNames, historyRequests,
+                chatState, chatRows, syncWork, chatPreviews, usyncGate, jidAlias, displayNames, historyRequests,
                 productPolicy, selfProfile, messageStore, systemInfo, ui, lidMappings, socketSessions, appMemory, localSettings, resolveContacts, resolveMessages, resolveChats, resolveHistory, resolveDeferredAvatars, incomingPump, diagnostics, initGate, sessionFlags, socketSlot, authSlot, wire);
         }
 

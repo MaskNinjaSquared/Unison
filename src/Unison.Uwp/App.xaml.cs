@@ -805,7 +805,6 @@ namespace Unison.Uwp
             services.AddSingleton(sp => WhatsAppService.Create(
                 sp.GetRequiredService<ChatStateStore>(),
                 sp.GetRequiredService<ChatRowIndex>(),
-                sp.GetRequiredService<SyncStatusChannel>(),
                 sp.GetRequiredService<SyncWorkGate>(),
                 sp.GetRequiredService<IHistoryChatPreviewStore>(),
                 sp.GetRequiredService<IUsyncGate>(),
@@ -1049,7 +1048,7 @@ namespace Unison.Uwp
             services.AddSingleton<IEncryptedMediaDownloader>(_ => new HttpEncryptedMediaDownloader(
                 new DelegateSocketLog(line => Diag.W("[Media] " + line))));
             services.AddSingleton(sp => new MediaDownloadGate(
-                () => (sp.GetRequiredService<WhatsAppService>()).UsesSingleMediaDownloadSlot));
+                () => sp.GetRequiredService<ISystemInfoProvider>().IsMobile()));
             // SocketBridge is owned by WhatsAppService (rebuilt on reconnect), not a DI singleton.
             services.AddSingleton<IMediaSocketDownload>(sp => new BaileysMediaDownload(
                 () =>

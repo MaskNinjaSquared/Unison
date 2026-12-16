@@ -155,11 +155,6 @@ namespace Unison.Uwp.Services.WhatsApp
             }
         }
 
-        internal bool IsCurrentSocket(object sender)
-        {
-            return sender != null && ReferenceEquals(_socketSlot.Current, sender);
-        }
-
         private void StopConnectionHealthMonitor(string reason)
         {
             // Always disarm — Arm is Low/Mobile-only, but Stop is cheap and keeps
