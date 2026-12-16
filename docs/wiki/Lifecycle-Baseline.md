@@ -15,8 +15,9 @@ The diagnostics report (save or export from the app's diagnostics settings) prin
 | `refresh-visible:` | `chat-list-lifecycle` `refresh-visible-exit` | List projection build / total, and how many passes ended `incomplete` |
 | `ui-watchdog:` | `ui-watchdog` `ui-stall` / `ui-slow-work` | UI thread stalls and slow dispatcher work |
 | `ui-hold timeouts:` | `ui-hold` `ui-hold-timeout` | Per `kind/gate`: which holds ran into their ceiling |
+| `during-call:` | same hold / watchdog events while a call is live | Counts of holds, stalls and slow UI work during Ringing / Dialing / Connecting / Active |
 
-Counts and maxima cover the whole process; medians cover the last 64 samples.
+Counts and maxima cover the whole process; medians cover the last 64 samples. Call-active is synced from the attached `CallRuntimeDiagnostics` source (same Phase as the health dump) before each journal line is rolled up.
 
 Capture run, same every time:
 
@@ -59,8 +60,7 @@ Not captured yet. Same run as above.
 
 Each task is self-contained. "Cheap" means safe on a cheaper model; "Strong" needs a stronger model or a human design pass.
 
-1. **Human — Windows 10 Mobile capture:** run the capture above on the phone, then paste the summary into the Mobile row.
-2. **Cheap — calls row:** count `ui-stall`, `ui-slow-work` and `ui-hold-timeout` while a call is active. Add `LifecycleBaseline.SetCallActive(bool)` and print `during-call:` counts; feed it from the place `CallRuntimeDiagnostics.Phase` changes (`CallFacade`). Tests first in `LifecycleBaselineTests`.
-3. **Strong — offline-tip gate:** find why `OfflineTipBusy` stays true minutes after the last history sync (`OfflineReplayTips` / tip book quiet window). Read-only first; do not touch the incoming pump or health timers.
-4. **Strong — list container churn:** why `container-changing` passes 1300 with 272 rows visible during tip reconcile, and the GC jump that comes with it.
-5. **Parked until 3 and 4 have numbers:** chat-open job cancel, LIFO picture lane, SQLite writer.
+1. **Human — Windows 10 Mobile capture:** run the capture above on the phone (include one ~60 s call), then paste the **Lifecycle baseline** section into the Mobile row. The `during-call:` line is already instrumented.
+2. **Strong — offline-tip gate:** find why `OfflineTipBusy` stays true minutes after the last history sync (`OfflineReplayTips` / tip book quiet window). Read-only first; do not touch the incoming pump or health timers.
+3. **Strong — list container churn:** why `container-changing` passes 1300 with 272 rows visible during tip reconcile, and the GC jump that comes with it.
+4. **Parked until 2 and 3 have numbers:** chat-open job cancel, LIFO picture lane, SQLite writer.

@@ -30,6 +30,23 @@ namespace Unison.Core.Helpers.Diagnostics
         private int _refreshIncomplete;
         private int _quietWaits;
         private long _quietWaitMs;
+        private bool _callActive;
+        private int _duringCallHolds;
+        private int _duringCallStalls;
+        private int _duringCallSlowWork;
+
+        /// <summary>
+        /// Marks whether a call is live so subsequent hold / watchdog samples land in the
+        /// during-call bucket. Fed from the attached call diagnostics snapshot (same Phase
+        /// source as the health dump's Active call block).
+        /// </summary>
+        public void SetCallActive(bool active)
+        {
+            lock (_gate)
+            {
+                _callActive = active;
+            }
+        }
 
         public void Observe(string category, string eventName, string details, DateTime utcNow)
         {
@@ -52,6 +69,10 @@ namespace Unison.Core.Helpers.Diagnostics
                             int count;
                             _holdTimeouts.TryGetValue(key, out count);
                             _holdTimeouts[key] = count + 1;
+                            if (_callActive)
+                            {
+                                _duringCallHolds++;
+                            }
                         }
                         break;
                     case "chat-list-lifecycle":
@@ -69,10 +90,18 @@ namespace Unison.Core.Helpers.Diagnostics
                         if (eventName == "ui-stall")
                         {
                             _stalls.Add(Number(details, "waitedMs"));
+                            if (_callActive)
+                            {
+                                _duringCallStalls++;
+                            }
                         }
                         else if (eventName == "ui-slow-work")
                         {
                             _slowWork.Add(Number(details, "elapsedMs"));
+                            if (_callActive)
+                            {
+                                _duringCallSlowWork++;
+                            }
                         }
                         break;
                     case "startup-phase":
@@ -110,6 +139,9 @@ namespace Unison.Core.Helpers.Diagnostics
                 lines.Add("ui-hold timeouts: " + (_holdTimeouts.Count == 0
                     ? "<none>"
                     : string.Join(" ", _holdTimeouts.Select(p => p.Key + "=" + p.Value))));
+                lines.Add("during-call: holds=" + _duringCallHolds +
+                          " stalls=" + _duringCallStalls +
+                          " slow=" + _duringCallSlowWork);
                 return lines;
             }
         }

@@ -137,6 +137,8 @@ namespace Unison.Uwp.Services
                     Interlocked.Increment(ref _uiHoldTimeoutCount);
                 }
 
+                // Same Phase source as the health dump's Active call block.
+                _baseline.SetCallActive(IsCallActiveForBaseline());
                 _baseline.Observe(category, eventName, details, DateTime.UtcNow);
 
                 string line = string.Format(
@@ -451,6 +453,34 @@ namespace Unison.Uwp.Services
             sb.AppendLine("=== RECENT IN-MEMORY EVENTS ===");
             sb.AppendLine(GetRecentText());
             return sb.ToString();
+        }
+
+        private bool IsCallActiveForBaseline()
+        {
+            Func<CallRuntimeDiagnostics> source = _callDiagnosticsSource;
+            if (source == null)
+            {
+                return false;
+            }
+
+            CallRuntimeDiagnostics call;
+            try
+            {
+                call = source();
+            }
+            catch
+            {
+                return false;
+            }
+
+            if (call == null || string.IsNullOrWhiteSpace(call.CallId))
+            {
+                return false;
+            }
+
+            string phase = call.Phase;
+            return !string.IsNullOrWhiteSpace(phase) &&
+                   !string.Equals(phase, "Ended", StringComparison.Ordinal);
         }
 
         private void ApplyCallDiagnostics(RuntimeDiagnosticsSnapshot snapshot)

@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Lifecycle baseline — during-call counts
+
+`LifecycleBaseline` now has a `during-call:` line (hold timeouts, `ui-stall`, `ui-slow-work` counted only while a call is live). Call-active is synced from the attached `CallRuntimeDiagnostics` Phase before each journal line is rolled up. Diagnostics only; no behaviour change.
+
 ## Lifecycle baseline in the health report
 
 `LifecycleBaseline` (`Unison.Core/Helpers/Diagnostics`) rolls journal events up into a **Lifecycle baseline (ms)** section of the runtime health dump: startup phase times, quiet waits, chat-open SQL / seed / rendered, mark-read receipts, `refresh-visible` build / total / incomplete, watchdog stalls, and UI hold timeouts per kind and gate. New page [Lifecycle baseline](Lifecycle-Baseline) has the capture run, the first desktop baseline, findings (SQL is not the bottleneck; the offline-tip gate is) and the ordered next tasks. Diagnostics only; no behaviour change.

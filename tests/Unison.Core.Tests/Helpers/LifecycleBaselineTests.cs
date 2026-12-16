@@ -121,5 +121,26 @@ namespace Unison.Core.Tests.Helpers
             Assert.Contains("n=500", line);
             Assert.Contains("max=499", line);
         }
+
+        [Fact]
+        public void During_call_counts_only_while_call_is_active()
+        {
+            var baseline = new LifecycleBaseline();
+            baseline.Observe("ui-hold", "ui-hold-timeout", "kind=TipSlice; gate=offline-tip; budgetMs=8000", T0);
+            baseline.Observe("ui-watchdog", "ui-stall", "waitedMs=400", T0);
+
+            baseline.SetCallActive(true);
+            baseline.Observe("ui-hold", "ui-hold-timeout", "kind=TipSlice; gate=offline-tip; budgetMs=8000", T0);
+            baseline.Observe("ui-watchdog", "ui-stall", "waitedMs=500", T0);
+            baseline.Observe("ui-watchdog", "ui-slow-work", "work=x; elapsedMs=900", T0);
+
+            baseline.SetCallActive(false);
+            baseline.Observe("ui-hold", "ui-hold-timeout", "kind=TipSlice; gate=offline-tip; budgetMs=8000", T0);
+
+            string text = Text(baseline);
+
+            Assert.Contains("during-call: holds=1 stalls=1 slow=1", text);
+            Assert.Contains("TipSlice/offline-tip=3", text);
+        }
     }
 }
