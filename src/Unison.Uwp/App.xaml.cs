@@ -272,10 +272,10 @@ namespace Unison.Uwp
             services.AddSingleton<IHistoryStatusStore, HistoryStatusStore>();
 
             services.AddSingleton<IAvatarCache>(sp => new AvatarCacheService(sp.GetRequiredService<IAppDataPaths>()));
-            services.AddSingleton<MediaCacheService>();
+            services.AddSingleton(sp => new MediaCacheService(sp.GetRequiredService<IAppDataPaths>()));
             services.AddSingleton<IMediaCache>(sp => sp.GetRequiredService<MediaCacheService>());
-            // Built by hand because the constructor is internal: type activation only sees
-            // public ones, and the transcoder needs the concrete cache for StorageFile access.
+            services.AddSingleton<IMediaCacheFiles>(sp => sp.GetRequiredService<MediaCacheService>());
+            // Concrete cache: the transcoder needs BuildFileName + LocalFolderPath for StorageFolder.
             services.AddSingleton(sp => new MediaDerivationService(
                 sp.GetRequiredService<MediaCacheService>()));
             // LidMappingStore before the client: SocketBridge + JidAliasTable share one cache (3.7b).

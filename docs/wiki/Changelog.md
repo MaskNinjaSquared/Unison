@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Media cache leaves UWP
+
+`MediaCacheService` moved to `Unison.WhatsAppClient/Helpers/Messages`. It finds `LocalFolder/MediaCache/{Images,Audio,Documents,Video,VideoPosters}` through `IAppDataPaths` and reads/writes with `System.IO`. Same file names and `ms-appdata` URIs; empty files are still skipped on lookup. The UWP audio transcoder opens the audio folder via `StorageFolder.GetFolderFromPathAsync` on `LocalFolderPath`. Check on Mobile/PC: open an already-downloaded image/audio/video; download a new attachment.
+
 ## Debug send leaves UWP
 
 The DEBUG-only `DebugSendService` moved to `Unison.WhatsAppClient/Helpers/Diagnostics`. It reads `debug-send.json` / `debug-send-allowlist.json` and writes `debug-send-result.json` in the local folder through `IAppDataPaths` and `System.IO`, and asks the portable session provider whether the transport is ready. Same files, same allowlist rules; not registered in Release.

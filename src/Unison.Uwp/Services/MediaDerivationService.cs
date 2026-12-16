@@ -212,7 +212,8 @@ namespace Unison.Uwp.Services
 
             try
             {
-                StorageFolder audioFolder = await _cache.GetFolderAsync(MediaCacheKind.Audio);
+                StorageFolder audioFolder = await StorageFolder.GetFolderFromPathAsync(
+                    _cache.LocalFolderPath(MediaCacheKind.Audio));
                 string destName = _cache.BuildFileName(
                     string.IsNullOrWhiteSpace(fileBase) ? null : fileBase + "_play",
                     ".m4a");
