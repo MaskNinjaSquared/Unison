@@ -17,7 +17,7 @@ using global::Unison.Core.ViewModels;
 using global::Unison.Uwp.Client;
 using global::Unison.Uwp.Helpers;
 using global::Unison.Uwp.Services;
-using global::Unison.Uwp.Services.Diagnostics;
+using global::Unison.WhatsAppClient.Helpers;
 using global::Unison.Uwp.Services.WhatsApp;
 using global::Unison.Uwp.UI.Controls;
 using global::Unison.Uwp.UI.Helpers;
@@ -2037,7 +2037,7 @@ private readonly IStringResources _strings;
 
                 // Roster / avatar / strip — only after surface paint (was blocking Mobile navigate).
                 ViewModel.EnrichActiveChatAfterPaint(chat, chatChanged: true);
-                ChatOpenMetadataProbe.WriteAsync(chat);
+                App.Services?.GetService<ChatOpenMetadataProbe>()?.Write(chat);
 
                 // Mobile: list→detail waits 2s for NarrowDetail paint. Toast/deep-link skips
                 // that pause so tip-swapped cannot starve LoadMessages on the dispatcher.

@@ -1,37 +1,39 @@
 using System;
 using System.Diagnostics;
 using System.Threading.Tasks;
-using Microsoft.Extensions.DependencyInjection;
 using Unison.Core.Contracts;
-using Unison.Core.Helpers;
 using Unison.Core.Models;
-using Unison.WhatsAppClient.Helpers;
 
-namespace Unison.Uwp.Services.Diagnostics
+namespace Unison.WhatsAppClient.Helpers
 {
     /// <summary>
     /// Chat-open probe: RAM + SQLite preview only.
     /// Do not QueryGroupMetadata here — that raced the real open refresh and, for
     /// 500+ member groups on Mobile, starved Yield / LoadMessages on the dispatcher.
     /// </summary>
-    public static class ChatOpenMetadataProbe
+    public sealed class ChatOpenMetadataProbe
     {
-        public static void WriteAsync(ChatItem chat)
-        {
-            if (chat == null || App.Services == null)
-            {
-                return;
-            }
+        private readonly IRuntimeDiagnostics _diagnostics;
+        private readonly IHistoryChatPreviewStore _previewStore;
 
-            IRuntimeDiagnostics diagnostics = App.Services.GetService<IRuntimeDiagnostics>();
-            if (diagnostics == null)
+        public ChatOpenMetadataProbe(
+            IRuntimeDiagnostics diagnostics,
+            IHistoryChatPreviewStore previewStore)
+        {
+            _diagnostics = diagnostics ?? throw new ArgumentNullException(nameof(diagnostics));
+            _previewStore = previewStore ?? throw new ArgumentNullException(nameof(previewStore));
+        }
+
+        public void Write(ChatItem chat)
+        {
+            if (chat == null)
             {
                 return;
             }
 
             try
             {
-                diagnostics.Write(
+                _diagnostics.Write(
                     "chat-open",
                     "meta-ram",
                     FormatRam(chat));
@@ -41,32 +43,25 @@ namespace Unison.Uwp.Services.Diagnostics
                 Debug.WriteLine("[ChatOpenMetadataProbe] meta-ram: " + ex.Message);
             }
 
-            _ = WriteStoreAsync(chat, diagnostics);
+            _ = WriteStoreAsync(chat);
         }
 
-        private static async Task WriteStoreAsync(
-            ChatItem chat,
-            IRuntimeDiagnostics diagnostics)
+        private async Task WriteStoreAsync(ChatItem chat)
         {
             try
             {
-                IHistoryChatPreviewStore previewStore =
-                    App.Services.GetService<IHistoryChatPreviewStore>();
-                if (previewStore != null)
-                {
-                    HistoryChatPreview row = await previewStore
-                        .TryGetAsync(chat.JID)
-                        .ConfigureAwait(false);
-                    diagnostics.Write(
-                        "chat-open",
-                        "meta-sql",
-                        FormatSql(chat.JID, row));
-                }
+                HistoryChatPreview row = await _previewStore
+                    .TryGetAsync(chat.JID)
+                    .ConfigureAwait(false);
+                _diagnostics.Write(
+                    "chat-open",
+                    "meta-sql",
+                    FormatSql(chat.JID, row));
             }
             catch (Exception ex)
             {
                 Debug.WriteLine("[ChatOpenMetadataProbe] meta-sql: " + ex.Message);
-                diagnostics.Write(
+                _diagnostics.Write(
                     "chat-open",
                     "meta-sql",
                     "chat=" + DiagnosticJidMask.Apply(chat.JID) + "; error=" + ex.Message);

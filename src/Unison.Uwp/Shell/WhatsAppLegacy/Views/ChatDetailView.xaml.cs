@@ -17,7 +17,7 @@ using Unison.Core.ViewModels;
 using Unison.Uwp.Client;
 using Unison.Uwp.Helpers;
 using Unison.Uwp.Services;
-using Unison.Uwp.Services.Diagnostics;
+using Unison.WhatsAppClient.Helpers;
 using Unison.Uwp.Services.WhatsApp;
 using IChatDetailSurface = Unison.Uwp.UI.Views.IChatDetailSurface;
 using Unison.Uwp.UI.Controls;
@@ -2443,7 +2443,7 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
 
                 // Roster / avatar / strip — only after surface paint (was blocking Mobile navigate).
                 ViewModel.EnrichActiveChatAfterPaint(chat, chatChanged: true);
-                ChatOpenMetadataProbe.WriteAsync(chat);
+                App.Services?.GetService<ChatOpenMetadataProbe>()?.Write(chat);
 
                 // Mobile: list→detail waits 2s for NarrowDetail paint. Toast/deep-link skips
                 // that pause so tip-swapped cannot starve LoadMessages on the dispatcher.

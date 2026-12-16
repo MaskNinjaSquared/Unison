@@ -1301,6 +1301,7 @@ namespace Unison.Uwp
                 return notifications;
             });
             services.AddSingleton<IRuntimeDiagnostics>(_ => RuntimeDiagnosticsService.Instance);
+            services.AddSingleton<ChatOpenMetadataProbe>();
             services.AddSingleton<ISocketBrokerService>(_ => SocketBrokerCoordinator.Instance);
             services.AddSingleton<IBackgroundAccessService, BackgroundAccessService>();
             services.AddSingleton<IAppLifecycle, AppLifecycleService>();

@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Chat-open metadata probe leaves UWP
+
+`ChatOpenMetadataProbe` moved to `Unison.WhatsAppClient/Helpers/Diagnostics` as a DI singleton (`IRuntimeDiagnostics` + `IHistoryChatPreviewStore`). It no longer reaches `App.Services` itself; the four `ChatDetailView` code-behinds resolve it once when opening a chat. Same `meta-ram` / `meta-sql` events; still no group-metadata IQ. Check: open a 1:1 and a group; health log still shows both events.
+
 ## FileKeyStore leaves UWP
 
 `FileKeyStore` moved to `Unison.WhatsAppClient/Helpers/Connection`. Same folder (`LocalFolder/SignalKeys` and its six subfolders), same file names and JSON, now through `IAppDataPaths` and `System.IO`; it takes `IRuntimeDiagnostics` instead of `RuntimeDiagnosticsService.Instance`. WinRT wrote key files transactionally; the port keeps that: write `name.tmp`, then `File.Replace` (copy + delete if the platform refuses), and loads only read `*.json`, so a killed write leaves the previous key. A write whose text is `{}` throws. The nine file DTOs are top-level `internal` in `Helpers.KeyStoreFiles`, and `Default.rd.xml` keeps that namespace for Newtonsoft. Logout's disk wipe gets a factory instead of calling `new FileKeyStore()`. `FileKeyStoreTests` cover sessions, pre-key batch + delta compaction, account, sender key, tc token, app-state collection, clear-all and a leftover temp file. Check on the device: cold start stays logged in and decrypts (Release build too), 1:1 and group send, log out and pair again.
