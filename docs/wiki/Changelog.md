@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Store warm-up leaves WhatsAppService
+
+Person / group-roster / chat store warm moved to `Unison.Persistence/CatalogStoreWarmup` (Core contracts only), started by the App right after the client is built. The service drops the three store dependencies.
+
 ## WhatsAppService ctor diet
 
 Dropped eight unused ctor/`Create` parameters (avatar fetcher, media cache, catch-up continuation, initial-sync state, startup and post-replay coordinators, pending queue, list-paint gate), their dead fields and the unread `IsHistoryCatchUpBannerActive`. Those singletons are still built by their other consumers.

@@ -131,9 +131,6 @@ namespace Unison.Uwp.Services.WhatsApp
         private IHistoryWireIngress History => _resolveHistory != null ? _resolveHistory() : null;
 
         internal IChatService ChatsFacade => ChatFacade;
-        private readonly IPersonStore _personStore;
-        private readonly IGroupRosterStore _groupRosterStore;
-        private readonly IChatStore _chatStore;
         private readonly bool _isWindowsMobile;
         private readonly IAppMemoryInfo _appMemory;
         private readonly ILocalSettings _localSettings;
@@ -144,43 +141,6 @@ namespace Unison.Uwp.Services.WhatsApp
 
         private IHistorySyncTuning HistoryTuning => _productPolicy;
 
-
-        private async Task WarmPersonStoreAsync()
-        {
-            try
-            {
-                await _personStore.InitializeAsync().ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("[WhatsAppService] PersonStore warm failed: " + ex.Message);
-            }
-        }
-
-        private async Task WarmGroupRosterStoreAsync()
-        {
-            try
-            {
-                await _groupRosterStore.InitializeAsync().ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("[WhatsAppService] GroupRosterStore warm failed: " + ex.Message);
-            }
-        }
-
-        private async Task WarmChatStoreAsync()
-        {
-            try
-            {
-                await _chatStore.InitializeAsync().ConfigureAwait(false);
-                await _chatStore.WarmAsync().ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("[WhatsAppService] ChatStore warm failed: " + ex.Message);
-            }
-        }
 
         /// <summary>
         /// Libera estruturas que podem ser reconstruidas do disco. A conversa aberta e
@@ -339,9 +299,6 @@ namespace Unison.Uwp.Services.WhatsApp
             HistoryOnDemandRegistry historyRequests,
             SyncProductPolicy productPolicy,
             SelfProfileState selfProfile,
-            IPersonStore personStore,
-            IGroupRosterStore groupRosterStore,
-            IChatStore chatStore,
             IMessageStore messageStore,
             ISystemInfoProvider systemInfo,
             AttachedUiDispatcher ui,
@@ -366,7 +323,7 @@ namespace Unison.Uwp.Services.WhatsApp
         {
             return new WhatsAppService(
                 chatState, chatRows, activeChat, syncStatus, syncWork, historyMessages, chatPreviews, usyncGate, jidAlias, displayNames, historyRequests,
-                productPolicy, selfProfile, personStore, groupRosterStore, chatStore, messageStore, systemInfo, ui, lidMappings, socketSessions, appMemory, localSettings, resolveContacts, resolveMessages, resolveChats, resolveGroups, resolveHistory, resolveDeferredAvatars, incomingPump, liveMessages, diagnostics, initGate, sessionFlags, socketSlot, authSlot, wire);
+                productPolicy, selfProfile, messageStore, systemInfo, ui, lidMappings, socketSessions, appMemory, localSettings, resolveContacts, resolveMessages, resolveChats, resolveGroups, resolveHistory, resolveDeferredAvatars, incomingPump, liveMessages, diagnostics, initGate, sessionFlags, socketSlot, authSlot, wire);
         }
 
         /// <summary>

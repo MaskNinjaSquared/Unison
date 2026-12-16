@@ -553,6 +553,10 @@ namespace Unison.Uwp
                 sp.GetRequiredService<PostSyncMaintenanceIo>(),
                 sp.GetRequiredService<SelfAccountReader>(),
                 sp.GetRequiredService<IAppVisibility>()));
+            services.AddSingleton(sp => new CatalogStoreWarmup(
+                sp.GetRequiredService<IPersonStore>(),
+                sp.GetRequiredService<IGroupRosterStore>(),
+                sp.GetRequiredService<IChatStore>()));
             services.AddSingleton(sp => new SelfAccountReader(
                 sp.GetRequiredService<ConnectionSlot<AuthState>>(),
                 sp.GetRequiredService<ISelfMarkerNaming>()));
@@ -779,9 +783,6 @@ namespace Unison.Uwp
                 sp.GetRequiredService<HistoryOnDemandRegistry>(),
                 sp.GetRequiredService<SyncProductPolicy>(),
                 sp.GetRequiredService<SelfProfileState>(),
-                sp.GetRequiredService<IPersonStore>(),
-                sp.GetRequiredService<IGroupRosterStore>(),
-                sp.GetRequiredService<IChatStore>(),
                 sp.GetRequiredService<IMessageStore>(),
                 sp.GetRequiredService<ISystemInfoProvider>(),
                 sp.GetRequiredService<AttachedUiDispatcher>(),
@@ -1514,6 +1515,7 @@ namespace Unison.Uwp
             Services = services.BuildServiceProvider(validateScopes: true);
             var runtimeDiagnostics = Services.GetRequiredService<IRuntimeDiagnostics>();
             Services.GetRequiredService<WhatsAppService>();
+            _ = Services.GetRequiredService<CatalogStoreWarmup>().StartAsync();
             // Subscribes to ActiveChat.Changed in its ctor; must exist before the first chat opens.
             Services.GetRequiredService<ActiveChatCacheSideEffects>();
             // The root frame was built on the UI thread, so its dispatcher is the one the client

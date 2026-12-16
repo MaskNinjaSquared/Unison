@@ -50,9 +50,6 @@ namespace Unison.Uwp.Services.WhatsApp
             HistoryOnDemandRegistry historyRequests,
             SyncProductPolicy productPolicy,
             SelfProfileState selfProfile,
-            IPersonStore personStore,
-            IGroupRosterStore groupRosterStore,
-            IChatStore chatStore,
             IMessageStore messageStore,
             ISystemInfoProvider systemInfo,
             AttachedUiDispatcher ui,
@@ -123,9 +120,6 @@ namespace Unison.Uwp.Services.WhatsApp
             _softReconnect = _reconnectHost.Coordinator;
             _healthMonitors = new ConnectionHealthMonitorOwner(this);
             _chatState = chatState;
-            _personStore = personStore ?? throw new ArgumentNullException(nameof(personStore));
-            _groupRosterStore = groupRosterStore ?? throw new ArgumentNullException(nameof(groupRosterStore));
-            _chatStore = chatStore ?? throw new ArgumentNullException(nameof(chatStore));
             _messageStore = messageStore ?? throw new ArgumentNullException(nameof(messageStore));
             _isWindowsMobile = systemInfo.IsMobile();
             _appMemory = appMemory ?? new WinRtAppMemoryInfo();
@@ -229,10 +223,6 @@ namespace Unison.Uwp.Services.WhatsApp
             Debug.WriteLine(
                 "[WhatsAppService] mobile=" + _isWindowsMobile +
                 ", memory=" + _appMemory.UsageLevel);
-
-            _ = WarmPersonStoreAsync();
-            _ = WarmGroupRosterStoreAsync();
-            _ = WarmChatStoreAsync();
         }
     }
 }
