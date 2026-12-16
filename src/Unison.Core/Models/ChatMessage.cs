@@ -489,12 +489,14 @@ namespace Unison.Core.Models
         /// <c>[Document]</c> preview tag is present but <see cref="Kind"/> was left as Text —
         /// otherwise the bubble never loads document chrome. File name alone is not enough
         /// (preview-fallback rows set a name while intentionally staying Text).
+        /// Never true once revoked: soft delete keeps the <c>[Document]</c> Content for "view original".
         /// </summary>
         [JsonIgnore]
         public bool IsDocument =>
-            _kind == ChatMessageKind.Document ||
-            HasDocumentPayload ||
-            HasDocumentPreviewTag(Content);
+            !_isRevoked &&
+            (_kind == ChatMessageKind.Document ||
+             HasDocumentPayload ||
+             HasDocumentPreviewTag(Content));
 
         /// <summary>Shared contact card (<c>ContactMessage</c>).</summary>
         [JsonIgnore]
@@ -1070,6 +1072,7 @@ namespace Unison.Core.Models
                 if (_isRevoked == value) return;
                 _isRevoked = value;
                 Raise(nameof(IsRevoked), nameof(ShowTextContent));
+                NotifyDocumentDownloadStateChanged();
             }
         }
 

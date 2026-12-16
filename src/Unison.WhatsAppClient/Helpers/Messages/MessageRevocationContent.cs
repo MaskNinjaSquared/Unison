@@ -43,7 +43,17 @@ namespace Unison.WhatsAppClient.Helpers
             target.AudioDirectPath = null;
             target.AudioMediaKeyBase64 = null;
             target.AudioFileEncSha256Base64 = null;
-            // Kind = Text clears IsGif / IsSticker / IsDocument / IsContact derived flags.
+            target.DocumentUri = null;
+            target.DocumentUrl = null;
+            target.DocumentDirectPath = null;
+            target.DocumentMediaKeyBase64 = null;
+            target.DocumentFileEncSha256Base64 = null;
+            target.DocumentMimeType = null;
+            target.DocumentFileName = null;
+            target.DocumentFileLengthBytes = 0;
+            target.MediaFileLengthBytes = 0;
+            // Kind = Text clears IsGif / IsSticker / IsContact; IsDocument is gated on IsRevoked
+            // because the retained "[Document] name" Content would otherwise keep it true.
         }
     }
 }
