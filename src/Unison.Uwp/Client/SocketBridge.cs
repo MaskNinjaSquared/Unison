@@ -58,6 +58,7 @@ using Unison.Uwp.Data;
 using Unison.Uwp.Services;
 using Unison.Uwp.Services.Socket;
 using Unison.Uwp.Transport;
+using ProfilePictureResult = Unison.WhatsAppClient.Abstractions.ProfilePictureResult;
 
 namespace Unison.Uwp.Client
 {

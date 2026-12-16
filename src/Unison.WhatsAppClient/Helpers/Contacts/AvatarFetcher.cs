@@ -20,22 +20,20 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Unison.Core.Contracts;
-using Unison.Uwp.Client;
 using Unison.WhatsAppClient.Abstractions;
-using UwpSessionProvider = Unison.Uwp.Services.Socket.IWhatsAppSessionProvider;
 
-namespace Unison.Uwp.Services.WhatsApp.Contacts
+namespace Unison.WhatsAppClient.Helpers
 {
-    internal sealed class AvatarFetcher : IAvatarFetchActions
+    public sealed class AvatarFetcher : IAvatarFetchActions, IGroupAvatarActions
     {
         private const string PreviewQueryType = "preview";
         private const string FullSizeQueryType = "image";
 
-        private readonly UwpSessionProvider _sessions;
+        private readonly IAvatarSocketProvider _sessions;
         private readonly IUsyncGate _gate;
         private readonly IAvatarCache _cache;
 
-        internal AvatarFetcher(UwpSessionProvider sessions, IUsyncGate gate, IAvatarCache cache)
+        public AvatarFetcher(IAvatarSocketProvider sessions, IUsyncGate gate, IAvatarCache cache)
         {
             _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
             _gate = gate ?? throw new ArgumentNullException(nameof(gate));
@@ -227,7 +225,7 @@ namespace Unison.Uwp.Services.WhatsApp.Contacts
         /// Read once per use: the socket is replaced on every reconnect, so a handshake checked
         /// against one instance says nothing about the next.
         /// </summary>
-        private IWhatsAppSocket ReadySocket
+        private IAvatarSocket ReadySocket
         {
             get
             {

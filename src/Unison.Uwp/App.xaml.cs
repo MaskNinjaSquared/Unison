@@ -332,7 +332,7 @@ namespace Unison.Uwp
             // Reaches the socket through the session provider's lazy accessor, so building it here
             // does not resolve the client it will eventually be handed to.
             services.AddSingleton(sp => new AvatarFetcher(
-                sp.GetRequiredService<UwpSessionProvider>(),
+                sp.GetRequiredService<IAvatarSocketProvider>(),
                 sp.GetRequiredService<IUsyncGate>(),
                 sp.GetRequiredService<IAvatarCache>()));
             // One index for the client and ChatFacade: the client re-keys rows in place and
@@ -779,6 +779,8 @@ namespace Unison.Uwp
             services.AddSingleton<UwpSessionProvider>(sp => sp.GetRequiredService<BridgeSessionProvider>());
             services.AddSingleton<AppSessionProvider>(
                 sp => sp.GetRequiredService<BridgeSessionProvider>());
+            services.AddSingleton<IAvatarSocketProvider>(
+                sp => sp.GetRequiredService<BridgeSessionProvider>());
             services.AddSingleton<Unison.Voip.Abstractions.ICallSignalingChannel>(sp =>
                 new Unison.Uwp.Services.Calls.SocketCallSignalingChannel(
                     sp.GetRequiredService<AppSessionProvider>(),
@@ -1049,7 +1051,7 @@ namespace Unison.Uwp
 
             services.AddSingleton<IAvatarFetchActions>(sp => sp.GetRequiredService<AvatarFetcher>());
             services.AddSingleton<IChatAvatarFetch>(sp => new ChatAvatarFetch(
-                sp.GetRequiredService<UwpSessionProvider>(),
+                sp.GetRequiredService<IAvatarSocketProvider>(),
                 sp.GetRequiredService<IGroupService>(),
                 sp.GetRequiredService<IJidResolver>(),
                 sp.GetRequiredService<IChatStateStore>(),
@@ -1185,8 +1187,7 @@ namespace Unison.Uwp
                 sp.GetRequiredService<ChatStateStore>().GroupSubjects));
             services.AddSingleton<IGroupWireActions>(sp => new BridgeGroupWireActions(
                 sp.GetRequiredService<UwpSessionProvider>()));
-            services.AddSingleton<IGroupAvatarActions>(sp => new BridgeGroupAvatarActions(
-                sp.GetRequiredService<AvatarFetcher>()));
+            services.AddSingleton<IGroupAvatarActions>(sp => sp.GetRequiredService<AvatarFetcher>());
             // One applier for GroupFacade and the receipt path (lazy Func on WhatsAppService).
             services.AddSingleton(sp =>
             {

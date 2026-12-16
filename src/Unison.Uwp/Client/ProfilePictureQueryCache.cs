@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using Unison.Core.Contracts.Tuning;
 using Unison.Core.Helpers;
 using Unison.Socket.Utils;
+using Unison.WhatsAppClient.Abstractions;
 
 namespace Unison.Uwp.Client
 {

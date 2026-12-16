@@ -21,10 +21,11 @@ using System.Threading.Tasks;
 using Unison.Baileys.Client;
 using Unison.Baileys.Protocol;
 using Unison.Core.Models;
+using Unison.WhatsAppClient.Abstractions;
 
 namespace Unison.Uwp.Client
 {
-    public interface IWhatsAppSocket : IDisposable
+    public interface IWhatsAppSocket : IDisposable, IAvatarSocket
     {
         // -- Events ----------------------------------------------------------
 
@@ -79,8 +80,6 @@ namespace Unison.Uwp.Client
 
         bool IsConnected { get; }
 
-        bool IsHandshakeComplete { get; }
-
         /// <summary>True while the first sync after login is still arriving.</summary>
         bool IsAwaitingInitialSync { get; }
 
@@ -134,10 +133,6 @@ namespace Unison.Uwp.Client
 
         string GenerateMessageId();
 
-        Task<BinaryNode> QueryGroupMetadataAsync(
-            string groupJid,
-            System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
-
         Task<BinaryNode> QueryParticipatingGroupsAsync(
             System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
 
@@ -186,21 +181,6 @@ namespace Unison.Uwp.Client
 
         /// <summary>Baileys <c>updateBlockStatus</c> — block or unblock a direct JID.</summary>
         Task UpdateBlockStatusAsync(string jid, bool block);
-
-        /// <param name="revalidate">
-        /// Skip the cached answer, ask the server and keep the fresh one (chat open, broken image).
-        /// </param>
-        Task<ProfilePictureResult> GetProfilePictureUrlResultAsync(
-            string jid,
-            string type = "preview",
-            bool revalidate = false);
-
-        /// <summary>
-        /// Channel (@newsletter) metadata via WMex — name + picture id/path.
-        /// Do not use <see cref="GetProfilePictureUrlResultAsync"/> for newsletters.
-        /// </summary>
-        Task<Unison.Socket.UseCases.Newsletter.NewsletterMetadataResult> GetNewsletterMetadataAsync(
-            string jid);
 
         /// <summary>
         /// Baileys <c>newsletterCreate</c>. Returns the new channel (id + viewer role);

@@ -8,25 +8,22 @@ using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Helpers;
 using Unison.Core.Models;
 using Unison.Core.State;
-using Unison.Uwp.Client;
 using Unison.WhatsAppClient.Abstractions;
 using Unison.WhatsAppClient.Groups;
-using Unison.WhatsAppClient.Helpers;
-using UwpSessionProvider = Unison.Uwp.Services.Socket.IWhatsAppSessionProvider;
 
-namespace Unison.Uwp.Services.WhatsApp.Contacts
+namespace Unison.WhatsAppClient.Helpers
 {
     /// <summary>
     /// Fetches a chat picture and writes it on the row, including a group's parent or sibling
     /// when the group itself has none.
     /// </summary>
-    internal sealed class ChatAvatarFetch : IChatAvatarFetch
+    public sealed class ChatAvatarFetch : IChatAvatarFetch
     {
         private const string GroupAvatarFallbackMissReason = "group-avatar-fallback-miss";
 
         private readonly IDispatcher _ui;
         private readonly IChatCatalogPersistence _catalog;
-        private readonly UwpSessionProvider _sessions;
+        private readonly IAvatarSocketProvider _sessions;
         private readonly IGroupService _groups;
         private readonly IJidResolver _jids;
         private readonly IChatStateStore _chats;
@@ -36,7 +33,7 @@ namespace Unison.Uwp.Services.WhatsApp.Contacts
         private readonly GroupMetadataReader _reader;
 
         public ChatAvatarFetch(
-            UwpSessionProvider sessions,
+            IAvatarSocketProvider sessions,
             IGroupService groups,
             IJidResolver jids,
             IChatStateStore chats,

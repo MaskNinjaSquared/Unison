@@ -8,6 +8,7 @@
 using System;
 using Unison.Socket.Session;
 using Unison.Uwp.Client;
+using Unison.WhatsAppClient.Abstractions;
 using AppSessionProvider = Unison.WhatsAppClient.Abstractions.IWhatsAppSessionProvider;
 
 namespace Unison.Uwp.Services.Socket
@@ -28,7 +29,7 @@ namespace Unison.Uwp.Services.Socket
     /// is replaced on every reconnect, and a facade holding yesterday's session would send into
     /// a closed one.
     /// </summary>
-    internal sealed class BridgeSessionProvider : IWhatsAppSessionProvider
+    internal sealed class BridgeSessionProvider : IWhatsAppSessionProvider, IAvatarSocketProvider
     {
         private readonly Func<IWhatsAppSocket> _socket;
 
@@ -60,6 +61,8 @@ namespace Unison.Uwp.Services.Socket
                 return Current != null ? _socket() : null;
             }
         }
+
+        IAvatarSocket IAvatarSocketProvider.Socket => Socket;
 
         public bool IsReady
         {

@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Avatar fetch leaves UWP
+
+`AvatarFetcher` and `ChatAvatarFetch` moved to `Unison.WhatsAppClient/Helpers/Contacts`. They reach the wire through `IAvatarSocketProvider` / `IAvatarSocket` (picture URL, group metadata, newsletter metadata, handshake flag). `IWhatsAppSocket` now extends `IAvatarSocket`, so `SocketBridge` answers the same calls unchanged, and `BridgeSessionProvider` hands out the same per-use socket. `ProfilePictureResult` is a WhatsAppClient type. `AvatarFetcher` implements `IGroupAvatarActions` directly; the `BridgeGroupAvatarActions` forwarder is gone. Move-only; check on Mobile: chat list pictures, a group with a parent community picture, a channel picture.
+
 ## Media download and JID helpers leave UWP
 
 `MediaAvailability`, `MediaDownloadGate`, `BaileysMediaDownload`, `JidResolver` and `LidMappingMemoryAdapter` moved from `Unison.Uwp` to `Unison.WhatsAppClient` (public, `Helpers` / `Messages` namespaces). What tied `MediaAvailability` to UWP now comes through ports: renditions through `IMediaDerivation` (Core; UWP `MediaDerivationService` implements it, including `CanDecodeWebP`), the on-device journal through the injected `ISessionLogger`, WebP sniffing through `WebPSignature`. `PlayableAudioFile` is a Core model. The five failure traces that went through `WhatsAppService.Log` are plain `Debug.WriteLine` now, as elsewhere in the client (Debug builds print them without the verbose switch; Release is unchanged). Move-only otherwise; check on Mobile: open an audio, a sticker and a video.

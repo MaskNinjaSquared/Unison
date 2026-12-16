@@ -181,7 +181,6 @@
     <Compile Include="Services\MediaCacheService.cs" />
     <Compile Include="Services\MediaDerivationService.cs" />
     <Compile Include="Services\UsyncGate.cs" />
-    <Compile Include="Services\WhatsApp\Contacts\AvatarFetcher.cs" />
     <Compile Include="Services\LocalSettingsService.cs" />
     <Compile Include="Services\WaWebClientVersionService.cs" />
     <Compile Include="Services\Socket\WaTransportAdapter.cs" />
@@ -198,12 +197,10 @@
     <Compile Include="Services\WhatsApp\UwpConnectionSocketSessionFactory.cs" />
     <Compile Include="Services\LidMappingPersistHost.cs" />
     <Compile Include="Services\SyncWorkloadLidMappingPersistPolicy.cs" />
-    <Compile Include="Services\WhatsApp\Contacts\ChatAvatarFetch.cs" />
     <Compile Include="Services\WhatsApp\Contacts\BridgeContactBlockActions.cs" />
     <Compile Include="Services\WhatsApp\Chats\BridgeChatAccountActions.cs" />
     <Compile Include="Services\WhatsApp\Groups\BridgeGroupWireActions.cs" />
     <Compile Include="Services\WhatsApp\Channels\BridgeChannelWireActions.cs" />
-    <Compile Include="Services\WhatsApp\Groups\BridgeGroupAvatarActions.cs" />
     <Compile Include="Services\WhatsApp\History\HistoryThumbnailMaterializer.cs" />
     <Compile Include="Services\WhatsApp\History\WinRtHistoryMessageThumbnailMaterializer.cs" />
     <Compile Include="Services\WhatsApp\History\BridgeHistoryOnDemandSocket.cs" />

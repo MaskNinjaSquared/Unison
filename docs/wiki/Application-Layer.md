@@ -79,16 +79,16 @@ Unison.WhatsAppClient/          (netstandard — portable façades)
   Abstractions/IMessageWireActions.cs
   Abstractions/IAvatarFetchActions.cs
   Abstractions/IChatAvatarFetch.cs
+  Abstractions/IAvatarSocket.cs    picture lookups; IWhatsAppSocket extends it
+  Messages/MediaAvailability.cs
+  Helpers/Contacts/AvatarFetcher.cs / ChatAvatarFetch.cs / JidResolver.cs
+  Helpers/Messages/MediaDownloadGate.cs / BaileysMediaDownload.cs
   Helpers/…                   domain policy helpers (closed batches from Core)
 
 Unison.Uwp/Services/WhatsApp/
   Messages/BridgeMessageWireActions.cs
-  Messages/MediaAvailability.cs
   Chats/BridgeChatAccountActions.cs
   Groups/BridgeGroupWireActions.cs
-  Groups/BridgeGroupAvatarActions.cs
-  Contacts/AvatarFetcher.cs
-  Contacts/ChatAvatarFetch.cs
   History/HistoryThumbnailMaterializer.cs
   History/WinRtHistoryMessageThumbnailMaterializer.cs
   Status/WinRtStatusThumbnailMaterializer.cs
