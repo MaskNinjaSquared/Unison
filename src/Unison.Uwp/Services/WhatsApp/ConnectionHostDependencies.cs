@@ -6,6 +6,8 @@
 // and goes away with the host.
 // =============================================================================
 using System;
+using Unison.Uwp.Client;
+using Unison.WhatsAppClient.Abstractions;
 using Unison.WhatsAppClient.Helpers;
 
 namespace Unison.Uwp.Services.WhatsApp
@@ -27,8 +29,16 @@ namespace Unison.Uwp.Services.WhatsApp
             ConnectionSessionHost connectionSession,
             ChatCatalogPersistenceHost catalogPersistence,
             StartupMaintenanceHost startupMaintenance,
-            OfflineReplayWireHost offlineReplayWire)
+            OfflineReplayWireHost offlineReplayWire,
+            AuthStore authStore,
+            BackgroundDisplayNamesPersistence backgroundDisplayNames,
+            ISessionStorageWipe sessionStorageWipe)
         {
+            SessionStorageWipe = sessionStorageWipe
+                ?? throw new ArgumentNullException(nameof(sessionStorageWipe));
+            AuthStore = authStore ?? throw new ArgumentNullException(nameof(authStore));
+            BackgroundDisplayNames = backgroundDisplayNames
+                ?? throw new ArgumentNullException(nameof(backgroundDisplayNames));
             OfflineReplayWire = offlineReplayWire
                 ?? throw new ArgumentNullException(nameof(offlineReplayWire));
             CatalogPersistence = catalogPersistence
@@ -84,5 +94,11 @@ namespace Unison.Uwp.Services.WhatsApp
         public InboundWireNodeOwner InboundWireNode { get; }
 
         public DecryptedMessageWireOwner DecryptedMessage { get; }
+
+        public AuthStore AuthStore { get; }
+
+        public BackgroundDisplayNamesPersistence BackgroundDisplayNames { get; }
+
+        public ISessionStorageWipe SessionStorageWipe { get; }
     }
 }

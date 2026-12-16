@@ -195,6 +195,7 @@
     <Compile Include="Services\WhatsApp\IConnectionHealthOwnerPort.cs" />
     <Compile Include="Services\WhatsApp\SocketEventHandlerWiring.cs" />
     <Compile Include="Services\WhatsApp\ConnectionHostDependencies.cs" />
+    <Compile Include="Services\WhatsApp\UwpSessionStorageWipe.cs" />
     <Compile Include="Services\WhatsApp\UwpConnectionSocketSessionFactory.cs" />
     <Compile Include="Services\WhatsApp\JidResolver.cs" />
     <Compile Include="Services\WhatsApp\LidMappingMemoryAdapter.cs" />
@@ -336,7 +337,7 @@
     <Compile Include="Services\WhatsApp\WhatsAppService.StartupPhases.cs" />
     <Compile Include="Services\WhatsApp\WhatsAppService.Identity.cs" />
     <Compile Include="Services\WhatsApp\WhatsAppService.Persistence.cs" />
-    <Compile Include="Services\WhatsApp\WhatsAppService.Receipts.cs" />
+    <Compile Include="Services\WhatsApp\OutgoingReceiptHost.cs" />
     <Compile Include="Services\WhatsApp\WhatsAppService.IncomingPump.cs" />
     <Compile Include="Services\WhatsApp\WhatsAppService.HostAdapters.cs" />
     <Compile Include="Services\WhatsApp\WhatsAppService.SessionFlagsHost.cs" />

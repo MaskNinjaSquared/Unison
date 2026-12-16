@@ -43,7 +43,7 @@ No behaviour change for users. Prep so later diffs are one cluster, not a 16k-li
 | `WhatsAppService.Identity.cs` | Canonical JID, alias LID/PN, `IResolvedNameApplyHost`, `ISelfIdentityHealHost` |
 | ~~`WhatsAppService.AppState.cs`~~ | Removed — `ForgetChatStorageHost` + `AppStateLocalHost` |
 | `WhatsAppService.Persistence.cs` | chats.json debounce, load persisted UI, suspend tail |
-| `WhatsAppService.Receipts.cs` | Receipt nodes → send state; receipt-path group metadata apply via `IGroupService` |
+| ~~`WhatsAppService.Receipts.cs`~~ | Removed — `IOutgoingReceiptHost` is the UWP `OutgoingReceiptHost` (DI) |
 | `WhatsAppService.IncomingPump.cs` | Thin ports only (~70 lines): placeholder resend, bound mutation, offline-replay host — queue/drain on DI `IncomingMessagePump` |
 | `WhatsAppService.HostAdapters.cs` | `IPostReplayMaintenanceHost`, `IBackgroundResolutionGate`, `IPostSyncMaintenanceIoHost`, `IPostMessageEnrichmentHost`, wire-owner accessors |
 | `WhatsAppService.SessionFlagsHost.cs` | Resume flag getters over `ConnectionSessionFlags` (no policy) |
@@ -237,7 +237,8 @@ hold-flag reset are `PublishInitialSyncProgressOwner` /
 `ResetFirstSyncListHoldFlagsOwner`. Catch-up banner begin+end is
 `HistoryCatchUpBannerOwner`. Socket invalidate is `InvalidateCurrentSocketOwner`.
 Server unlink notice is `NotifyServerLogoutOwner`. Hard session wipe is `ClearSessionOwner`
-(+ `RaiseSessionClearedOwner` for the UI/history notify step). QR and auth-state
+(+ `RaiseSessionClearedOwner` for the UI/history notify step); its disk / OS steps go
+through `ISessionStorageWipe` (UWP `UwpSessionStorageWipe`, DI). QR and auth-state
 socket wire are `QrCodeWireOwner` / `AuthStateWireOwner`; session-initialized /
 stream-error / connection-update wire are `SessionInitializedOwner` /
 `SocketErrorOwner` / `ConnectionUpdateOwner`; remaining inbound wire /

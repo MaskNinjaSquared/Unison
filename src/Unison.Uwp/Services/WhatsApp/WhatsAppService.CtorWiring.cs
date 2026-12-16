@@ -103,6 +103,7 @@ namespace Unison.Uwp.Services.WhatsApp
             _socketFacadeWire = wire.SocketFacade;
             _inboundWireNode = wire.InboundWireNode;
             _decryptedMessageWire = wire.DecryptedMessage;
+            _authStore = wire.AuthStore;
 
             _diagnostics = diagnostics ?? throw new ArgumentNullException(nameof(diagnostics));
             _initGate = initGate ?? throw new ArgumentNullException(nameof(initGate));
@@ -152,10 +153,6 @@ namespace Unison.Uwp.Services.WhatsApp
             _chatRows = chatRows ?? throw new ArgumentNullException(nameof(chatRows));
             _activeChat = activeChat ?? throw new ArgumentNullException(nameof(activeChat));
             _syncStatus = syncStatus ?? throw new ArgumentNullException(nameof(syncStatus));
-            _activeChatSideEffects = new ActiveChatCacheSideEffects(
-                _activeChat,
-                _chatState,
-                _syncStatus);
             _syncWork = syncWork ?? throw new ArgumentNullException(nameof(syncWork));
             _historyRequests = historyRequests ?? throw new ArgumentNullException(nameof(historyRequests));
             _catchUp = catchUp ?? throw new ArgumentNullException(nameof(catchUp));
@@ -187,40 +184,14 @@ namespace Unison.Uwp.Services.WhatsApp
                 },
                 LogContactLabelDecision);
 
-            // After JidAlias: the readers below capture the table now rather than calling back
-            // into this instance later, so the property has to be set before they are built.
-            var jidResolver = new JidResolver(JidAlias);
-            _jids = jidResolver;
-            _receipts = new ReceiptReader(jidResolver);
-            _persistedLookup = new PersistedMessageLookup(_historyMessages, jidResolver);
-            _backgroundDisplayNames = new BackgroundDisplayNamesPersistence(
-                _chatState,
-                JidAlias,
-                () => _authSlot.Current?.Me?.Id,
-                () => _authSlot.Current?.Me?.Lid,
-                (names, meId, meLid) => BackgroundDisplayNameStore.SaveAsync(names, meId, meLid),
-                _diagnostics);
+            // After JidAlias: the lookup captures the table now rather than calling back into
+            // this instance later, so the property has to be set before it is built.
+            _persistedLookup = new PersistedMessageLookup(_historyMessages, new JidResolver(JidAlias));
+            _backgroundDisplayNames = wire.BackgroundDisplayNames;
             _clearSession = new ClearSessionOwner(
                 message => Log("[WhatsAppService] " + message),
-                () => _pendingClearSessionKeyStore = _socketSlot.Current?.KeyStore,
+                wire.SessionStorageWipe,
                 () => SetSuppressReconnectToast(true),
-                () =>
-                {
-                    string clearToastError;
-                    BackgroundToastPresenter.ClearReconnectRequired(out clearToastError);
-                },
-                async () =>
-                {
-                    try
-                    {
-                        await _authStore.ClearAsync().ConfigureAwait(false);
-                    }
-                    catch (Exception ex)
-                    {
-                        Log("[WhatsAppService] Warning: early AuthStore clear failed: " +
-                            ex.Message);
-                    }
-                },
                 () => _authSlot.Current = null,
                 () =>
                 {
@@ -245,65 +216,16 @@ namespace Unison.Uwp.Services.WhatsApp
                 _sessionEstablished.CancelAndRenew,
                 startPairing => _connectionSession.SessionCleared.RunAsync(startPairing),
                 async () => await Task.Yield(),
-                async () =>
-                {
-                    try
-                    {
-                        // ClearAllAsync deletes SignalKeys on disk — never InitializeAsync
-                        // first (that cold-loads thousands of session/sender-key files and
-                        // delayed QR by ~1 minute after logout).
-                        IKeyStore keyStore = _pendingClearSessionKeyStore ?? new FileKeyStore();
-                        _pendingClearSessionKeyStore = null;
-                        await keyStore.ClearAllAsync().ConfigureAwait(false);
-                        Log("[WhatsAppService] Cleared FileKeyStore / SignalKeys.");
-                    }
-                    catch (Exception ex)
-                    {
-                        Log("[WhatsAppService] Warning: failed to clear FileKeyStore / SignalKeys: " +
-                            ex.Message);
-                    }
-                },
-                () => _authStore.ClearAsync(),
                 () =>
                 {
                     _sharedKeyStore = null;
                     _startupHost.ResetPersistedUiLoaded();
                     Interlocked.Exchange(ref _forceFreshConnectOnResume, 0);
                 },
-                async () =>
-                {
-                    try
-                    {
-                        await NoiseSessionStore.ClearAsync().ConfigureAwait(false);
-                    }
-                    catch (Exception ex)
-                    {
-                        Log("[WhatsAppService] Warning: failed to clear NoiseSessionStore: " +
-                            ex.Message);
-                    }
-                },
                 () =>
                 {
                     _sessionFlags.FatalSessionEnded = false;
                     _sessionFlags.SuppressReconnect = false;
-                },
-                () => _messageStore.WipeAllDataAsync(),
-                async () =>
-                {
-                    if (_groupRosterStore == null)
-                    {
-                        return;
-                    }
-
-                    try
-                    {
-                        await _groupRosterStore.ClearAllAsync().ConfigureAwait(false);
-                    }
-                    catch (Exception ex)
-                    {
-                        Log("[WhatsAppService] Warning: group roster wipe failed: " +
-                            ex.Message);
-                    }
                 },
                 () => _ui.RunAsync(() =>
                 {
@@ -320,19 +242,7 @@ namespace Unison.Uwp.Services.WhatsApp
                     ContactNames.Clear();
                     PhoneContactNamesByJid.Clear();
                     JidAlias.Clear();
-                }),
-                () =>
-                {
-                    try
-                    {
-                        NotificationService.Instance.ClearAll();
-                    }
-                    catch (Exception ex)
-                    {
-                        Log("[WhatsAppService] Warning: failed to clear notifications/tiles: " +
-                            ex.Message);
-                    }
-                });
+                }));
             _chatState.Chats.CollectionChanged += (s, e) => _chatRows.Invalidate();
 
             Debug.WriteLine(

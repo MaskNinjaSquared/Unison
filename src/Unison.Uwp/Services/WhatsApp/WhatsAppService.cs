@@ -110,17 +110,13 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly LidMappingStore _lidMappings;
         private readonly IConnectionSocketSessionFactory _socketSessions;
         private readonly ConnectionOpenHost _connectionOpen;
-        private AuthStore _authStore = new AuthStore();
+        private readonly AuthStore _authStore;
         private readonly IMessageStore _messageStore;
         private readonly IHistoryMessageStore _historyMessages;
         private readonly IHistoryChatPreviewStore _chatPreviews;
         private readonly IUsyncGate _usyncGate;
         private readonly AvatarFetcher _avatarFetcher;
         private readonly IMediaCache _mediaCache;
-        private readonly ReceiptReader _receipts;
-
-        /// <summary>The alias table as the Core rules read it. Built after <see cref="JidAlias"/>.</summary>
-        private readonly IJidResolver _jids;
 
         private readonly Func<IMessageWireIngress> _resolveMessages;
         private readonly Func<IChatService> _resolveChats;
@@ -266,7 +262,6 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly OfflineReplayWireHost _offlineReplayWire;
         private readonly LiveMessagePersist _liveMessages;
         private PersistedMessageLookup _persistedLookup;
-        private ActiveChatCacheSideEffects _activeChatSideEffects;
         private readonly HistoryCatchUpContinuation _catchUp;
         /// <summary>Catalogue save scheduling, row buffer and the queued-message flush.</summary>
         private readonly ChatCatalogPersistenceHost _catalogPersistence;
@@ -284,7 +279,6 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly SocketFacadeWireOwner _socketFacadeWire;
         private readonly InboundWireNodeOwner _inboundWireNode;
         private readonly DecryptedMessageWireOwner _decryptedMessageWire;
-        private IKeyStore _pendingClearSessionKeyStore;
         private int _enrichmentAwaitingListPaint;
         private ChatListInitialPaintGate _listPaintGate;
         private readonly SyncStatusChannel _syncStatus;
@@ -333,7 +327,6 @@ namespace Unison.Uwp.Services.WhatsApp
 
         /// <summary>Per-chat and full-history requests sent and still owed. Shared with <c>HistoryFacade</c>.</summary>
         private readonly HistoryOnDemandRegistry _historyRequests;
-        private readonly GroupRecipientCountCache _groupRecipientCounts = new GroupRecipientCountCache();
         // Field initializers run in declaration order, so _selfMarkers is set before it is read below.
         private readonly ISelfMarkerNaming _selfMarkers = new SelfMarkerNaming();
         private readonly ContactLabelSanitizer _contactLabels = new ContactLabelSanitizer(new SelfMarkerNaming());

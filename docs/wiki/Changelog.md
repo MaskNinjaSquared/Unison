@@ -2,6 +2,16 @@
 
 Newest first.
 
+## Phase D stage 4 — storage wipe port, one `AuthStore`, more host state to DI
+
+- `ISessionStorageWipe` (`Unison.WhatsAppClient/Abstractions`) carries the disk / OS steps of logout: credentials, Signal keys (captured from the live socket before it is disposed), Noise session, message and roster stores, reconnect toast, notifications. UWP implements it as `UwpSessionStorageWipe` (DI). `ClearSessionOwner` takes the port plus the connection / UI lambdas; step order is unchanged. Notifications are cleared through `INotificationService` instead of `NotificationService.Instance`.
+- `WhatsAppService` built its own `AuthStore` while DI registered another for `IAuthPersistence`. `AuthStore` keeps per-instance state (the unreadable-credentials guard, sender-key memory lock and last write), so there is now one DI singleton serving both.
+- `BackgroundDisplayNamesPersistence` and `ActiveChatCacheSideEffects` are DI singletons; the latter is resolved at startup right after the host, since it subscribes to `ActiveChat.Changed` in its constructor.
+- `IOutgoingReceiptHost` is `OutgoingReceiptHost` (UWP, DI) with the group recipient count cache; `WhatsAppService.Receipts.cs` is gone.
+- Dead host fields `_receipts` / `_jids` removed.
+
+No threshold or order change. Worth an on-device logout → QR → re-pair pass.
+
 ## Phase D stage 4 — `OfflineReplayWireHost` and `ReconnectHost` (netstandard)
 
 `OfflineReplayWireHost` (`Unison.WhatsAppClient/Helpers/Connection`) owns the history-sync wire owner, offline-replay release, its first-release latch and the offline-synced watchdog. `ReconnectHostAdapter` moved to WhatsAppClient as `ReconnectHost`, with `IReconnectLifecyclePort`. `IConnectionSocketControl` gained `IsTransportOpen` / `IsHandshakeComplete`. Move-only; the move-only path for the host ends here (health socket hosts are typed on the UWP socket, `ClearSessionOwner` is UWP wipe I/O). Needs an on-device pass: offline replay / FULL after offline, "Updating…" banner clear, network-drop reconnect, QR / 515.

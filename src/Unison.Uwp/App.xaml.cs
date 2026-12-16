@@ -261,7 +261,9 @@ namespace Unison.Uwp
             services.AddSingleton<IProtocolLogger>(sp => sp.GetRequiredService<SessionLoggerAdapter>());
 
             services.AddSingleton<IMediaProcessor, MediaProcessorAdapter>();
-            services.AddSingleton<IAuthPersistence>(_ => new AuthStore());
+            // One instance: it guards against writing an empty state over unreadable credentials.
+            services.AddSingleton(_ => new AuthStore());
+            services.AddSingleton<IAuthPersistence>(sp => sp.GetRequiredService<AuthStore>());
             services.AddSingleton<IKeyStore>(_ => new FileKeyStore());
             services.AddSingleton<IMessageStore, MessageStore>();
             services.AddSingleton<IPersonStore, PersonStore>();
@@ -497,6 +499,27 @@ namespace Unison.Uwp
                 sp.GetRequiredService<CurrentSocketHealthHost>(),
                 sp.GetRequiredService<ConnectionEventHub>(),
                 sp.GetRequiredService<IRuntimeDiagnostics>()));
+            services.AddSingleton<ISessionStorageWipe>(sp => new UwpSessionStorageWipe(
+                sp.GetRequiredService<AuthStore>(),
+                sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>(),
+                sp.GetRequiredService<IMessageStore>(),
+                sp.GetRequiredService<IGroupRosterStore>(),
+                sp.GetRequiredService<INotificationService>()));
+            services.AddSingleton(sp => new ActiveChatCacheSideEffects(
+                sp.GetRequiredService<ActiveChat>(),
+                sp.GetRequiredService<ChatStateStore>(),
+                sp.GetRequiredService<SyncStatusChannel>()));
+            services.AddSingleton(sp =>
+            {
+                ConnectionSlot<AuthState> auth = sp.GetRequiredService<ConnectionSlot<AuthState>>();
+                return new BackgroundDisplayNamesPersistence(
+                    sp.GetRequiredService<ChatStateStore>(),
+                    sp.GetRequiredService<JidAliasTable>(),
+                    () => auth.Current?.Me?.Id,
+                    () => auth.Current?.Me?.Lid,
+                    (names, meId, meLid) => Unison.Background.BackgroundDisplayNameStore.SaveAsync(names, meId, meLid),
+                    sp.GetRequiredService<IRuntimeDiagnostics>());
+            });
             services.AddSingleton(sp => new ConnectionHostDependencies(
                 sp.GetRequiredService<ConnectionEventHub>(),
                 sp.GetRequiredService<SessionEstablishedGate>(),
@@ -512,7 +535,10 @@ namespace Unison.Uwp
                 sp.GetRequiredService<ConnectionSessionHost>(),
                 sp.GetRequiredService<ChatCatalogPersistenceHost>(),
                 sp.GetRequiredService<StartupMaintenanceHost>(),
-                sp.GetRequiredService<OfflineReplayWireHost>()));
+                sp.GetRequiredService<OfflineReplayWireHost>(),
+                sp.GetRequiredService<AuthStore>(),
+                sp.GetRequiredService<BackgroundDisplayNamesPersistence>(),
+                sp.GetRequiredService<ISessionStorageWipe>()));
             services.AddSingleton(sp => new OfflineReplayWireHost(
                 () => sp.GetRequiredService<IHistoryWireIngress>(),
                 () => sp.GetRequiredService<IMessageWireIngress>(),
@@ -922,8 +948,9 @@ namespace Unison.Uwp
                 sp.GetRequiredService<IMediaSocketDownload>()));
             services.AddSingleton<IMessageWireActions>(sp => new BridgeMessageWireActions(
                 sp.GetRequiredService<UwpSessionProvider>()));
-            services.AddSingleton<IOutgoingReceiptHost>(
-                sp => sp.GetRequiredService<WhatsAppService>());
+            services.AddSingleton<IOutgoingReceiptHost>(sp => new OutgoingReceiptHost(
+                sp.GetRequiredService<JidAliasTable>(),
+                sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>()));
             services.AddSingleton<IBoundMutationGate>(
                 sp => sp.GetRequiredService<WhatsAppService>());
             services.AddSingleton(sp => sp.GetRequiredService<ChatCatalogPersistenceHost>().OfflineReplayFlush);
@@ -1388,6 +1415,8 @@ namespace Unison.Uwp
             Services = services.BuildServiceProvider(validateScopes: true);
             var runtimeDiagnostics = Services.GetRequiredService<IRuntimeDiagnostics>();
             var whatsAppImpl = Services.GetRequiredService<WhatsAppService>();
+            // Subscribes to ActiveChat.Changed in its ctor; must exist before the first chat opens.
+            Services.GetRequiredService<ActiveChatCacheSideEffects>();
             // The root frame was built on the UI thread, so its dispatcher is the one the client
             // has to marshal onto. Done here rather than from a page's Loaded so the client is
             // never without one: whichever surface happens to come up first, the container is
