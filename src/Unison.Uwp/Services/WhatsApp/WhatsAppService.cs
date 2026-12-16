@@ -207,7 +207,6 @@ namespace Unison.Uwp.Services.WhatsApp
 
         private readonly SyncWorkGate _syncWork;
         private readonly OfflineReplayWireHost _offlineReplayWire;
-        private readonly LiveMessagePersist _liveMessages;
         private PersistedMessageLookup _persistedLookup;
         /// <summary>Catalogue save scheduling, row buffer and the queued-message flush.</summary>
         private readonly ChatCatalogPersistenceHost _catalogPersistence;
@@ -313,7 +312,6 @@ namespace Unison.Uwp.Services.WhatsApp
             Func<IHistoryWireIngress> resolveHistory = null,
             Func<IDeferredAvatarResolution> resolveDeferredAvatars = null,
             IncomingMessagePump incomingPump = null,
-            LiveMessagePersist liveMessages = null,
             IRuntimeDiagnostics diagnostics = null,
             InitGateOwner initGate = null,
             ConnectionSessionFlags sessionFlags = null,
@@ -323,7 +321,7 @@ namespace Unison.Uwp.Services.WhatsApp
         {
             return new WhatsAppService(
                 chatState, chatRows, activeChat, syncStatus, syncWork, historyMessages, chatPreviews, usyncGate, jidAlias, displayNames, historyRequests,
-                productPolicy, selfProfile, messageStore, systemInfo, ui, lidMappings, socketSessions, appMemory, localSettings, resolveContacts, resolveMessages, resolveChats, resolveGroups, resolveHistory, resolveDeferredAvatars, incomingPump, liveMessages, diagnostics, initGate, sessionFlags, socketSlot, authSlot, wire);
+                productPolicy, selfProfile, messageStore, systemInfo, ui, lidMappings, socketSessions, appMemory, localSettings, resolveContacts, resolveMessages, resolveChats, resolveGroups, resolveHistory, resolveDeferredAvatars, incomingPump, diagnostics, initGate, sessionFlags, socketSlot, authSlot, wire);
         }
 
         /// <summary>
@@ -332,20 +330,6 @@ namespace Unison.Uwp.Services.WhatsApp
         public void StartDeferredStartupMaintenance() =>
             _startupHost.StartDeferredStartupMaintenance();
 
-        /// <summary>
-        /// Saves a single message to disk (call after the timeline store accepted it).
-        /// </summary>
-        public async Task SaveMessageAsync(string chatJid, ChatMessage message)
-        {
-            try
-            {
-                await _liveMessages.PersistAsync(NormalizeJid(chatJid), new[] { message });
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[WhatsAppService] Failed to save message: {ex.Message}");
-            }
-        }
 
 
 

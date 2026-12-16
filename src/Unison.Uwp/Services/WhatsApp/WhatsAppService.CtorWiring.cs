@@ -64,7 +64,6 @@ namespace Unison.Uwp.Services.WhatsApp
             Func<IHistoryWireIngress> resolveHistory = null,
             Func<IDeferredAvatarResolution> resolveDeferredAvatars = null,
             IncomingMessagePump incomingPump = null,
-            LiveMessagePersist liveMessages = null,
             IRuntimeDiagnostics diagnostics = null,
             InitGateOwner initGate = null,
             ConnectionSessionFlags sessionFlags = null,
@@ -141,7 +140,6 @@ namespace Unison.Uwp.Services.WhatsApp
             _selfProfile = selfProfile ?? throw new ArgumentNullException(nameof(selfProfile));
             _startupHost.BindSelfProfile(_selfAccount.ReadProfileAccount, _selfAccount.IsOwnPhoneEchoLabel);
             _historyMessages = historyMessages ?? throw new ArgumentNullException(nameof(historyMessages));
-            _liveMessages = liveMessages ?? new LiveMessagePersist(_historyMessages);
             _chatPreviews = chatPreviews ?? throw new ArgumentNullException(nameof(chatPreviews));
             _usyncGate = usyncGate ?? throw new ArgumentNullException(nameof(usyncGate));
             JidAlias = jidAlias ?? throw new ArgumentNullException(nameof(jidAlias));

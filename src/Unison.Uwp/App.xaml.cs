@@ -797,7 +797,6 @@ namespace Unison.Uwp
                 () => sp.GetRequiredService<IHistoryWireIngress>(),
                 () => sp.GetRequiredService<IDeferredAvatarResolution>(),
                 sp.GetRequiredService<IncomingMessagePump>(),
-                sp.GetRequiredService<LiveMessagePersist>(),
                 sp.GetRequiredService<IRuntimeDiagnostics>(),
                 sp.GetRequiredService<InitGateOwner>(),
                 sp.GetRequiredService<ConnectionSessionFlags>(),

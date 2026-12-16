@@ -2,6 +2,10 @@
 
 Newest first.
 
+## WhatsAppService drops dead SaveMessageAsync
+
+`SaveMessageAsync` had no callers (live writes go through `LiveMessagePersist` from the façades / outgoing owner). Removed with the service's `LiveMessagePersist` dependency.
+
 ## Store warm-up leaves WhatsAppService
 
 Person / group-roster / chat store warm moved to `Unison.Persistence/CatalogStoreWarmup` (Core contracts only), started by the App right after the client is built. The service drops the three store dependencies.
