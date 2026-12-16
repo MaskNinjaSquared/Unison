@@ -25,6 +25,9 @@ await holds.WaitAsync(UiWorkKind.SilentNames, cancellationToken);
 | `GroupMetadata` | timeline | 12 s |
 | `SilentNames` | offline-tip | 20 s |
 | `AliasFollowUp` | timeline | 20 s |
+| `AvatarBatch` | timeline | 12 s |
+
+`AvatarBatch` is the background picture batch (`ChatAvatarPolicy.RetrieveBatchAsync`), checked before each fetch. It waits in place rather than going through `SyncWorkGate` / `IDeferredAvatarResolution`: that retry is capped per tier and switched off on the lowest one, so deferring on every chat open would drop the rest of the batch. The opening chat's own picture (`RequestRefresh`) never waits on it.
 
 Every kind polls at 40 ms. Time is measured with `Stopwatch`, never wall clock.
 

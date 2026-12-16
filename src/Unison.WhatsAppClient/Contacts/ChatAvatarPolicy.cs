@@ -24,6 +24,7 @@ using Unison.Core.Contracts;
 using Unison.Core.Contracts.Tuning;
 using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Helpers;
+using Unison.Core.Helpers.Ui;
 using Unison.Core.Models;
 using Unison.Core.State;
 using Unison.WhatsAppClient.Abstractions;
@@ -50,6 +51,7 @@ namespace Unison.WhatsAppClient.Contacts
         private readonly IChatCatalogPersistence _catalog;
         private readonly IJidResolver _jids;
         private readonly IChatAvatarFetch _fetch;
+        private readonly IUiWorkHolds _uiHolds;
         private readonly IRuntimeDiagnostics _diagnostics;
 
         private readonly object _requestLock = new object();
@@ -74,8 +76,10 @@ namespace Unison.WhatsAppClient.Contacts
             ISyncLoadMode loadMode,
             IEnrichmentTuning tuning,
             InitialSyncProgressState initialSync,
+            IUiWorkHolds uiHolds,
             IRuntimeDiagnostics diagnostics = null)
         {
+            _uiHolds = uiHolds ?? throw new ArgumentNullException(nameof(uiHolds));
             _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
             _loadMode = loadMode ?? throw new ArgumentNullException(nameof(loadMode));
             _tuning = tuning ?? throw new ArgumentNullException(nameof(tuning));
@@ -135,9 +139,13 @@ namespace Unison.WhatsAppClient.Contacts
 
             bool anyUpdated = false;
             int fetched = 0;
+            IUiWaitRun holds = _uiHolds.BeginRun("avatar-batch");
             foreach (var chat in batch)
             {
                 if (token.IsCancellationRequested) break;
+
+                // An opening chat's own picture goes through RequestRefresh and never waits here.
+                if (await holds.WaitAsync(UiWorkKind.AvatarBatch, token) == UiWaitOutcome.Cancelled) break;
 
                 try
                 {

@@ -56,6 +56,22 @@ public class UiWorkHoldPolicyTests
         Assert.Equal(expected, UiWorkHoldPolicy.Describe(UiWorkKind.AliasFollowUp, s));
     }
 
+    [Theory]
+    [MemberData(nameof(AllSnapshots))]
+    public void Avatar_batch_waits_only_on_a_chat_opening(int mask)
+    {
+        UiHoldSnapshot s = FromMask(mask);
+        string expected = s.TimelineHeld ? "timeline" : null;
+
+        Assert.Equal(expected, UiWorkHoldPolicy.Describe(UiWorkKind.AvatarBatch, s));
+    }
+
+    [Fact]
+    public void Avatar_batch_gives_up_waiting_at_the_timeline_ceiling()
+    {
+        Assert.Equal(ChatTimelineOpenPriority.TimelineHoldWaitMax, UiWorkHoldPolicy.BudgetFor(UiWorkKind.AvatarBatch).MaxWait);
+    }
+
     [Fact]
     public void Budgets_keep_former_ceilings_and_cap_silent_work()
     {

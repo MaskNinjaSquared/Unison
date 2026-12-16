@@ -26,6 +26,12 @@ namespace Unison.Core.Helpers.Ui
 
         /// <summary>Alias follow-up (avatar collect, deduper) after alias imports.</summary>
         AliasFollowUp,
+
+        /// <summary>
+        /// Background picture batch (ChatAvatarPolicy). Pauses in place for a chat open
+        /// instead of deferring: the deferred retry is capped, and off on the lowest tier.
+        /// </summary>
+        AvatarBatch,
     }
 
     /// <summary>What every gate says at one instant.</summary>
@@ -88,6 +94,7 @@ namespace Unison.Core.Helpers.Ui
                     return new UiWaitBudget(Poll, TimeSpan.FromMilliseconds(8000));
                 case UiWorkKind.GroupListing:
                 case UiWorkKind.GroupMetadata:
+                case UiWorkKind.AvatarBatch:
                     return new UiWaitBudget(Poll, TimeSpan.FromMilliseconds(12000));
                 default:
                     return new UiWaitBudget(Poll, TimeSpan.FromMilliseconds(20000));
@@ -124,6 +131,7 @@ namespace Unison.Core.Helpers.Ui
 
                 case UiWorkKind.GroupMetadata:
                 case UiWorkKind.AliasFollowUp:
+                case UiWorkKind.AvatarBatch:
                     // Alias follow-up yields (re-arms) on offline-tip instead of waiting; it only
                     // waits out a chat-open timeline paint here.
                     return s.TimelineHeld ? "timeline" : null;

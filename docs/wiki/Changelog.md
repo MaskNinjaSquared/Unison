@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Background picture batch yields to chat open
+
+`ChatAvatarPolicy`'s background batch now waits on the new `UiWorkKind.AvatarBatch` (timeline gate, 12 s ceiling, sticky per batch) before each fetch, so CDN traffic stops competing with a chat's first paint. It pauses in place instead of deferring, because the deferred-avatar retry is capped and disabled on the lowest tier. Visible requests, including the opening chat's own picture, are unchanged. Behaviour change; check on Mobile: open chats while the "Carregando fotos" batch runs.
+
 ## Phase D stage 4 — storage wipe port, one `AuthStore`, more host state to DI
 
 - `ISessionStorageWipe` (`Unison.WhatsAppClient/Abstractions`) carries the disk / OS steps of logout: credentials, Signal keys (captured from the live socket before it is disposed), Noise session, message and roster stores, reconnect toast, notifications. UWP implements it as `UwpSessionStorageWipe` (DI). `ClearSessionOwner` takes the port plus the connection / UI lambdas; step order is unchanged. Notifications are cleared through `INotificationService` instead of `NotificationService.Instance`.
