@@ -101,6 +101,7 @@ namespace Unison.Uwp.Services.WhatsApp
             _decryptedMessageWire = wire.DecryptedMessage;
             _authStore = wire.AuthStore;
             _quietWaits = wire.QuietWaits;
+            _selfAccount = wire.SelfAccount;
             _postSyncIo = wire.PostSyncIo;
 
             _diagnostics = diagnostics ?? throw new ArgumentNullException(nameof(diagnostics));
@@ -156,7 +157,7 @@ namespace Unison.Uwp.Services.WhatsApp
             _productPolicy = productPolicy ?? throw new ArgumentNullException(nameof(productPolicy));
             _ = startupMaintenance;
             _selfProfile = selfProfile ?? throw new ArgumentNullException(nameof(selfProfile));
-            _startupHost.BindSelfProfile(ReadSelfProfileAccount, IsOwnPhoneEchoLabel);
+            _startupHost.BindSelfProfile(_selfAccount.ReadProfileAccount, _selfAccount.IsOwnPhoneEchoLabel);
             _historyMessages = historyMessages ?? throw new ArgumentNullException(nameof(historyMessages));
             _liveMessages = liveMessages ?? new LiveMessagePersist(_historyMessages);
             _chatPreviews = chatPreviews ?? throw new ArgumentNullException(nameof(chatPreviews));

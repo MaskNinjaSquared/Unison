@@ -2,6 +2,10 @@
 
 Newest first.
 
+## SelfAccountReader leaves WhatsAppService
+
+Account snapshot, phone digits and own-number echo check moved to `Unison.WhatsAppClient/Helpers/Contacts/SelfAccountReader` (DI singleton over the auth slot + `ISelfMarkerNaming`). The service no longer builds its own `SelfMarkerNaming`; `CurrentUserPhone` forwards.
+
 ## Post-sync maintenance hosts leave WhatsAppService
 
 The three post-sync ports that schedule each other (`IPostSyncMaintenanceIoHost`, `IPostReplayMaintenanceHost`, `IPostMessageEnrichmentHost`) are one owner, `PostSyncMaintenanceIo`, in `Unison.WhatsAppClient/Helpers/Connection`. It also owns the "waiting for list paint" latch and its `ChatListInitialPaintGate.Released` handler. The post-replay quiet wait and delayed-bulk decision come from `PostReplayMaintenanceCoordinator` as delegates, so WhatsAppClient takes no product type; façades are resolved lazily. `StartupMaintenanceHost` gets it as its post-sync I/O instead of the client. Same journal events and the same order (messages first, then names / groups / avatars). `WhatsAppService.HostAdapters.cs` keeps only the wire-owner accessors. Check on the device: cold start with offline messages; names, groups and avatars still fill in after the list paints.

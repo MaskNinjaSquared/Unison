@@ -550,7 +550,11 @@ namespace Unison.Uwp
                 sp.GetRequiredService<BackgroundDisplayNamesPersistence>(),
                 sp.GetRequiredService<ISessionStorageWipe>(),
                 sp.GetRequiredService<StartupQuietWaits>(),
-                sp.GetRequiredService<PostSyncMaintenanceIo>()));
+                sp.GetRequiredService<PostSyncMaintenanceIo>(),
+                sp.GetRequiredService<SelfAccountReader>()));
+            services.AddSingleton(sp => new SelfAccountReader(
+                sp.GetRequiredService<ConnectionSlot<AuthState>>(),
+                sp.GetRequiredService<ISelfMarkerNaming>()));
             services.AddSingleton(sp => new PostSyncMaintenanceIo(
                 new PostSyncMaintenanceIo.ReplayPolicy
                 {

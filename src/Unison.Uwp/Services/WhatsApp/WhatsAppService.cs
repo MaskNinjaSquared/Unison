@@ -317,8 +317,7 @@ namespace Unison.Uwp.Services.WhatsApp
 
         /// <summary>Per-chat and full-history requests sent and still owed. Shared with <c>HistoryFacade</c>.</summary>
         private readonly HistoryOnDemandRegistry _historyRequests;
-        // Field initializers run in declaration order, so _selfMarkers is set before it is read below.
-        private readonly ISelfMarkerNaming _selfMarkers = new SelfMarkerNaming();
+        private readonly SelfAccountReader _selfAccount;
         private readonly ContactLabelSanitizer _contactLabels = new ContactLabelSanitizer(new SelfMarkerNaming());
         private readonly ContactDisplayNames _displayNames;
 
@@ -326,37 +325,8 @@ namespace Unison.Uwp.Services.WhatsApp
 
         private string CurrentUserName => _selfProfile.Name;
 
-        private SelfProfileAccount ReadSelfProfileAccount()
-        {
-            var me = _authSlot.Current?.Me;
-            if (me == null)
-            {
-                return null;
-            }
-
-            return new SelfProfileAccount
-            {
-                Id = me.Id,
-                Lid = me.Lid,
-                CredentialsName = NormalizeSelfNameCandidate(me.Name, NormalizeJid(me.Id), NormalizeJid(me.Lid)),
-            Phone = CurrentUserPhone,
-                AvatarUrl = me.AvatarUrl
-            };
-        }
-
         /// <summary>Account phone digits ? UI placeholder when the push name is unknown.</summary>
-        public string CurrentUserPhone
-        {
-            get
-            {
-                if (!string.IsNullOrWhiteSpace(_authSlot.Current?.Me?.Phone))
-                {
-                    return _authSlot.Current.Me.Phone;
-                }
-
-                return JidHelper.TryPhoneFromJid(_authSlot.Current?.Me?.Id);
-            }
-        }
+        public string CurrentUserPhone => _selfAccount.Phone;
 
         public string CurrentConnectionStatus
         {
@@ -455,14 +425,6 @@ namespace Unison.Uwp.Services.WhatsApp
                 _authSlot.Current == null,
                 _authSlot.Current != null && _authSlot.Current.Registered);
 
-        private string NormalizeSelfNameCandidate(string candidate, string canonical, string normalized) =>
-            SelfNameCandidate.Normalize(candidate, canonical, normalized, _selfMarkers);
-
-        private bool IsOwnPhoneEchoLabel(string label)
-        {
-            var me = _authSlot.Current?.Me;
-            return me != null && SelfNameCandidate.IsOwnPhoneEcho(label, me.Id, me.Lid, _selfMarkers);
-        }
 
 
     }
