@@ -781,10 +781,16 @@ namespace Unison.Uwp
                 sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>(),
                 sp.GetRequiredService<ConnectionSlot<AuthState>>(),
                 sp.GetRequiredService<ConnectionHostDependencies>()));
-            // The send flow lives on MessageFacade; the timeline caches and the socket it writes
-            // through are still the client's, reached only through this narrow port.
-            services.AddSingleton<IOutgoingMessageHost>(
-                sp => sp.GetRequiredService<WhatsAppService>());
+            // The send flow lives on MessageFacade; only ensure-connected still goes through the client.
+            services.AddSingleton<IOutgoingMessageHost>(sp => new OutgoingMessageOwner(
+                () => sp.GetRequiredService<IConnectionEnsureHost>(),
+                sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>(),
+                sp.GetRequiredService<LiveMessagePersist>(),
+                sp.GetRequiredService<ChatCatalogPersistenceHost>(),
+                sp.GetRequiredService<ConnectionSessionHost>(),
+                sp.GetRequiredService<ConnectionEventHub>(),
+                sp.GetRequiredService<SendDiagnosticsCounters>(),
+                sp.GetRequiredService<IRuntimeDiagnostics>()));
             // Asking "is this the same person?" no longer means naming the client.
             services.AddSingleton<IJidResolver>(
                 sp => new JidResolver(sp.GetRequiredService<JidAliasTable>()));

@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Outgoing message host leaves WhatsAppService
+
+`WhatsAppService.OutgoingHost.cs` is gone. `IOutgoingMessageHost` is `OutgoingMessageOwner` in `Unison.WhatsAppClient/Helpers/Messages`, a DI singleton over the socket slot, `LiveMessagePersist`, `ChatCatalogPersistenceHost` (outbox queue + debounced save), `ConnectionSessionHost.InvalidateSocket`, `ConnectionEventHub`, `SendDiagnosticsCounters` and diagnostics. Ensure-connected still goes through the client (`IConnectionEnsureHost`, resolved lazily); reconnect is unchanged. Same send journal lines (`text-attempt`, `text-accepted`, `text-failed`, `text-transport-attempt-failed`). Check on the device: 1:1 and group text, an image, an audio and a document; send while offline then reconnect.
+
 ## Send diagnostics counters leave WhatsAppService
 
 The six send counters (attempt / success / failure and their last UTC stamps) are `SendDiagnosticsCounters` in `Unison.WhatsAppClient/Helpers/Diagnostics`, a DI singleton. The send host records through it and the runtime snapshot reads it; same snapshot fields. `SendDiagnosticsCountersTests` cover the never state and per-slot stamps.

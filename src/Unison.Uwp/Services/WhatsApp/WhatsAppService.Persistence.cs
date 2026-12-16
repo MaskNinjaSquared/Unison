@@ -21,16 +21,6 @@ namespace Unison.Uwp.Services.WhatsApp
         public Task LoadPersistedUiStateAsync() =>
             _startupHost.LoadPersistedUiStateAsync();
 
-        private void QueueOfflineReplayMessageForPersist(string jid, ChatMessage message)
-        {
-            if (message == null || string.IsNullOrWhiteSpace(jid))
-            {
-                return;
-            }
-
-            _offlineReplayFlush.Enqueue(jid, new[] { message }, DateTime.UtcNow, true);
-        }
-
         /// <summary>
         /// Persists current chats and contact metadata to disk.
         /// </summary>
