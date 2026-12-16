@@ -7,19 +7,19 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using Windows.Storage;
 using Newtonsoft.Json;
 using Proto;
 using Unison.Baileys.Protocol;
 using Unison.Baileys.Crypto;
-using Unison.Uwp.Services;
+using Unison.Core.Contracts;
+using Unison.WhatsAppClient.Helpers.KeyStoreFiles;
 
 using Unison.Baileys.Client;
 
-namespace Unison.Uwp.Client
+namespace Unison.WhatsAppClient.Helpers
 {
     /// <summary>
-    /// File-based implementation of IKeyStore using UWP LocalFolder.
+    /// File-based implementation of IKeyStore under <see cref="IAppDataPaths.LocalFolderPath"/>/SignalKeys.
     /// Stores sessions, pre-keys, sender-keys, and account info in JSON files.
     /// Based on Baileys' useMultiFileAuthState pattern.
     /// </summary>
@@ -37,14 +37,20 @@ namespace Unison.Uwp.Client
         private const string PREKEYS_DELTA_FILE = "prekeys-delta.jsonl";
         private const string TC_TOKENS_CACHE_FILE = "tctokens-cache.json";
         private const string TC_TOKENS_DELTA_FILE = "tctokens-delta.jsonl";
+        private const string TEMP_SUFFIX = ".tmp";
 
-        private StorageFolder _rootFolder;
-        private StorageFolder _sessionsFolder;
-        private StorageFolder _prekeysFolder;
-        private StorageFolder _senderKeysFolder;
-        private StorageFolder _tcTokensFolder;
-        private StorageFolder _appStateSyncKeysFolder;
-        private StorageFolder _appStateSyncStateFolder;
+        private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
+
+        private readonly IAppDataPaths _paths;
+        private readonly IRuntimeDiagnostics _diagnostics;
+
+        private string _rootFolder;
+        private string _sessionsFolder;
+        private string _prekeysFolder;
+        private string _senderKeysFolder;
+        private string _tcTokensFolder;
+        private string _appStateSyncKeysFolder;
+        private string _appStateSyncStateFolder;
 
         // In-memory cache for performance
         private readonly ConcurrentDictionary<string, byte[]> _sessionCache = new ConcurrentDictionary<string, byte[]>();
@@ -79,9 +85,15 @@ namespace Unison.Uwp.Client
         private bool _fullInitialized = false;
         private bool _initialized = false;
 
+        public FileKeyStore(IAppDataPaths paths, IRuntimeDiagnostics diagnostics)
+        {
+            _paths = paths ?? throw new ArgumentNullException(nameof(paths));
+            _diagnostics = diagnostics ?? throw new ArgumentNullException(nameof(diagnostics));
+        }
+
         /// <summary>
         /// Initializes all key caches. Most callers can use this compatibility path;
-        /// SocketClient uses InitializeCriticalAsync so the network can start earlier.
+        /// the live session uses InitializeCriticalAsync so the network can start earlier.
         /// </summary>
         public async Task InitializeAsync()
         {
@@ -111,14 +123,7 @@ namespace Unison.Uwp.Client
 
                 var epoch = Volatile.Read(ref _storeEpoch);
                 var started = Stopwatch.StartNew();
-                var localFolder = ApplicationData.Current.LocalFolder;
-                _rootFolder = await localFolder.CreateFolderAsync(ROOT_FOLDER, CreationCollisionOption.OpenIfExists);
-                _sessionsFolder = await _rootFolder.CreateFolderAsync(SESSIONS_FOLDER, CreationCollisionOption.OpenIfExists);
-                _prekeysFolder = await _rootFolder.CreateFolderAsync(PREKEYS_FOLDER, CreationCollisionOption.OpenIfExists);
-                _senderKeysFolder = await _rootFolder.CreateFolderAsync(SENDER_KEYS_FOLDER, CreationCollisionOption.OpenIfExists);
-                _tcTokensFolder = await _rootFolder.CreateFolderAsync(TC_TOKENS_FOLDER, CreationCollisionOption.OpenIfExists);
-                _appStateSyncKeysFolder = await _rootFolder.CreateFolderAsync(APP_STATE_SYNC_KEYS_FOLDER, CreationCollisionOption.OpenIfExists);
-                _appStateSyncStateFolder = await _rootFolder.CreateFolderAsync(APP_STATE_SYNC_STATE_FOLDER, CreationCollisionOption.OpenIfExists);
+                BindFolderTree();
 
                 await Task.WhenAll(
                     LoadSessionsIntoCacheAsync(),
@@ -135,7 +140,7 @@ namespace Unison.Uwp.Client
                 _initialized = true;
                 _criticalInitialized = true;
 
-                RuntimeDiagnosticsService.Instance.Write(
+                _diagnostics.Write(
                     "connection",
                     "key-store-critical-loaded",
                     "milliseconds=" + started.ElapsedMilliseconds +
@@ -200,7 +205,7 @@ namespace Unison.Uwp.Client
             }
 
             _fullInitialized = true;
-            RuntimeDiagnosticsService.Instance.Write(
+            _diagnostics.Write(
                 "connection",
                 "key-store-secondary-warmed",
                 "milliseconds=" + started.ElapsedMilliseconds +
@@ -212,9 +217,9 @@ namespace Unison.Uwp.Client
         }
 
         private async Task LoadJsonFilesBatchedAsync(
-            StorageFolder folder,
+            string folder,
             string category,
-            Func<StorageFile, Task> loadFileAsync)
+            Func<string, Task> loadFileAsync)
         {
             if (folder == null || loadFileAsync == null)
             {
@@ -222,8 +227,8 @@ namespace Unison.Uwp.Client
             }
 
             var started = Stopwatch.StartNew();
-            var files = (await folder.GetFilesAsync())
-                .Where(file => string.Equals(file.FileType, ".json", StringComparison.OrdinalIgnoreCase))
+            var files = Directory.GetFiles(folder)
+                .Where(file => string.Equals(Path.GetExtension(file), ".json", StringComparison.OrdinalIgnoreCase))
                 .ToList();
 
             for (int offset = 0; offset < files.Count; offset += KEY_LOAD_BATCH_SIZE)
@@ -238,7 +243,7 @@ namespace Unison.Uwp.Client
                 await Task.WhenAll(batch);
             }
 
-            RuntimeDiagnosticsService.Instance.Write(
+            _diagnostics.Write(
                 "connection",
                 "key-store-folder-loaded",
                 "category=" + category +
@@ -254,11 +259,10 @@ namespace Unison.Uwp.Client
 
             try
             {
-                var localFolder = ApplicationData.Current.LocalFolder;
-                var existingRoot = await localFolder.TryGetItemAsync(ROOT_FOLDER) as StorageFolder;
-                if (existingRoot != null)
+                string existingRoot = Path.Combine(_paths.LocalFolderPath, ROOT_FOLDER);
+                if (Directory.Exists(existingRoot))
                 {
-                    await existingRoot.DeleteAsync(StorageDeleteOption.PermanentDelete);
+                    Directory.Delete(existingRoot, recursive: true);
                     Debug.WriteLine("[KeyStore] Deleted SignalKeys root folder");
                 }
             }
@@ -324,7 +328,7 @@ namespace Unison.Uwp.Client
             _appStateCollectionStateCache.Clear();
             _accountCache = null;
 
-            RuntimeDiagnosticsService.Instance.Write(
+            _diagnostics.Write(
                 "connection",
                 "key-store-cleared",
                 "sessions=0; prekeys=0; senderKeys=0");
@@ -341,21 +345,7 @@ namespace Unison.Uwp.Client
             await _initializeLock.WaitAsync().ConfigureAwait(false);
             try
             {
-                var localFolder = ApplicationData.Current.LocalFolder;
-                _rootFolder = await localFolder.CreateFolderAsync(
-                    ROOT_FOLDER, CreationCollisionOption.OpenIfExists);
-                _sessionsFolder = await _rootFolder.CreateFolderAsync(
-                    SESSIONS_FOLDER, CreationCollisionOption.OpenIfExists);
-                _prekeysFolder = await _rootFolder.CreateFolderAsync(
-                    PREKEYS_FOLDER, CreationCollisionOption.OpenIfExists);
-                _senderKeysFolder = await _rootFolder.CreateFolderAsync(
-                    SENDER_KEYS_FOLDER, CreationCollisionOption.OpenIfExists);
-                _tcTokensFolder = await _rootFolder.CreateFolderAsync(
-                    TC_TOKENS_FOLDER, CreationCollisionOption.OpenIfExists);
-                _appStateSyncKeysFolder = await _rootFolder.CreateFolderAsync(
-                    APP_STATE_SYNC_KEYS_FOLDER, CreationCollisionOption.OpenIfExists);
-                _appStateSyncStateFolder = await _rootFolder.CreateFolderAsync(
-                    APP_STATE_SYNC_STATE_FOLDER, CreationCollisionOption.OpenIfExists);
+                BindFolderTree();
 
                 _initialized = true;
                 _criticalInitialized = true;
@@ -364,6 +354,87 @@ namespace Unison.Uwp.Client
             finally
             {
                 _initializeLock.Release();
+            }
+        }
+
+        private void BindFolderTree()
+        {
+            string root = Path.Combine(_paths.LocalFolderPath, ROOT_FOLDER);
+            _rootFolder = CreateFolder(root);
+            _sessionsFolder = CreateFolder(Path.Combine(root, SESSIONS_FOLDER));
+            _prekeysFolder = CreateFolder(Path.Combine(root, PREKEYS_FOLDER));
+            _senderKeysFolder = CreateFolder(Path.Combine(root, SENDER_KEYS_FOLDER));
+            _tcTokensFolder = CreateFolder(Path.Combine(root, TC_TOKENS_FOLDER));
+            _appStateSyncKeysFolder = CreateFolder(Path.Combine(root, APP_STATE_SYNC_KEYS_FOLDER));
+            _appStateSyncStateFolder = CreateFolder(Path.Combine(root, APP_STATE_SYNC_STATE_FOLDER));
+        }
+
+        private static string CreateFolder(string path)
+        {
+            Directory.CreateDirectory(path);
+            return path;
+        }
+
+        /// <summary>Path of <paramref name="name"/> in <paramref name="folder"/> when the file exists.</summary>
+        private static string TryGetFile(string folder, string name)
+        {
+            string path = Path.Combine(folder, name);
+            return File.Exists(path) ? path : null;
+        }
+
+        private static async Task<string> ReadTextAsync(string path)
+        {
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true))
+            using (var reader = new StreamReader(stream, Utf8NoBom, detectEncodingFromByteOrderMarks: true))
+            {
+                return await reader.ReadToEndAsync().ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>
+        /// Writes beside the target and swaps it in, so a process killed mid-write leaves the
+        /// previous key file rather than a truncated one. Refuses "{}": no key file is an empty
+        /// object, and that is what a type with stripped .NET Native metadata serializes to.
+        /// </summary>
+        private static async Task WriteFileAtomicAsync(string path, string text)
+        {
+            if (text == null || text.Trim() == "{}")
+            {
+                throw new InvalidOperationException("Refusing to write an empty key file: " + Path.GetFileName(path));
+            }
+
+            string temp = path + TEMP_SUFFIX;
+            var bytes = Utf8NoBom.GetBytes(text);
+            using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, useAsync: true))
+            {
+                await stream.WriteAsync(bytes, 0, bytes.Length).ConfigureAwait(false);
+                await stream.FlushAsync().ConfigureAwait(false);
+            }
+
+            if (!File.Exists(path))
+            {
+                File.Move(temp, path);
+                return;
+            }
+
+            try
+            {
+                File.Replace(temp, path, null);
+            }
+            catch (Exception ex) when (ex is PlatformNotSupportedException || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                File.Copy(temp, path, overwrite: true);
+                File.Delete(temp);
+            }
+        }
+
+        private static async Task AppendTextAsync(string path, string text)
+        {
+            var bytes = Utf8NoBom.GetBytes(text ?? string.Empty);
+            using (var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.None, 4096, useAsync: true))
+            {
+                await stream.WriteAsync(bytes, 0, bytes.Length).ConfigureAwait(false);
+                await stream.FlushAsync().ConfigureAwait(false);
             }
         }
 
@@ -392,10 +463,10 @@ namespace Unison.Uwp.Client
             try
             {
                 var fileName = $"{SanitizeFileName(jid)}.json";
-                var file = await _sessionsFolder.TryGetItemAsync(fileName) as StorageFile;
+                var file = TryGetFile(_sessionsFolder, fileName);
                 if (file == null) return null;
 
-                var json = await FileIO.ReadTextAsync(file);
+                var json = await ReadTextAsync(file);
                 var data = JsonConvert.DeserializeObject<SessionFileData>(json);
                 if (data?.SessionData != null)
                 {
@@ -427,7 +498,7 @@ namespace Unison.Uwp.Client
             try
             {
                 var fileName = $"{SanitizeFileName(jid)}.json";
-                var file = await _sessionsFolder.CreateFileAsync(fileName, CreationCollisionOption.ReplaceExisting);
+                var file = Path.Combine(_sessionsFolder, fileName);
                 var fileData = new SessionFileData
                 {
                     Jid = jid,
@@ -435,7 +506,7 @@ namespace Unison.Uwp.Client
                     UpdatedAt = DateTimeOffset.UtcNow
                 };
                 var json = JsonConvert.SerializeObject(fileData, Formatting.Indented);
-                await FileIO.WriteTextAsync(file, json);
+                await WriteFileAtomicAsync(file, json);
                 Debug.WriteLine($"[KeyStore] Saved session for {jid}");
             }
             catch (Exception ex)
@@ -459,10 +530,10 @@ namespace Unison.Uwp.Client
             try
             {
                 var fileName = $"{SanitizeFileName(jid)}.json";
-                var file = await _sessionsFolder.TryGetItemAsync(fileName) as StorageFile;
+                var file = TryGetFile(_sessionsFolder, fileName);
                 if (file != null)
                 {
-                    await file.DeleteAsync();
+                    File.Delete(file);
                     Debug.WriteLine($"[KeyStore] Removed session for {jid}");
                 }
             }
@@ -499,7 +570,7 @@ namespace Unison.Uwp.Client
                     {
                         try
                         {
-                            var json = await FileIO.ReadTextAsync(file);
+                            var json = await ReadTextAsync(file);
                             var data = JsonConvert.DeserializeObject<SessionFileData>(json);
                             if (data?.SessionData != null && !string.IsNullOrEmpty(data.Jid))
                             {
@@ -508,7 +579,7 @@ namespace Unison.Uwp.Client
                         }
                         catch (Exception ex)
                         {
-                            Debug.WriteLine($"[KeyStore] Failed to load session file {file.Name}: {ex.Message}");
+                            Debug.WriteLine($"[KeyStore] Failed to load session file {Path.GetFileName(file)}: {ex.Message}");
                         }
                     });
             }
@@ -534,10 +605,10 @@ namespace Unison.Uwp.Client
             try
             {
                 var fileName = $"{id}.json";
-                var file = await _prekeysFolder.TryGetItemAsync(fileName) as StorageFile;
+                var file = TryGetFile(_prekeysFolder, fileName);
                 if (file == null) return null;
 
-                var json = await FileIO.ReadTextAsync(file);
+                var json = await ReadTextAsync(file);
                 var data = JsonConvert.DeserializeObject<PreKeyFileData>(json);
                 if (data != null)
                 {
@@ -576,7 +647,7 @@ namespace Unison.Uwp.Client
             try
             {
                 var fileName = $"{id}.json";
-                var file = await _prekeysFolder.CreateFileAsync(fileName, CreationCollisionOption.ReplaceExisting);
+                var file = Path.Combine(_prekeysFolder, fileName);
                 var fileData = new PreKeyFileData
                 {
                     Id = data.Id,
@@ -584,7 +655,7 @@ namespace Unison.Uwp.Client
                     PublicKey = Convert.ToBase64String(data.KeyPair.Public)
                 };
                 var json = JsonConvert.SerializeObject(fileData, Formatting.Indented);
-                await FileIO.WriteTextAsync(file, json);
+                await WriteFileAtomicAsync(file, json);
                 await AppendPreKeyDeltaAsync(new PreKeyDeltaRecord
                 {
                     Operation = "set",
@@ -651,10 +722,10 @@ namespace Unison.Uwp.Client
             try
             {
                 var fileName = $"{id}.json";
-                var file = await _prekeysFolder.TryGetItemAsync(fileName) as StorageFile;
+                var file = TryGetFile(_prekeysFolder, fileName);
                 if (file != null)
                 {
-                    await file.DeleteAsync();
+                    File.Delete(file);
                     Debug.WriteLine($"[KeyStore] Removed pre-key {id}");
                 }
 
@@ -699,13 +770,13 @@ namespace Unison.Uwp.Client
                         {
                             try
                             {
-                                var json = await FileIO.ReadTextAsync(file);
+                                var json = await ReadTextAsync(file);
                                 var data = JsonConvert.DeserializeObject<PreKeyFileData>(json);
                                 ApplyPreKeyFileData(data);
                             }
                             catch (Exception ex)
                             {
-                                Debug.WriteLine($"[KeyStore] Failed to load pre-key file {file.Name}: {ex.Message}");
+                                Debug.WriteLine($"[KeyStore] Failed to load pre-key file {Path.GetFileName(file)}: {ex.Message}");
                             }
                         });
 
@@ -718,7 +789,7 @@ namespace Unison.Uwp.Client
                     await CompactPreKeySnapshotAsync();
                 }
 
-                RuntimeDiagnosticsService.Instance.Write(
+                _diagnostics.Write(
                     "connection",
                     "prekey-cache-loaded",
                     "source=" + (snapshotLoaded ? "snapshot" : "legacy-files") +
@@ -759,13 +830,13 @@ namespace Unison.Uwp.Client
         {
             try
             {
-                var file = await _rootFolder.TryGetItemAsync(PREKEYS_CACHE_FILE) as StorageFile;
+                var file = TryGetFile(_rootFolder, PREKEYS_CACHE_FILE);
                 if (file == null)
                 {
                     return false;
                 }
 
-                var json = await FileIO.ReadTextAsync(file);
+                var json = await ReadTextAsync(file);
                 var snapshot = JsonConvert.DeserializeObject<List<PreKeyFileData>>(json);
                 if (snapshot == null)
                 {
@@ -790,13 +861,13 @@ namespace Unison.Uwp.Client
         {
             try
             {
-                var file = await _rootFolder.TryGetItemAsync(PREKEYS_DELTA_FILE) as StorageFile;
+                var file = TryGetFile(_rootFolder, PREKEYS_DELTA_FILE);
                 if (file == null)
                 {
                     return 0;
                 }
 
-                var text = await FileIO.ReadTextAsync(file);
+                var text = await ReadTextAsync(file);
                 int applied = 0;
                 var lines = (text ?? string.Empty).Split(
                     new[] { "\r\n", "\n" },
@@ -864,10 +935,8 @@ namespace Unison.Uwp.Client
             await _preKeySnapshotLock.WaitAsync();
             try
             {
-                var file = await _rootFolder.CreateFileAsync(
-                    PREKEYS_DELTA_FILE,
-                    CreationCollisionOption.OpenIfExists);
-                await FileIO.AppendTextAsync(file, lines.ToString());
+                var file = Path.Combine(_rootFolder, PREKEYS_DELTA_FILE);
+                await AppendTextAsync(file, lines.ToString());
             }
             catch (Exception ex)
             {
@@ -882,10 +951,10 @@ namespace Unison.Uwp.Client
                 {
                     try
                     {
-                        var snapshotFile = await _rootFolder.TryGetItemAsync(PREKEYS_CACHE_FILE) as StorageFile;
+                        var snapshotFile = TryGetFile(_rootFolder, PREKEYS_CACHE_FILE);
                         if (snapshotFile != null)
                         {
-                            await snapshotFile.DeleteAsync(StorageDeleteOption.PermanentDelete);
+                            File.Delete(snapshotFile);
                         }
                     }
                     catch
@@ -893,7 +962,7 @@ namespace Unison.Uwp.Client
                     }
                 }
 
-                RuntimeDiagnosticsService.Instance.RecordException(
+                _diagnostics.RecordException(
                     "connection",
                     "prekey-delta-append-failed",
                     ex,
@@ -929,7 +998,7 @@ namespace Unison.Uwp.Client
             }
             catch (Exception ex)
             {
-                RuntimeDiagnosticsService.Instance.RecordException(
+                _diagnostics.RecordException(
                     "connection",
                     "prekey-snapshot-write-failed",
                     ex);
@@ -973,20 +1042,18 @@ namespace Unison.Uwp.Client
                 })
                 .ToList();
 
-            var file = await _rootFolder.CreateFileAsync(
-                PREKEYS_CACHE_FILE,
-                CreationCollisionOption.ReplaceExisting);
-            await FileIO.WriteTextAsync(
+            var file = Path.Combine(_rootFolder, PREKEYS_CACHE_FILE);
+            await WriteFileAtomicAsync(
                 file,
                 JsonConvert.SerializeObject(snapshot, Formatting.None));
 
-            var deltaFile = await _rootFolder.TryGetItemAsync(PREKEYS_DELTA_FILE) as StorageFile;
+            var deltaFile = TryGetFile(_rootFolder, PREKEYS_DELTA_FILE);
             if (deltaFile != null)
             {
-                await deltaFile.DeleteAsync(StorageDeleteOption.PermanentDelete);
+                File.Delete(deltaFile);
             }
 
-            RuntimeDiagnosticsService.Instance.Write(
+            _diagnostics.Write(
                 "connection",
                 "prekey-snapshot-written",
                 "count=" + snapshot.Count);
@@ -1018,10 +1085,10 @@ namespace Unison.Uwp.Client
             try
             {
                 var fileName = $"{SanitizeFileName(key)}.json";
-                var file = await _senderKeysFolder.TryGetItemAsync(fileName) as StorageFile;
+                var file = TryGetFile(_senderKeysFolder, fileName);
                 if (file == null) return null;
 
-                var json = await FileIO.ReadTextAsync(file);
+                var json = await ReadTextAsync(file);
                 var data = JsonConvert.DeserializeObject<SenderKeyFileData>(json);
                 if (data?.SenderKeyData == null)
                 {
@@ -1056,7 +1123,7 @@ namespace Unison.Uwp.Client
             try
             {
                 var fileName = $"{SanitizeFileName(key)}.json";
-                var file = await _senderKeysFolder.CreateFileAsync(fileName, CreationCollisionOption.ReplaceExisting);
+                var file = Path.Combine(_senderKeysFolder, fileName);
                 var fileData = new SenderKeyFileData
                 {
                     GroupJid = groupJid,
@@ -1065,7 +1132,7 @@ namespace Unison.Uwp.Client
                     UpdatedAt = DateTimeOffset.UtcNow
                 };
                 var json = JsonConvert.SerializeObject(fileData, Formatting.Indented);
-                await FileIO.WriteTextAsync(file, json);
+                await WriteFileAtomicAsync(file, json);
             }
             catch (Exception ex)
             {
@@ -1095,7 +1162,7 @@ namespace Unison.Uwp.Client
                     {
                         try
                         {
-                            var json = await FileIO.ReadTextAsync(file);
+                            var json = await ReadTextAsync(file);
                             var data = JsonConvert.DeserializeObject<SenderKeyFileData>(json);
                             if (data?.SenderKeyData != null &&
                                 !string.IsNullOrWhiteSpace(data.GroupJid) &&
@@ -1107,7 +1174,7 @@ namespace Unison.Uwp.Client
                         }
                         catch (Exception ex)
                         {
-                            Debug.WriteLine($"[KeyStore] Failed to load sender key file {file.Name}: {ex.Message}");
+                            Debug.WriteLine($"[KeyStore] Failed to load sender key file {Path.GetFileName(file)}: {ex.Message}");
                         }
                     });
             }
@@ -1143,10 +1210,10 @@ namespace Unison.Uwp.Client
             try
             {
                 var fileName = SanitizeFileName(normalizedJid) + ".json";
-                var file = await _tcTokensFolder.TryGetItemAsync(fileName) as StorageFile;
+                var file = TryGetFile(_tcTokensFolder, fileName);
                 if (file == null) return null;
 
-                var json = await FileIO.ReadTextAsync(file);
+                var json = await ReadTextAsync(file);
                 var data = JsonConvert.DeserializeObject<TcTokenFileData>(json);
                 var token = ConvertTcTokenFileData(data);
                 if (token == null) return null;
@@ -1237,12 +1304,12 @@ namespace Unison.Uwp.Client
                         {
                             try
                             {
-                                var json = await FileIO.ReadTextAsync(file);
+                                var json = await ReadTextAsync(file);
                                 ApplyTcTokenFileData(JsonConvert.DeserializeObject<TcTokenFileData>(json));
                             }
                             catch (Exception ex)
                             {
-                                Debug.WriteLine("[KeyStore] Failed to load tctoken file " + file.Name + ": " + ex.Message);
+                                Debug.WriteLine("[KeyStore] Failed to load tctoken file " + Path.GetFileName(file) + ": " + ex.Message);
                             }
                         });
 
@@ -1253,7 +1320,7 @@ namespace Unison.Uwp.Client
                     await CompactTcTokenSnapshotAsync();
                 }
 
-                RuntimeDiagnosticsService.Instance.Write(
+                _diagnostics.Write(
                     "connection",
                     "tc-token-cache-loaded",
                     "source=" + (snapshotLoaded ? "snapshot" : "legacy-files") +
@@ -1317,10 +1384,10 @@ namespace Unison.Uwp.Client
         {
             try
             {
-                var file = await _rootFolder.TryGetItemAsync(TC_TOKENS_CACHE_FILE) as StorageFile;
+                var file = TryGetFile(_rootFolder, TC_TOKENS_CACHE_FILE);
                 if (file == null) return false;
 
-                var json = await FileIO.ReadTextAsync(file);
+                var json = await ReadTextAsync(file);
                 var snapshot = JsonConvert.DeserializeObject<List<TcTokenFileData>>(json);
                 if (snapshot == null) return false;
 
@@ -1341,10 +1408,10 @@ namespace Unison.Uwp.Client
         {
             try
             {
-                var file = await _rootFolder.TryGetItemAsync(TC_TOKENS_DELTA_FILE) as StorageFile;
+                var file = TryGetFile(_rootFolder, TC_TOKENS_DELTA_FILE);
                 if (file == null) return 0;
 
-                var text = await FileIO.ReadTextAsync(file);
+                var text = await ReadTextAsync(file);
                 int applied = 0;
                 var lines = (text ?? string.Empty).Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
                 foreach (var line in lines)
@@ -1406,7 +1473,7 @@ namespace Unison.Uwp.Client
             }
             catch (Exception ex)
             {
-                RuntimeDiagnosticsService.Instance.RecordException(
+                _diagnostics.RecordException(
                     "connection",
                     "tc-token-delta-flush-failed",
                     ex);
@@ -1431,10 +1498,10 @@ namespace Unison.Uwp.Client
             await _tcTokenSnapshotLock.WaitAsync();
             try
             {
-                var file = await _rootFolder.CreateFileAsync(TC_TOKENS_DELTA_FILE, CreationCollisionOption.OpenIfExists);
+                var file = Path.Combine(_rootFolder, TC_TOKENS_DELTA_FILE);
                 var text = string.Join("\n", pending.Select(item => JsonConvert.SerializeObject(item, Formatting.None))) + "\n";
-                await FileIO.AppendTextAsync(file, text);
-                RuntimeDiagnosticsService.Instance.Write(
+                await AppendTextAsync(file, text);
+                _diagnostics.Write(
                     "connection",
                     "tc-token-delta-batch-written",
                     "count=" + pending.Count);
@@ -1460,8 +1527,8 @@ namespace Unison.Uwp.Client
             await _tcTokenSnapshotLock.WaitAsync();
             try
             {
-                var file = await _rootFolder.CreateFileAsync(TC_TOKENS_DELTA_FILE, CreationCollisionOption.OpenIfExists);
-                await FileIO.AppendTextAsync(file, JsonConvert.SerializeObject(delta, Formatting.None) + "\n");
+                var file = Path.Combine(_rootFolder, TC_TOKENS_DELTA_FILE);
+                await AppendTextAsync(file, JsonConvert.SerializeObject(delta, Formatting.None) + "\n");
             }
             finally
             {
@@ -1490,7 +1557,7 @@ namespace Unison.Uwp.Client
             }
             catch (Exception ex)
             {
-                RuntimeDiagnosticsService.Instance.RecordException("connection", "tc-token-snapshot-write-failed", ex);
+                _diagnostics.RecordException("connection", "tc-token-snapshot-write-failed", ex);
             }
         }
 
@@ -1513,16 +1580,16 @@ namespace Unison.Uwp.Client
                     .Select(pair => CreateTcTokenFileData(pair.Key, pair.Value))
                     .ToList();
 
-                var file = await _rootFolder.CreateFileAsync(TC_TOKENS_CACHE_FILE, CreationCollisionOption.ReplaceExisting);
-                await FileIO.WriteTextAsync(file, JsonConvert.SerializeObject(snapshot, Formatting.None));
+                var file = Path.Combine(_rootFolder, TC_TOKENS_CACHE_FILE);
+                await WriteFileAtomicAsync(file, JsonConvert.SerializeObject(snapshot, Formatting.None));
 
-                var deltaFile = await _rootFolder.TryGetItemAsync(TC_TOKENS_DELTA_FILE) as StorageFile;
+                var deltaFile = TryGetFile(_rootFolder, TC_TOKENS_DELTA_FILE);
                 if (deltaFile != null)
                 {
-                    await deltaFile.DeleteAsync(StorageDeleteOption.PermanentDelete);
+                    File.Delete(deltaFile);
                 }
 
-                RuntimeDiagnosticsService.Instance.Write("connection", "tc-token-snapshot-written", "count=" + snapshot.Count);
+                _diagnostics.Write("connection", "tc-token-snapshot-written", "count=" + snapshot.Count);
             }
             finally
             {
@@ -1560,10 +1627,10 @@ namespace Unison.Uwp.Client
             await fileLock.WaitAsync();
             try
             {
-                var file = await _rootFolder.TryGetItemAsync(ACCOUNT_FILE) as StorageFile;
+                var file = TryGetFile(_rootFolder, ACCOUNT_FILE);
                 if (file == null) return null;
 
-                var json = await FileIO.ReadTextAsync(file);
+                var json = await ReadTextAsync(file);
                 var data = JsonConvert.DeserializeObject<AccountFileData>(json);
                 if (data != null)
                 {
@@ -1599,7 +1666,7 @@ namespace Unison.Uwp.Client
             await fileLock.WaitAsync();
             try
             {
-                var file = await _rootFolder.CreateFileAsync(ACCOUNT_FILE, CreationCollisionOption.ReplaceExisting);
+                var file = Path.Combine(_rootFolder, ACCOUNT_FILE);
                 var fileData = new AccountFileData
                 {
                     Details = Convert.ToBase64String(account.Details),
@@ -1608,7 +1675,7 @@ namespace Unison.Uwp.Client
                     DeviceSignature = Convert.ToBase64String(account.DeviceSignature)
                 };
                 var json = JsonConvert.SerializeObject(fileData, Formatting.Indented);
-                await FileIO.WriteTextAsync(file, json);
+                await WriteFileAtomicAsync(file, json);
                 Debug.WriteLine("[KeyStore] Saved account info");
             }
             catch (Exception ex)
@@ -1625,10 +1692,10 @@ namespace Unison.Uwp.Client
         {
             try
             {
-                var file = await _rootFolder.TryGetItemAsync(ACCOUNT_FILE) as StorageFile;
+                var file = TryGetFile(_rootFolder, ACCOUNT_FILE);
                 if (file == null) return;
 
-                var json = await FileIO.ReadTextAsync(file);
+                var json = await ReadTextAsync(file);
                 var data = JsonConvert.DeserializeObject<AccountFileData>(json);
                 if (data != null)
                 {
@@ -1669,13 +1736,13 @@ namespace Unison.Uwp.Client
             await fileLock.WaitAsync();
             try
             {
-                var file = await _appStateSyncKeysFolder.TryGetItemAsync($"{SanitizeFileName(keyId)}.json") as StorageFile;
+                var file = TryGetFile(_appStateSyncKeysFolder, $"{SanitizeFileName(keyId)}.json");
                 if (file == null)
                 {
                     return null;
                 }
 
-                var json = await FileIO.ReadTextAsync(file);
+                var json = await ReadTextAsync(file);
                 var data = JsonConvert.DeserializeObject<AppStateSyncKeyFileData>(json);
                 if (data?.ProtoData == null)
                 {
@@ -1712,7 +1779,7 @@ namespace Unison.Uwp.Client
             await fileLock.WaitAsync();
             try
             {
-                var file = await _appStateSyncKeysFolder.CreateFileAsync($"{SanitizeFileName(keyId)}.json", CreationCollisionOption.ReplaceExisting);
+                var file = Path.Combine(_appStateSyncKeysFolder, $"{SanitizeFileName(keyId)}.json");
                 byte[] protoBytes = new byte[data.CalculateSize()];
                 using (var ms = new System.IO.MemoryStream(protoBytes))
                 using (var cos = new Google.Protobuf.CodedOutputStream(ms))
@@ -1726,7 +1793,7 @@ namespace Unison.Uwp.Client
                     ProtoData = Convert.ToBase64String(protoBytes),
                     UpdatedAt = DateTimeOffset.UtcNow
                 };
-                await FileIO.WriteTextAsync(file, JsonConvert.SerializeObject(fileData, Formatting.Indented));
+                await WriteFileAtomicAsync(file, JsonConvert.SerializeObject(fileData, Formatting.Indented));
             }
             catch (Exception ex)
             {
@@ -1762,13 +1829,13 @@ namespace Unison.Uwp.Client
             await fileLock.WaitAsync();
             try
             {
-                var file = await _appStateSyncStateFolder.TryGetItemAsync($"{SanitizeFileName(name)}.json") as StorageFile;
+                var file = TryGetFile(_appStateSyncStateFolder, $"{SanitizeFileName(name)}.json");
                 if (file == null)
                 {
                     return null;
                 }
 
-                var json = await FileIO.ReadTextAsync(file);
+                var json = await ReadTextAsync(file);
                 var data = JsonConvert.DeserializeObject<AppStateCollectionStateFileData>(json);
                 if (data == null)
                 {
@@ -1815,7 +1882,7 @@ namespace Unison.Uwp.Client
             await fileLock.WaitAsync();
             try
             {
-                var file = await _appStateSyncStateFolder.CreateFileAsync($"{SanitizeFileName(name)}.json", CreationCollisionOption.ReplaceExisting);
+                var file = Path.Combine(_appStateSyncStateFolder, $"{SanitizeFileName(name)}.json");
                 var fileData = new AppStateCollectionStateFileData
                 {
                     Name = name,
@@ -1827,7 +1894,7 @@ namespace Unison.Uwp.Client
                         StringComparer.Ordinal),
                     UpdatedAt = DateTimeOffset.UtcNow
                 };
-                await FileIO.WriteTextAsync(file, JsonConvert.SerializeObject(fileData, Formatting.Indented));
+                await WriteFileAtomicAsync(file, JsonConvert.SerializeObject(fileData, Formatting.Indented));
             }
             catch (Exception ex)
             {
@@ -1854,10 +1921,10 @@ namespace Unison.Uwp.Client
             await fileLock.WaitAsync();
             try
             {
-                var file = await _appStateSyncStateFolder.TryGetItemAsync($"{SanitizeFileName(name)}.json") as StorageFile;
+                var file = TryGetFile(_appStateSyncStateFolder, $"{SanitizeFileName(name)}.json");
                 if (file != null)
                 {
-                    await file.DeleteAsync();
+                    File.Delete(file);
                 }
             }
             catch (Exception ex)
@@ -1882,7 +1949,7 @@ namespace Unison.Uwp.Client
                     {
                         try
                         {
-                            var json = await FileIO.ReadTextAsync(file);
+                            var json = await ReadTextAsync(file);
                             var data = JsonConvert.DeserializeObject<AppStateSyncKeyFileData>(json);
                             if (string.IsNullOrWhiteSpace(data?.KeyId) || string.IsNullOrWhiteSpace(data.ProtoData))
                             {
@@ -1894,7 +1961,7 @@ namespace Unison.Uwp.Client
                         }
                         catch (Exception ex)
                         {
-                            Debug.WriteLine($"[KeyStore] Failed to load app-state key file {file.Name}: {ex.Message}");
+                            Debug.WriteLine($"[KeyStore] Failed to load app-state key file {Path.GetFileName(file)}: {ex.Message}");
                         }
                     });
             }
@@ -1916,7 +1983,7 @@ namespace Unison.Uwp.Client
                     {
                         try
                         {
-                            var json = await FileIO.ReadTextAsync(file);
+                            var json = await ReadTextAsync(file);
                             var data = JsonConvert.DeserializeObject<AppStateCollectionStateFileData>(json);
                             if (string.IsNullOrWhiteSpace(data?.Name))
                             {
@@ -1934,7 +2001,7 @@ namespace Unison.Uwp.Client
                         }
                         catch (Exception ex)
                         {
-                            Debug.WriteLine($"[KeyStore] Failed to load app-state collection file {file.Name}: {ex.Message}");
+                            Debug.WriteLine($"[KeyStore] Failed to load app-state collection file {Path.GetFileName(file)}: {ex.Message}");
                         }
                     });
             }
@@ -1970,78 +2037,79 @@ namespace Unison.Uwp.Client
             if (!_initialized)
                 throw new InvalidOperationException("KeyStore not initialized. Call InitializeAsync() first.");
         }
+    }
+}
 
-        #region File DTOs
+// File formats of SignalKeys/. Property names are the saved format. Default.rd.xml keeps this
+// namespace for Newtonsoft under .NET Native; without it every key file would save as "{}".
+namespace Unison.WhatsAppClient.Helpers.KeyStoreFiles
+{
+    internal sealed class SessionFileData
+    {
+        public string Jid { get; set; }
+        public string SessionData { get; set; }
+        public DateTimeOffset UpdatedAt { get; set; }
+    }
 
-        private class SessionFileData
-        {
-            public string Jid { get; set; }
-            public string SessionData { get; set; }
-            public DateTimeOffset UpdatedAt { get; set; }
-        }
+    internal sealed class PreKeyFileData
+    {
+        public int Id { get; set; }
+        public string PrivateKey { get; set; }
+        public string PublicKey { get; set; }
+    }
 
-        private class PreKeyFileData
-        {
-            public int Id { get; set; }
-            public string PrivateKey { get; set; }
-            public string PublicKey { get; set; }
-        }
+    internal sealed class PreKeyDeltaRecord
+    {
+        public string Operation { get; set; }
+        public int Id { get; set; }
+        public PreKeyFileData Data { get; set; }
+    }
 
-        private class PreKeyDeltaRecord
-        {
-            public string Operation { get; set; }
-            public int Id { get; set; }
-            public PreKeyFileData Data { get; set; }
-        }
+    internal sealed class SenderKeyFileData
+    {
+        public string GroupJid { get; set; }
+        public string SenderJid { get; set; }
+        public string SenderKeyData { get; set; }
+        public DateTimeOffset UpdatedAt { get; set; }
+    }
 
-        private class SenderKeyFileData
-        {
-            public string GroupJid { get; set; }
-            public string SenderJid { get; set; }
-            public string SenderKeyData { get; set; }
-            public DateTimeOffset UpdatedAt { get; set; }
-        }
+    internal sealed class TcTokenDeltaRecord
+    {
+        public string Operation { get; set; }
+        public string Jid { get; set; }
+        public TcTokenFileData Data { get; set; }
+    }
 
-        private class TcTokenDeltaRecord
-        {
-            public string Operation { get; set; }
-            public string Jid { get; set; }
-            public TcTokenFileData Data { get; set; }
-        }
+    internal sealed class TcTokenFileData
+    {
+        public string Jid { get; set; }
+        public string Token { get; set; }
+        public long? Timestamp { get; set; }
+        public long? SenderTimestamp { get; set; }
+        public DateTimeOffset UpdatedAt { get; set; }
+    }
 
-        private class TcTokenFileData
-        {
-            public string Jid { get; set; }
-            public string Token { get; set; }
-            public long? Timestamp { get; set; }
-            public long? SenderTimestamp { get; set; }
-            public DateTimeOffset UpdatedAt { get; set; }
-        }
+    internal sealed class AccountFileData
+    {
+        public string Details { get; set; }
+        public string AccountSignatureKey { get; set; }
+        public string AccountSignature { get; set; }
+        public string DeviceSignature { get; set; }
+    }
 
-        private class AccountFileData
-        {
-            public string Details { get; set; }
-            public string AccountSignatureKey { get; set; }
-            public string AccountSignature { get; set; }
-            public string DeviceSignature { get; set; }
-        }
+    internal sealed class AppStateSyncKeyFileData
+    {
+        public string KeyId { get; set; }
+        public string ProtoData { get; set; }
+        public DateTimeOffset UpdatedAt { get; set; }
+    }
 
-        private class AppStateSyncKeyFileData
-        {
-            public string KeyId { get; set; }
-            public string ProtoData { get; set; }
-            public DateTimeOffset UpdatedAt { get; set; }
-        }
-
-        private class AppStateCollectionStateFileData
-        {
-            public string Name { get; set; }
-            public long Version { get; set; }
-            public string Hash { get; set; }
-            public Dictionary<string, string> IndexValueMap { get; set; }
-            public DateTimeOffset UpdatedAt { get; set; }
-        }
-
-        #endregion
+    internal sealed class AppStateCollectionStateFileData
+    {
+        public string Name { get; set; }
+        public long Version { get; set; }
+        public string Hash { get; set; }
+        public Dictionary<string, string> IndexValueMap { get; set; }
+        public DateTimeOffset UpdatedAt { get; set; }
     }
 }

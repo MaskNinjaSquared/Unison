@@ -2,6 +2,10 @@
 
 Newest first.
 
+## FileKeyStore leaves UWP
+
+`FileKeyStore` moved to `Unison.WhatsAppClient/Helpers/Connection`. Same folder (`LocalFolder/SignalKeys` and its six subfolders), same file names and JSON, now through `IAppDataPaths` and `System.IO`; it takes `IRuntimeDiagnostics` instead of `RuntimeDiagnosticsService.Instance`. WinRT wrote key files transactionally; the port keeps that: write `name.tmp`, then `File.Replace` (copy + delete if the platform refuses), and loads only read `*.json`, so a killed write leaves the previous key. A write whose text is `{}` throws. The nine file DTOs are top-level `internal` in `Helpers.KeyStoreFiles`, and `Default.rd.xml` keeps that namespace for Newtonsoft. Logout's disk wipe gets a factory instead of calling `new FileKeyStore()`. `FileKeyStoreTests` cover sessions, pre-key batch + delta compaction, account, sender key, tc token, app-state collection, clear-all and a leftover temp file. Check on the device: cold start stays logged in and decrypts (Release build too), 1:1 and group send, log out and pair again.
+
 ## AuthStore leaves UWP
 
 `AuthStore` moved to `Unison.WhatsAppClient/Helpers/Connection`. The credentials stay exactly where they were (LocalSettings container `WhatsAppAuth`, key `auth_state`, which the background task also peeks); UWP reaches them through the new `IAuthCredentialSlot` (`LocalSettingsAuthCredentialSlot`). The sender-key memory file is still `LocalFolder/sender-key-memory.json`, now through `IAppDataPaths` and `System.IO`. Still one DI instance, and the "present but unreadable" guard is unchanged. New: a save whose JSON lacks the keys throws instead of writing (what a .NET Native metadata loss would produce), and `Default.rd.xml` names `AuthStateDto` (now top-level `internal`) and the `MessageStore` outbox envelope. `AuthStoreTests` cover round trip, the background-peek fields, the unreadable guard, sender-key memory migration and clear. Check on the device: cold start stays logged in (Release build too), send in a group, log out.

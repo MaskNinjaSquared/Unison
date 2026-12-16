@@ -23,6 +23,7 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly IMessageStore _messageStore;
         private readonly IGroupRosterStore _groupRosterStore;
         private readonly INotificationService _notifications;
+        private readonly Func<IKeyStore> _createDiskKeyStore;
         private IKeyStore _capturedKeyStore;
 
         public UwpSessionStorageWipe(
@@ -30,13 +31,15 @@ namespace Unison.Uwp.Services.WhatsApp
             ConnectionSlot<IWhatsAppSocket> socketSlot,
             IMessageStore messageStore,
             IGroupRosterStore groupRosterStore,
-            INotificationService notifications)
+            INotificationService notifications,
+            Func<IKeyStore> createDiskKeyStore)
         {
             _authStore = authStore ?? throw new ArgumentNullException(nameof(authStore));
             _socketSlot = socketSlot ?? throw new ArgumentNullException(nameof(socketSlot));
             _messageStore = messageStore ?? throw new ArgumentNullException(nameof(messageStore));
             _groupRosterStore = groupRosterStore;
             _notifications = notifications ?? throw new ArgumentNullException(nameof(notifications));
+            _createDiskKeyStore = createDiskKeyStore ?? throw new ArgumentNullException(nameof(createDiskKeyStore));
         }
 
         public void CaptureLiveKeyStore() => _capturedKeyStore = _socketSlot.Current?.KeyStore;
@@ -66,7 +69,7 @@ namespace Unison.Uwp.Services.WhatsApp
                 // ClearAllAsync deletes SignalKeys on disk — never InitializeAsync first (that
                 // cold-loads thousands of session/sender-key files and delayed QR by ~1 minute
                 // after logout).
-                IKeyStore keyStore = _capturedKeyStore ?? new FileKeyStore();
+                IKeyStore keyStore = _capturedKeyStore ?? _createDiskKeyStore();
                 _capturedKeyStore = null;
                 await keyStore.ClearAllAsync().ConfigureAwait(false);
                 Log("Cleared FileKeyStore / SignalKeys.");

@@ -259,7 +259,9 @@ namespace Unison.Uwp
                 new LocalSettingsAuthCredentialSlot(),
                 sp.GetRequiredService<IAppDataPaths>()));
             services.AddSingleton<IAuthPersistence>(sp => sp.GetRequiredService<AuthStore>());
-            services.AddSingleton<IKeyStore>(_ => new FileKeyStore());
+            services.AddSingleton<IKeyStore>(sp => new FileKeyStore(
+                sp.GetRequiredService<IAppDataPaths>(),
+                sp.GetRequiredService<IRuntimeDiagnostics>()));
             services.AddSingleton<IMessageStore>(sp =>
             {
                 // Same gate as WhatsAppService.Log (Conditional DEBUG + VerboseLog); cannot
@@ -524,7 +526,10 @@ namespace Unison.Uwp
                 sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>(),
                 sp.GetRequiredService<IMessageStore>(),
                 sp.GetRequiredService<IGroupRosterStore>(),
-                sp.GetRequiredService<INotificationService>()));
+                sp.GetRequiredService<INotificationService>(),
+                () => new FileKeyStore(
+                    sp.GetRequiredService<IAppDataPaths>(),
+                    sp.GetRequiredService<IRuntimeDiagnostics>())));
             services.AddSingleton(sp => new ActiveChatCacheSideEffects(
                 sp.GetRequiredService<ActiveChat>(),
                 sp.GetRequiredService<ChatStateStore>(),

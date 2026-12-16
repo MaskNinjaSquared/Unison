@@ -213,7 +213,7 @@ namespace Unison.Uwp.Client
 
             // Same reasoning as the legacy client: reloading every Signal file is the slowest
             // part of a resume, so a store that is already warm is kept.
-            _keyStore = sharedKeyStore ?? new FileKeyStore();
+            _keyStore = sharedKeyStore ?? new FileKeyStore(new WinRtAppDataPaths(), RuntimeDiagnosticsService.Instance);
             _reuseLoadedKeyState = sharedKeyStore != null && reuseLoadedKeyState;
             _signal = new SignalHandler(_authState, _keyStore);
             // Prefer the DI singleton so JidAliasTable and ContactFacade share one cache (3.7b).

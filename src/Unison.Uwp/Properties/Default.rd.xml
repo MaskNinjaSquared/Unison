@@ -16,6 +16,7 @@
     <!-- Newtonsoft DTOs that are not public. Losing AuthStateDto metadata would save "{}" as the account. -->
     <Assembly Name="Unison.WhatsAppClient">
       <Type Name="Unison.WhatsAppClient.Helpers.AuthStateDto" Dynamic="Required All" Serialize="Required All" />
+      <Namespace Name="Unison.WhatsAppClient.Helpers.KeyStoreFiles" Dynamic="Required All" Serialize="Required All" />
     </Assembly>
     <Assembly Name="zxing" Dynamic="Required Public" />
   </Application>
