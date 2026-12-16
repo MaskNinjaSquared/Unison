@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
@@ -9,10 +9,9 @@ using Newtonsoft.Json.Linq;
 using Unison.Core.Contracts;
 using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Helpers;
-using Unison.Uwp.Services.Socket;
-using Windows.Storage;
+using Unison.WhatsAppClient.Abstractions;
 
-namespace Unison.Uwp.Services.WhatsApp.Diagnostics
+namespace Unison.WhatsAppClient.Helpers
 {
     /// <summary>
     /// Dev-only tooling: polls LocalState for a debug-send request file (written externally,
@@ -22,12 +21,13 @@ namespace Unison.Uwp.Services.WhatsApp.Diagnostics
     /// Extracted from WhatsAppService (was <c>StartDebugSendWatcher</c> and friends) so the
     /// connection/session "client" doesn't carry test-only file-watching state.
     /// </summary>
-    internal sealed class DebugSendService : IDebugSendService
+    public sealed class DebugSendService : IDebugSendService
     {
         private const string DebugSendRequestFileName = "debug-send.json";
         private const string DebugSendAllowlistFileName = "debug-send-allowlist.json";
         private const string DebugSendResultFileName = "debug-send-result.json";
 
+        private readonly IAppDataPaths _paths;
         private readonly IWhatsAppSessionProvider _sessions;
         private readonly IMessageService _messages;
         private readonly IJidResolver _jids;
@@ -35,8 +35,13 @@ namespace Unison.Uwp.Services.WhatsApp.Diagnostics
         private CancellationTokenSource _debugSendCts;
         private string _lastDebugSendRequestId;
 
-        public DebugSendService(IWhatsAppSessionProvider sessions, IMessageService messages, IJidResolver jids)
+        public DebugSendService(
+            IAppDataPaths paths,
+            IWhatsAppSessionProvider sessions,
+            IMessageService messages,
+            IJidResolver jids)
         {
+            _paths = paths ?? throw new ArgumentNullException(nameof(paths));
             _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
             _messages = messages ?? throw new ArgumentNullException(nameof(messages));
             _jids = jids ?? throw new ArgumentNullException(nameof(jids));
@@ -122,7 +127,7 @@ namespace Unison.Uwp.Services.WhatsApp.Diagnostics
             await _debugSendLock.WaitAsync(token);
             try
             {
-                var request = await ReadDebugSendRequestAsync();
+                var request = ReadDebugSendRequest();
                 if (request == null)
                 {
                     return;
@@ -148,7 +153,7 @@ namespace Unison.Uwp.Services.WhatsApp.Diagnostics
                     return;
                 }
 
-                if (await IsDebugSendRequestAlreadyProcessedAsync(requestId))
+                if (IsDebugSendRequestAlreadyProcessed(requestId))
                 {
                     _lastDebugSendRequestId = requestId;
                     return;
@@ -168,7 +173,7 @@ namespace Unison.Uwp.Services.WhatsApp.Diagnostics
                     return;
                 }
 
-                var allowlist = await ReadDebugSendAllowlistAsync();
+                var allowlist = ReadDebugSendAllowlist();
                 if (!IsDebugSendTargetAllowed(targetJid, allowlist))
                 {
                     await WriteDebugSendResultAsync(requestId, targetJid, "refused", null, "Target is not in debug-send allowlist");
@@ -201,41 +206,28 @@ namespace Unison.Uwp.Services.WhatsApp.Diagnostics
             }
         }
 
-        private async Task<DebugSendRequest> ReadDebugSendRequestAsync()
+        private string LocalFile(string name) => Path.Combine(_paths.LocalFolderPath, name);
+
+        private string ReadLocalText(string name)
         {
-            var folder = ApplicationData.Current.LocalFolder;
-            var item = await folder.TryGetItemAsync(DebugSendRequestFileName);
-            var file = item as StorageFile;
-            if (file == null)
-            {
-                return null;
-            }
-
-            string json = await FileIO.ReadTextAsync(file);
-            if (string.IsNullOrWhiteSpace(json))
-            {
-                return null;
-            }
-
-            return JsonConvert.DeserializeObject<DebugSendRequest>(json);
+            string path = LocalFile(name);
+            return File.Exists(path) ? File.ReadAllText(path) : null;
         }
 
-        private async Task<bool> IsDebugSendRequestAlreadyProcessedAsync(string requestId)
+        private DebugSendRequest ReadDebugSendRequest()
+        {
+            string json = ReadLocalText(DebugSendRequestFileName);
+            return string.IsNullOrWhiteSpace(json) ? null : JsonConvert.DeserializeObject<DebugSendRequest>(json);
+        }
+
+        private bool IsDebugSendRequestAlreadyProcessed(string requestId)
         {
             if (string.IsNullOrWhiteSpace(requestId))
             {
                 return false;
             }
 
-            var folder = ApplicationData.Current.LocalFolder;
-            var item = await folder.TryGetItemAsync(DebugSendResultFileName);
-            var file = item as StorageFile;
-            if (file == null)
-            {
-                return false;
-            }
-
-            string json = await FileIO.ReadTextAsync(file);
+            string json = ReadLocalText(DebugSendResultFileName);
             if (string.IsNullOrWhiteSpace(json))
             {
                 return false;
@@ -245,19 +237,16 @@ namespace Unison.Uwp.Services.WhatsApp.Diagnostics
             return string.Equals(result?.RequestId, requestId, StringComparison.Ordinal);
         }
 
-        private async Task<HashSet<string>> ReadDebugSendAllowlistAsync()
+        private HashSet<string> ReadDebugSendAllowlist()
         {
             var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var folder = ApplicationData.Current.LocalFolder;
-            var item = await folder.TryGetItemAsync(DebugSendAllowlistFileName);
-            var file = item as StorageFile;
-            if (file == null)
+            string json = ReadLocalText(DebugSendAllowlistFileName);
+            if (json == null)
             {
                 Debug.WriteLine($"[DebugSend] No {DebugSendAllowlistFileName}; all debug sends refused.");
                 return allowed;
             }
 
-            string json = await FileIO.ReadTextAsync(file);
             if (string.IsNullOrWhiteSpace(json))
             {
                 return allowed;
@@ -339,7 +328,7 @@ namespace Unison.Uwp.Services.WhatsApp.Diagnostics
             return candidates;
         }
 
-        private async Task WriteDebugSendResultAsync(string requestId, string targetJid, string status, string messageId, string error)
+        private Task WriteDebugSendResultAsync(string requestId, string targetJid, string status, string messageId, string error)
         {
             var result = new DebugSendResult
             {
@@ -351,10 +340,8 @@ namespace Unison.Uwp.Services.WhatsApp.Diagnostics
                 TimestampUtc = DateTime.UtcNow.ToString("O")
             };
 
-            var folder = ApplicationData.Current.LocalFolder;
-            var file = await folder.CreateFileAsync(DebugSendResultFileName, CreationCollisionOption.ReplaceExisting);
-            string json = JsonConvert.SerializeObject(result, Formatting.Indented);
-            await FileIO.WriteTextAsync(file, json);
+            File.WriteAllText(LocalFile(DebugSendResultFileName), JsonConvert.SerializeObject(result, Formatting.Indented));
+            return Task.CompletedTask;
         }
     }
 }

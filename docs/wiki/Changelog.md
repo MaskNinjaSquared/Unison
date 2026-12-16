@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Debug send leaves UWP
+
+The DEBUG-only `DebugSendService` moved to `Unison.WhatsAppClient/Helpers/Diagnostics`. It reads `debug-send.json` / `debug-send-allowlist.json` and writes `debug-send-result.json` in the local folder through `IAppDataPaths` and `System.IO`, and asks the portable session provider whether the transport is ready. Same files, same allowlist rules; not registered in Release.
+
 ## Legacy socket files deleted
 
 `Client/SocketClient.cs`, `Client/PairingHandler.cs`, `Client/MediaUploader.cs`, `Client/OggOpusToWavConverter.cs` and `Services/AppStateSyncService.cs` (about 3000 lines) were on disk but out of the UWP csproj, so the compiler never saw them. They are deleted; git history keeps them. The rules now say "do not bring back" instead of "do not compile". No behaviour change.

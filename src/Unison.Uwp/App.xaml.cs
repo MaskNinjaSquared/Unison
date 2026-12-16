@@ -50,7 +50,6 @@ using Unison.Uwp.Services.WhatsApp;
 using Unison.WhatsAppClient.Channels;
 using Unison.WhatsAppClient.Chats;
 using Unison.WhatsAppClient.Connection;
-using Unison.Uwp.Services.WhatsApp.Diagnostics;
 using Unison.WhatsAppClient.Contacts;
 using Unison.WhatsAppClient.Groups;
 using Unison.WhatsAppClient.History;
@@ -766,7 +765,8 @@ namespace Unison.Uwp
 #if DEBUG
             // Dev-only tooling: file-watch based debug send. Never attached/started in Release.
             services.AddSingleton<IDebugSendService>(sp => new DebugSendService(
-                sp.GetRequiredService<UwpSessionProvider>(),
+                sp.GetRequiredService<IAppDataPaths>(),
+                sp.GetRequiredService<AppSessionProvider>(),
                 sp.GetRequiredService<IMessageService>(),
                 sp.GetRequiredService<IJidResolver>()));
 #endif

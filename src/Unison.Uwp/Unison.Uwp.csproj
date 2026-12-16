@@ -311,7 +311,6 @@
     <Compile Include="Services\WhatsApp\WhatsAppService.OutgoingHost.cs" />
     <Compile Include="Services\WhatsApp\WhatsAppService.DiagnosticsHost.cs" />
     <Compile Include="Services\WhatsApp\WhatsAppService.CtorWiring.cs" />
-    <Compile Include="Services\WhatsApp\Diagnostics\DebugSendService.cs" />
     <Compile Include="Services\LocalContactsService.cs" />
     <Compile Include="Services\WindowsContactListPublisher.cs" />
     <Compile Include="Services\NotificationService.cs" />
