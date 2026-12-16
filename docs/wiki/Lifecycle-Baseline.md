@@ -13,6 +13,7 @@ The diagnostics report (save or export from the app's diagnostics settings) prin
 | `chat-open:` | `chat-open` `load-begin` → `load-sql` / `load-seed` → `rendered` | SQL read, timeline seed, and `load-begin` to first paint |
 | `mark-read receipts:` | any `chat-open` line with `receiptMs` | Network half of mark-read (off the UI path) |
 | `refresh-visible:` | `chat-list-lifecycle` `refresh-visible-exit` | List projection build / total, and how many passes ended `incomplete` |
+| `list:` | `chat-list-ui` `container-changing`, `gcMb` on list lines | Row containers realized so far, visible rows, managed heap peak (`GC.GetTotalMemory(false)`) |
 | `ui-watchdog:` | `ui-watchdog` `ui-stall` / `ui-slow-work` | UI thread stalls and slow dispatcher work |
 | `ui-hold timeouts:` | `ui-hold` `ui-hold-timeout` | Per `kind/gate`: which holds ran into their ceiling |
 | `during-call:` | same hold / watchdog events while a call is live | Counts of holds, stalls and slow UI work during Ringing / Dialing / Connecting / Active |
@@ -53,7 +54,7 @@ Not captured yet. Same run as above.
 
 - **SQL is not the bottleneck.** Chat-open SQL is 14–44 ms and seed 29–48 ms. SQLite writer / WAL work has no evidence behind it and stays parked.
 - **The real stall is the offline-tip gate.** It stays busy minutes after replay, and every `TipSlice` hold behind it (list chunk, tip heal, chat open) waits the full 8 s ceiling. Root cause found: the heal inside each flush waited on the flush's own `IsBusy` (fixed with `UiWorkKind.TipHeal`). The next capture should show `TipSlice/offline-tip` timeouts near zero; if the gate still stays busy long after replay, the remaining suspects are late `IsOffline` envelopes and the post-flush quiet window.
-- **List churn costs memory.** Container recycling ran past 1300 events with 272 visible rows, with a GC jump to 228 MB at the same time.
+- **List churn: no defect found.** The container handlers detach before re-attaching (no handler pile-up), and the per-chat memory-tip scan copies only the cache index (a few MB for ~272 chats). About 1300 realizations in a session with replay and tip reorders over 272 rows fits ObservableCollection moves (remove + add per move). The desktop `gcMb` jump to 228 MB is not evidence either: `GC.GetTotalMemory(false)` counts uncollected garbage, and a 125 GB limit lets the heap grow before collecting. Judge it on the phone, where the limit forces collections. Fewer self-waiting tip flushes should also mean fewer reorders.
 - The background picture batch now waits for chat open (`UiWorkKind.AvatarBatch`); the next capture should show whether `AvatarBatch/timeline` timeouts appear.
 
 ## Next tasks, in order
@@ -62,5 +63,5 @@ Each task is self-contained. "Cheap" means safe on a cheaper model; "Strong" nee
 
 1. **Human — Windows 10 Mobile capture:** run the capture above on the phone (include one ~60 s call), then paste the **Lifecycle baseline** section into the Mobile row. The `during-call:` line is already instrumented.
 2. **Done — offline-tip gate self-wait** (`UiWorkKind.TipHeal`). Re-check with the next capture; only reopen if `TipSlice/offline-tip` timeouts stay high.
-3. **Strong — list container churn:** why `container-changing` passes 1300 with 272 rows visible during tip reconcile, and the GC jump that comes with it.
-4. **Parked until 2 and 3 have numbers:** chat-open job cancel, LIFO picture lane, SQLite writer.
+3. **Investigated — list container churn:** no defect in code; the `list:` line now carries containers and `gcMbMax`. Reopen only if the Mobile capture shows `gcMbMax` near the app memory limit or `ui-slow-work` bursts during reorders.
+4. **Parked until the Mobile capture has numbers:** chat-open job cancel, LIFO picture lane, SQLite writer.

@@ -6,6 +6,10 @@ Newest first.
 
 The tip heal at the end of each offline tip flush reconciled through `UiWorkKind.TipSlice`, whose offline-tip gate is the flush's own `IsBusy`. Every flush therefore sat at the 8 s ceiling, new tips piled up for the next one, and list chunks / chat open waited behind it (baseline: 42 `TipSlice/offline-tip` timeouts, gate busy minutes after replay). The heal now uses `UiWorkKind.TipHeal` (same gates minus offline-tip). Regression from the 2.5 hold rework; check on Mobile that tips still land in order during a long offline replay.
 
+## Lifecycle baseline — list line
+
+`LifecycleBaseline` adds `list: containers=… visible=… gcMbMax=…` from `chat-list-ui` / `chat-list-lifecycle` lines. The list churn investigation found no defect (see [Lifecycle baseline](Lifecycle-Baseline) findings). Diagnostics only.
+
 ## Lifecycle baseline — during-call counts
 
 `LifecycleBaseline` now has a `during-call:` line (hold timeouts, `ui-stall`, `ui-slow-work` counted only while a call is live). Call-active is synced from the attached `CallRuntimeDiagnostics` Phase before each journal line is rolled up. Diagnostics only; no behaviour change.

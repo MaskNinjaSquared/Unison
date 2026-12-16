@@ -123,6 +123,17 @@ namespace Unison.Core.Tests.Helpers
         }
 
         [Fact]
+        public void List_line_keeps_the_container_count_and_the_gc_peak()
+        {
+            var baseline = new LifecycleBaseline();
+            baseline.Observe("chat-list-ui", "container-changing", "n=1300; phase=0; visibleVm=272; gcMb=91", T0);
+            baseline.Observe("chat-list-ui", "container-changing", "n=1325; phase=0; visibleVm=272; gcMb=228", T0);
+            baseline.Observe("chat-list-lifecycle", "refresh-visible-exit", "incomplete=False; buildMs=1; totalMs=1; gcMb=60", T0);
+
+            Assert.Contains("list: containers=1325 visible=272 gcMbMax=228", Text(baseline));
+        }
+
+        [Fact]
         public void During_call_counts_only_while_call_is_active()
         {
             var baseline = new LifecycleBaseline();

@@ -30,6 +30,9 @@ namespace Unison.Core.Helpers.Diagnostics
         private int _refreshIncomplete;
         private int _quietWaits;
         private long _quietWaitMs;
+        private long _containers;
+        private long _containersVisible;
+        private long _gcMbMax;
         private bool _callActive;
         private int _duringCallHolds;
         private int _duringCallStalls;
@@ -57,8 +60,20 @@ namespace Unison.Core.Helpers.Diagnostics
 
             lock (_gate)
             {
+                if (category == "chat-list-ui" || category == "chat-list-lifecycle")
+                {
+                    _gcMbMax = Math.Max(_gcMbMax, Number(details, "gcMb"));
+                }
+
                 switch (category)
                 {
+                    case "chat-list-ui":
+                        if (eventName == "container-changing")
+                        {
+                            _containers = Math.Max(_containers, Number(details, "n"));
+                            _containersVisible = Number(details, "visibleVm");
+                        }
+                        break;
                     case "chat-open":
                         ObserveChatOpen(eventName, details, utcNow);
                         break;
@@ -134,6 +149,9 @@ namespace Unison.Core.Helpers.Diagnostics
                     : "refresh-visible: n=" + _refreshTotal.Count + " incomplete=" + _refreshIncomplete +
                       " build " + _refreshBuild.Describe() +
                       " total " + _refreshTotal.Describe());
+                lines.Add("list: containers=" + _containers +
+                          " visible=" + _containersVisible +
+                          " gcMbMax=" + _gcMbMax);
                 lines.Add("ui-watchdog: ui-stall n=" + _stalls.Count + " max=" + _stalls.Max +
                           " ui-slow-work n=" + _slowWork.Count + " max=" + _slowWork.Max);
                 lines.Add("ui-hold timeouts: " + (_holdTimeouts.Count == 0
