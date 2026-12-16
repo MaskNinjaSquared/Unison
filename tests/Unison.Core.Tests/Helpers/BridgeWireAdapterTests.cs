@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Reflection;
 using System.Threading.Tasks;
 using Unison.WhatsAppClient.Abstractions;
 using Unison.WhatsAppClient.Contacts;
@@ -15,14 +14,14 @@ namespace Unison.Core.Tests.Helpers
         [Fact]
         public void RegisterPairs_copies_a_read_only_map_case_insensitively()
         {
-            var socket = SocketRecorder.Create(out var calls);
+            var socket = RecordingWhatsAppSocket.Create(out var recorder);
             var registrar = new BridgeSocketAliasRegistrar(new Provider(socket), new NoHeal());
             var aliases = new ReadOnlyDictionary<string, string>(
                 new Dictionary<string, string> { ["111@s.whatsapp.net"] = "222@lid" });
 
             registrar.RegisterPairs(aliases, "usync");
 
-            var call = Assert.Single(calls);
+            var call = Assert.Single(recorder.Calls);
             Assert.Equal("RegisterJidAliases", call.Name);
             var sent = Assert.IsType<Dictionary<string, string>>(call.Args[0]);
             Assert.Equal("222@lid", sent["111@S.WHATSAPP.NET"]);
@@ -40,7 +39,8 @@ namespace Unison.Core.Tests.Helpers
         [Fact]
         public async Task Status_publish_refuses_when_the_socket_is_not_connected()
         {
-            var socket = SocketRecorder.Create(out _, isConnected: false);
+            var socket = RecordingWhatsAppSocket.Create(out var recorder);
+            recorder.Answers["IsConnected"] = false;
             var status = new BridgeStatusWireActions(new Provider(socket));
 
             Assert.False(status.CanPublish);
@@ -59,40 +59,6 @@ namespace Unison.Core.Tests.Helpers
         {
             public void HealOwnIdentityAfterUsync(string normalizedPn, string normalizedLid)
             {
-            }
-        }
-
-        public sealed class Call
-        {
-            public string Name { get; set; }
-            public object[] Args { get; set; }
-        }
-
-        public class SocketRecorder : DispatchProxy
-        {
-            private List<Call> _calls;
-            private bool _isConnected;
-
-            public static IWhatsAppSocket Create(out List<Call> calls, bool isConnected = true)
-            {
-                var proxy = Create<IWhatsAppSocket, SocketRecorder>();
-                var recorder = (SocketRecorder)(object)proxy;
-                recorder._calls = calls = new List<Call>();
-                recorder._isConnected = isConnected;
-                return proxy;
-            }
-
-            protected override object Invoke(MethodInfo targetMethod, object[] args)
-            {
-                if (targetMethod.Name == "get_IsConnected")
-                {
-                    return _isConnected;
-                }
-
-                _calls.Add(new Call { Name = targetMethod.Name, Args = args });
-                return targetMethod.ReturnType.IsValueType && targetMethod.ReturnType != typeof(void)
-                    ? Activator.CreateInstance(targetMethod.ReturnType)
-                    : null;
             }
         }
     }

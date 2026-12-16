@@ -9,13 +9,11 @@ using System.Diagnostics;
 using System.Threading.Tasks;
 using Unison.Baileys.Protocol;
 using Unison.Core.State;
-using Unison.Uwp.Client;
 using Unison.WhatsAppClient.Abstractions;
-using Unison.WhatsAppClient.Helpers;
 
-namespace Unison.Uwp.Services.WhatsApp
+namespace Unison.WhatsAppClient.Helpers
 {
-    internal sealed class OutgoingReceiptHost : IOutgoingReceiptHost
+    public sealed class OutgoingReceiptHost : IOutgoingReceiptHost
     {
         private readonly JidAliasTable _aliases;
         private readonly ConnectionSlot<IWhatsAppSocket> _socketSlot;

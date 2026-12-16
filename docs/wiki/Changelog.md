@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Socket slot hosts leave UWP
+
+`OutgoingReceiptHost` (`Helpers/Messages`) and `SlotConnectionSocketControl` (`Helpers/Connection`) moved to `Unison.WhatsAppClient` unchanged; both only need `ConnectionSlot<IWhatsAppSocket>` and `JidAliasTable`. Tests cover the slot control (connected vs transport open, detach, disconnect then dispose) with a recording `IWhatsAppSocket` proxy. Check on Mobile: logout, clear session, group send receipts (double tick in a group).
+
 ## Socket adapters leave UWP
 
 `AuthStatePreKeyProvider`, `SignalRepositoryAdapter`, `DelegateSocketLog`, `KeyStoreAppStateStore` / `KeyStoreAppStateKeyStore`, `WaWebClientVersionService` and `QuotedMessageStub` moved to `Unison.WhatsAppClient/Helpers` unchanged (internal types became public to cross the assembly). `ProtocolLoggerAdapter` and `LocalizedChatStripLabels` were compiled but unused and are gone. Check on Mobile: connect and receive after a cold start, reply to a message (quote), sync app state (pin/archive from the phone).

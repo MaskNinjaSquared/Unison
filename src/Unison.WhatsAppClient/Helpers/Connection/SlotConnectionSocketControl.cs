@@ -1,15 +1,13 @@
 using System;
 using System.Threading.Tasks;
-using Unison.Uwp.Client;
 using Unison.WhatsAppClient.Abstractions;
-using Unison.WhatsAppClient.Helpers;
 
-namespace Unison.Uwp.Services.WhatsApp
+namespace Unison.WhatsAppClient.Helpers
 {
     /// <summary>
     /// <see cref="IConnectionSocketControl"/> over the shared socket slot.
     /// </summary>
-    internal sealed class SlotConnectionSocketControl : IConnectionSocketControl
+    public sealed class SlotConnectionSocketControl : IConnectionSocketControl
     {
         private readonly ConnectionSlot<IWhatsAppSocket> _socketSlot;
 
