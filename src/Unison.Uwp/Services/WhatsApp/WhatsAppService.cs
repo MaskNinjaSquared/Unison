@@ -110,9 +110,6 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly IHistoryMessageStore _historyMessages;
         private readonly IHistoryChatPreviewStore _chatPreviews;
         private readonly IUsyncGate _usyncGate;
-        private readonly AvatarFetcher _avatarFetcher;
-        private readonly IMediaCache _mediaCache;
-
         private readonly Func<IMessageWireIngress> _resolveMessages;
         private readonly Func<IChatService> _resolveChats;
         private readonly Func<IContactService> _resolveContacts;
@@ -252,15 +249,8 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly OfflineReplayWireHost _offlineReplayWire;
         private readonly LiveMessagePersist _liveMessages;
         private PersistedMessageLookup _persistedLookup;
-        private readonly HistoryCatchUpContinuation _catchUp;
         /// <summary>Catalogue save scheduling, row buffer and the queued-message flush.</summary>
         private readonly ChatCatalogPersistenceHost _catalogPersistence;
-        /// <summary>
-        /// Messages accepted but not yet written. Shared DI singleton with
-        /// <c>MessageFacade.QueueIncomingPersist</c> so enqueue and flush see one queue.
-        /// </summary>
-        private readonly PendingMessageQueue _pendingMessages;
-
         /// <summary>Owned by <see cref="ChatCatalogPersistenceHost"/>.</summary>
         private readonly OfflineReplayFlush _offlineReplayFlush;
         private readonly BackgroundDisplayNamesPersistence _backgroundDisplayNames;
@@ -276,7 +266,6 @@ namespace Unison.Uwp.Services.WhatsApp
         // updated after the in-memory message cache is released for inactive chats.
         // Active-chat window size / trim lives on MessageFacade (store cache), not here.
         private readonly ActiveChat _activeChat;
-        private readonly InitialSyncProgressState _initialSync;
         private readonly SyncProductPolicy _productPolicy;
         private readonly PostSyncMaintenanceIo _postSyncIo;
         private readonly SelfProfileState _selfProfile;
@@ -296,7 +285,6 @@ namespace Unison.Uwp.Services.WhatsApp
             _socketSlot.Current != null &&
             _socketSlot.Current.IsHandshakeComplete;
 
-        private bool IsHistoryCatchUpBannerActive => _syncStatus.IsHistoryCatchUpShown;
 
 
 
@@ -346,16 +334,10 @@ namespace Unison.Uwp.Services.WhatsApp
             IHistoryMessageStore historyMessages,
             IHistoryChatPreviewStore chatPreviews,
             IUsyncGate usyncGate,
-            AvatarFetcher avatarFetcher,
-            IMediaCache mediaCache,
             JidAliasTable jidAlias,
             ContactDisplayNames displayNames,
             HistoryOnDemandRegistry historyRequests,
-            HistoryCatchUpContinuation catchUp,
-            InitialSyncProgressState initialSync,
             SyncProductPolicy productPolicy,
-            StartupMaintenanceCoordinator startupMaintenance,
-            PostReplayMaintenanceCoordinator postReplayMaintenance,
             SelfProfileState selfProfile,
             IPersonStore personStore,
             IGroupRosterStore groupRosterStore,
@@ -363,10 +345,8 @@ namespace Unison.Uwp.Services.WhatsApp
             IMessageStore messageStore,
             ISystemInfoProvider systemInfo,
             AttachedUiDispatcher ui,
-            PendingMessageQueue pendingMessages,
             LidMappingStore lidMappings = null,
             IConnectionSocketSessionFactory socketSessions = null,
-            ChatListInitialPaintGate listPaintGate = null,
             IAppMemoryInfo appMemory = null,
             ILocalSettings localSettings = null,
             Func<IContactService> resolveContacts = null,
@@ -385,8 +365,8 @@ namespace Unison.Uwp.Services.WhatsApp
             ConnectionHostDependencies wire = null)
         {
             return new WhatsAppService(
-                chatState, chatRows, activeChat, syncStatus, syncWork, historyMessages, chatPreviews, usyncGate, avatarFetcher, mediaCache, jidAlias, displayNames, historyRequests,
-                catchUp, initialSync, productPolicy, startupMaintenance, postReplayMaintenance, selfProfile, personStore, groupRosterStore, chatStore, messageStore, systemInfo, ui, pendingMessages, lidMappings, socketSessions, listPaintGate, appMemory, localSettings, resolveContacts, resolveMessages, resolveChats, resolveGroups, resolveHistory, resolveDeferredAvatars, incomingPump, liveMessages, diagnostics, initGate, sessionFlags, socketSlot, authSlot, wire);
+                chatState, chatRows, activeChat, syncStatus, syncWork, historyMessages, chatPreviews, usyncGate, jidAlias, displayNames, historyRequests,
+                productPolicy, selfProfile, personStore, groupRosterStore, chatStore, messageStore, systemInfo, ui, lidMappings, socketSessions, appMemory, localSettings, resolveContacts, resolveMessages, resolveChats, resolveGroups, resolveHistory, resolveDeferredAvatars, incomingPump, liveMessages, diagnostics, initGate, sessionFlags, socketSlot, authSlot, wire);
         }
 
         /// <summary>

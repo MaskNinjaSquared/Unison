@@ -45,16 +45,10 @@ namespace Unison.Uwp.Services.WhatsApp
             IHistoryMessageStore historyMessages,
             IHistoryChatPreviewStore chatPreviews,
             IUsyncGate usyncGate,
-            AvatarFetcher avatarFetcher,
-            IMediaCache mediaCache,
             JidAliasTable jidAlias,
             ContactDisplayNames displayNames,
             HistoryOnDemandRegistry historyRequests,
-            HistoryCatchUpContinuation catchUp,
-            InitialSyncProgressState initialSync,
             SyncProductPolicy productPolicy,
-            StartupMaintenanceCoordinator startupMaintenance,
-            PostReplayMaintenanceCoordinator postReplayMaintenance,
             SelfProfileState selfProfile,
             IPersonStore personStore,
             IGroupRosterStore groupRosterStore,
@@ -62,10 +56,8 @@ namespace Unison.Uwp.Services.WhatsApp
             IMessageStore messageStore,
             ISystemInfoProvider systemInfo,
             AttachedUiDispatcher ui,
-            PendingMessageQueue pendingMessages,
             LidMappingStore lidMappings = null,
             IConnectionSocketSessionFactory socketSessions = null,
-            ChatListInitialPaintGate listPaintGate = null,
             IAppMemoryInfo appMemory = null,
             ILocalSettings localSettings = null,
             Func<IContactService> resolveContacts = null,
@@ -121,8 +113,6 @@ namespace Unison.Uwp.Services.WhatsApp
                 throw new ArgumentNullException(nameof(systemInfo));
             }
 
-            _pendingMessages = pendingMessages
-                ?? throw new ArgumentNullException(nameof(pendingMessages));
             _catalogPersistence = wire.CatalogPersistence;
             _offlineReplayFlush = _catalogPersistence.OfflineReplayFlush;
             _historyCatchUp = wire.HistoryCatchUp;
@@ -153,18 +143,13 @@ namespace Unison.Uwp.Services.WhatsApp
             _syncStatus = syncStatus ?? throw new ArgumentNullException(nameof(syncStatus));
             _syncWork = syncWork ?? throw new ArgumentNullException(nameof(syncWork));
             _historyRequests = historyRequests ?? throw new ArgumentNullException(nameof(historyRequests));
-            _catchUp = catchUp ?? throw new ArgumentNullException(nameof(catchUp));
-            _initialSync = initialSync ?? throw new ArgumentNullException(nameof(initialSync));
             _productPolicy = productPolicy ?? throw new ArgumentNullException(nameof(productPolicy));
-            _ = startupMaintenance;
             _selfProfile = selfProfile ?? throw new ArgumentNullException(nameof(selfProfile));
             _startupHost.BindSelfProfile(_selfAccount.ReadProfileAccount, _selfAccount.IsOwnPhoneEchoLabel);
             _historyMessages = historyMessages ?? throw new ArgumentNullException(nameof(historyMessages));
             _liveMessages = liveMessages ?? new LiveMessagePersist(_historyMessages);
             _chatPreviews = chatPreviews ?? throw new ArgumentNullException(nameof(chatPreviews));
             _usyncGate = usyncGate ?? throw new ArgumentNullException(nameof(usyncGate));
-            _avatarFetcher = avatarFetcher ?? throw new ArgumentNullException(nameof(avatarFetcher));
-            _mediaCache = mediaCache ?? throw new ArgumentNullException(nameof(mediaCache));
             JidAlias = jidAlias ?? throw new ArgumentNullException(nameof(jidAlias));
             JidAlias.BindSelf(() => _authSlot.Current?.Me?.Id, () => _authSlot.Current?.Me?.Lid, () => CurrentUserPhone);
             JidAlias.Changed += (s, e) => _chatRows.Invalidate();

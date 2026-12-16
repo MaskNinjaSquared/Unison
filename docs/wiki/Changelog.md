@@ -2,6 +2,10 @@
 
 Newest first.
 
+## WhatsAppService ctor diet
+
+Dropped eight unused ctor/`Create` parameters (avatar fetcher, media cache, catch-up continuation, initial-sync state, startup and post-replay coordinators, pending queue, list-paint gate), their dead fields and the unread `IsHistoryCatchUpBannerActive`. Those singletons are still built by their other consumers.
+
 ## WhatsAppService window flag comes from DI
 
 `IsAppWindowVisible` reads the injected `IAppVisibility` (via `ConnectionHostDependencies`) instead of the `App.Services` locator with an `App.IsWindowVisible` fallback.
