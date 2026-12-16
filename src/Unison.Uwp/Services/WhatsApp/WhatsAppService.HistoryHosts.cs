@@ -35,7 +35,7 @@ namespace Unison.Uwp.Services.WhatsApp
             TimeSpan budget,
             string reason,
             CancellationToken token) =>
-            WaitForStartupQuietAsync(budget, reason, token);
+            _quietWaits.WaitForQuietAsync(budget, reason, token);
 
         void IHistoryCatchUpHostPort.EnableScheduledPersist(string reason) =>
             EnableScheduledPersist(reason);

@@ -435,6 +435,7 @@ namespace Unison.Uwp
                 sp.GetRequiredService<ISystemInfoProvider>().IsMobile()));
             services.AddSingleton<IEnrichmentTuning>(sp => sp.GetRequiredService<SyncProductPolicy>());
             services.AddSingleton<IStartupMaintenanceTuning>(sp => sp.GetRequiredService<SyncProductPolicy>());
+            services.AddSingleton<ISyncPhaseTuning>(sp => sp.GetRequiredService<SyncProductPolicy>());
             services.AddSingleton<ISocketBootstrapTuning>(sp => sp.GetRequiredService<SyncProductPolicy>());
             services.AddSingleton<IProfilePictureCacheTuning>(sp => sp.GetRequiredService<SyncProductPolicy>());
             services.AddSingleton<IGroupRosterStoreTuning>(sp => sp.GetRequiredService<SyncProductPolicy>());
@@ -548,7 +549,19 @@ namespace Unison.Uwp
                 sp.GetRequiredService<OfflineReplayWireHost>(),
                 sp.GetRequiredService<AuthStore>(),
                 sp.GetRequiredService<BackgroundDisplayNamesPersistence>(),
-                sp.GetRequiredService<ISessionStorageWipe>()));
+                sp.GetRequiredService<ISessionStorageWipe>(),
+                sp.GetRequiredService<StartupQuietWaits>()));
+            services.AddSingleton(sp => new StartupQuietWaits(
+                sp.GetRequiredService<ActiveChat>(),
+                sp.GetRequiredService<SyncStatusChannel>(),
+                sp.GetRequiredService<InitialSyncProgressState>(),
+                sp.GetRequiredService<SyncWorkGate>(),
+                sp.GetRequiredService<FirstSyncListHoldState>(),
+                sp.GetRequiredService<ISyncPhaseTuning>(),
+                sp.GetRequiredService<ISyncLoadMode>(),
+                sp.GetRequiredService<IAppMemoryInfo>(),
+                sp.GetRequiredService<IRuntimeDiagnostics>(),
+                sp.GetRequiredService<IAppVisibility>()));
             services.AddSingleton(sp => new OfflineReplayWireHost(
                 () => sp.GetRequiredService<IHistoryWireIngress>(),
                 () => sp.GetRequiredService<IMessageWireIngress>(),

@@ -95,13 +95,13 @@ namespace Unison.Uwp.Services.WhatsApp
 
             _events = wire.Events;
             _sessionEstablished = wire.SessionEstablished;
-            _firstSyncHold = wire.FirstSyncHold;
             _decryptedEvents = wire.DecryptedEvents;
             _qrCodeWire = wire.QrCode;
             _socketFacadeWire = wire.SocketFacade;
             _inboundWireNode = wire.InboundWireNode;
             _decryptedMessageWire = wire.DecryptedMessage;
             _authStore = wire.AuthStore;
+            _quietWaits = wire.QuietWaits;
 
             _diagnostics = diagnostics ?? throw new ArgumentNullException(nameof(diagnostics));
             _initGate = initGate ?? throw new ArgumentNullException(nameof(initGate));

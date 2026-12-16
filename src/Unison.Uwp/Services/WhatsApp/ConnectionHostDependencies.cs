@@ -32,8 +32,10 @@ namespace Unison.Uwp.Services.WhatsApp
             OfflineReplayWireHost offlineReplayWire,
             AuthStore authStore,
             BackgroundDisplayNamesPersistence backgroundDisplayNames,
-            ISessionStorageWipe sessionStorageWipe)
+            ISessionStorageWipe sessionStorageWipe,
+            StartupQuietWaits quietWaits)
         {
+            QuietWaits = quietWaits ?? throw new ArgumentNullException(nameof(quietWaits));
             SessionStorageWipe = sessionStorageWipe
                 ?? throw new ArgumentNullException(nameof(sessionStorageWipe));
             AuthStore = authStore ?? throw new ArgumentNullException(nameof(authStore));
@@ -100,5 +102,7 @@ namespace Unison.Uwp.Services.WhatsApp
         public BackgroundDisplayNamesPersistence BackgroundDisplayNames { get; }
 
         public ISessionStorageWipe SessionStorageWipe { get; }
+
+        public StartupQuietWaits QuietWaits { get; }
     }
 }

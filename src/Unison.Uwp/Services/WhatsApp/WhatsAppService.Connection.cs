@@ -59,12 +59,12 @@ namespace Unison.Uwp.Services.WhatsApp
             TimeSpan budget,
             string reason,
             CancellationToken token) =>
-            WaitForStartupQuietAsync(budget, reason, token);
+            _quietWaits.WaitForQuietAsync(budget, reason, token);
 
         Task<bool> IStartupMaintenanceHostPort.WaitForMemoryHeadroomAsync(
             string reason,
             CancellationToken token) =>
-            WaitForMemoryHeadroomAsync(reason, token);
+            _quietWaits.WaitForMemoryHeadroomAsync(reason, token);
 
         void IStartupMaintenanceHostPort.NotifyCurrentUserPhoneChanged() =>
             OnPropertyChanged(nameof(CurrentUserPhone));

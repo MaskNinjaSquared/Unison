@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Startup quiet waits leave WhatsAppService
+
+`WhatsAppService.StartupPhases.cs` is gone. The quiet wait, the memory-headroom retry and the startup phase trace are `StartupQuietWaits` in `Unison.WhatsAppClient/Helpers/Connection`, a DI singleton over the sync state, `ISyncPhaseTuning` (newly registered), `ISyncLoadMode`, memory and diagnostics. The phase trace now gets `IAppVisibility` from the constructor instead of `App.Services`. Same journal events (`quiet-wait`, `memory-retry`, `memory-abandoned`, phase brackets). `StartupQuietWaitsTests` cover idle, cancel, low memory and the trace.
+
 ## Self-name host leaves WhatsAppService
 
 `IResolvedNameApplyHost` is now `ResolvedNameApplyOwner` in `Unison.WhatsAppClient/Helpers/Contacts`, a DI singleton over `ConnectionSlot<AuthState>`, `SelfProfileState`, `ISelfMarkerNaming` and `ConnectionSessionHost.PersistAuthState` (resolved lazily). Same reads (normalized self id / LID, auth and sidebar names, own-phone echo) and the same write (`Me.Name` + sidebar, save reason `self-push-name`). `WhatsAppService` no longer implements the interface. `ResolvedNameApplyOwnerTests` cover reads, no auth, echo and the write. Check: the sidebar still shows your own name after a cold start and after a push-name update.

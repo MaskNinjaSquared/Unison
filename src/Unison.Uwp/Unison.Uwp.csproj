@@ -299,7 +299,6 @@
     <Compile Include="Services\ChatAudioPlaybackService.cs" />
     <Compile Include="Services\WhatsApp\WhatsAppService.cs" />
     <Compile Include="Services\WhatsApp\WhatsAppService.Connection.cs" />
-    <Compile Include="Services\WhatsApp\WhatsAppService.StartupPhases.cs" />
     <Compile Include="Services\WhatsApp\WhatsAppService.Identity.cs" />
     <Compile Include="Services\WhatsApp\WhatsAppService.Persistence.cs" />
     <Compile Include="Services\WhatsApp\WhatsAppService.IncomingPump.cs" />

@@ -152,8 +152,6 @@ namespace Unison.Uwp.Services.WhatsApp
 
         private IEnrichmentTuning EnrichmentTuning => _productPolicy;
 
-        private ISyncPhaseTuning PhaseTuning => _productPolicy;
-
         private async Task WarmPersonStoreAsync()
         {
             try
@@ -254,6 +252,7 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly HistoryCatchUpHost _historyCatchUp;
         private readonly ConnectionSessionHost _connectionSession;
         private readonly StartupMaintenanceHost _startupHost;
+        private readonly StartupQuietWaits _quietWaits;
 
         private readonly SyncWorkGate _syncWork;
         private readonly OfflineReplayWireHost _offlineReplayWire;
@@ -290,7 +289,6 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly PostReplayMaintenanceCoordinator _postReplayMaintenance;
         private readonly SelfProfileState _selfProfile;
 
-        private readonly FirstSyncListHoldState _firstSyncHold;
 
         /// <summary>UWP transport only; outside this assembly use <see cref="IConnectionService"/> / fa?ades.</summary>
         internal IWhatsAppSocket Socket => _socketSlot.Current;
@@ -387,8 +385,6 @@ namespace Unison.Uwp.Services.WhatsApp
             private set => _events.CurrentConnectionStatus = value;
         }
 
-        private bool IsFirstSyncListHoldInProgress =>
-            _firstSyncHold.IsInProgress(_initialSync.IsActive);
 
 
         /// <summary>

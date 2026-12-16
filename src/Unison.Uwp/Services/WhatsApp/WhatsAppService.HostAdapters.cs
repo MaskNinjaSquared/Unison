@@ -33,11 +33,11 @@ namespace Unison.Uwp.Services.WhatsApp
         Task<bool> IPostReplayMaintenanceHost.WaitForStartupQuietAsync(
             TimeSpan timeout,
             CancellationToken token) =>
-            WaitForStartupQuietAsync(timeout, "post-replay", token);
+            _quietWaits.WaitForQuietAsync(timeout, "post-replay", token);
 
         Task<bool> IPostReplayMaintenanceHost.WaitForMemoryHeadroomAsync(
             CancellationToken token) =>
-            WaitForMemoryHeadroomAsync("post-replay", token);
+            _quietWaits.WaitForMemoryHeadroomAsync("post-replay", token);
 
         void IPostReplayMaintenanceHost.ClearSyncStatus() => _syncStatus.Raise(null);
 
@@ -108,7 +108,7 @@ namespace Unison.Uwp.Services.WhatsApp
             TimeSpan budget,
             string reason,
             CancellationToken token) =>
-            WaitForStartupQuietAsync(budget, reason, token);
+            _quietWaits.WaitForQuietAsync(budget, reason, token);
 
         bool IBackgroundResolutionGate.IsHandshakeReady =>
             _socketSlot.Current != null && _socketSlot.Current.IsHandshakeComplete;
@@ -127,7 +127,7 @@ namespace Unison.Uwp.Services.WhatsApp
 
         void IBackgroundResolutionGate.PublishClearedSyncStatus() => _syncStatus.Publish(null);
 
-        IDisposable IBackgroundResolutionGate.TracePhase(string phase) => TraceStartupPhase(phase);
+        IDisposable IBackgroundResolutionGate.TracePhase(string phase) => _quietWaits.TracePhase(phase);
 
         void IBackgroundResolutionGate.WriteDeferredCatchUp(string reason) =>
             _diagnostics.Write(
@@ -243,13 +243,13 @@ namespace Unison.Uwp.Services.WhatsApp
             TimeSpan timeout,
             string phase,
             CancellationToken token) =>
-            WaitForStartupQuietAsync(timeout, phase, token);
+            _quietWaits.WaitForQuietAsync(timeout, phase, token);
 
         void IPostMessageEnrichmentHost.ClearSyncStatus() => _syncStatus.Raise(null);
 
         async Task IPostMessageEnrichmentHost.ResolveMissingNamesAsync(CancellationToken token)
         {
-            using (TraceStartupPhase("post-replay-names"))
+            using (_quietWaits.TracePhase("post-replay-names"))
             {
                 // Serialized enrichment owns groups later (post-replay-groups). Embedding
                 // QueryAllGroups(force) here held the names phase ~200s on Mobile Low.
@@ -261,7 +261,7 @@ namespace Unison.Uwp.Services.WhatsApp
 
         async Task IPostMessageEnrichmentHost.RefreshContactNamesAsync(CancellationToken token)
         {
-            using (TraceStartupPhase("post-replay-contacts"))
+            using (_quietWaits.TracePhase("post-replay-contacts"))
             {
                 await (Contacts?.RefreshContactNamesAsync(includeGroups: false, force: false)
                     ?? Task.CompletedTask).ConfigureAwait(false);
@@ -285,7 +285,7 @@ namespace Unison.Uwp.Services.WhatsApp
                     return;
                 }
 
-            using (TraceStartupPhase("post-replay-avatars"))
+            using (_quietWaits.TracePhase("post-replay-avatars"))
             {
                 DeferredAvatars?.Cancel();
                 await contacts.RetrieveContactPicturesAsync(token).ConfigureAwait(false);
