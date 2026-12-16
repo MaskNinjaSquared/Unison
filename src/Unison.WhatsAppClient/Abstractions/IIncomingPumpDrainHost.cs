@@ -2,7 +2,7 @@
 // IIncomingPumpDrainHost
 //
 // Side effects for IncomingPumpDrainDispatch. The host holds the typed queue
-// item (UWP DecryptedMessageEventArgs); the dispatch only sees ids / offline.
+// item (DecryptedMessageEventArgs); the dispatch only sees ids / offline.
 // =============================================================================
 using System;
 using System.Threading.Tasks;

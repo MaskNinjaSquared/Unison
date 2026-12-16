@@ -15,6 +15,7 @@ using Unison.Core.Helpers;
 using Unison.Socket.Signal;
 using Unison.Uwp.Client;
 using Unison.WhatsAppClient.Helpers;
+using Unison.WhatsAppClient.Abstractions;
 
 namespace Unison.Uwp.Services.WhatsApp
 {
@@ -110,7 +111,7 @@ namespace Unison.Uwp.Services.WhatsApp
             }
 
             await socket.InitializeKeyStoreAsync().ConfigureAwait(false);
-            return socket.PersistentKeyStore;
+            return (socket as SocketBridge)?.PersistentKeyStore;
         }
 
         public Task ConnectTransportAsync(object session)

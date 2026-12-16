@@ -21,9 +21,8 @@ using System.Threading.Tasks;
 using Unison.Baileys.Client;
 using Unison.Baileys.Protocol;
 using Unison.Core.Models;
-using Unison.WhatsAppClient.Abstractions;
 
-namespace Unison.Uwp.Client
+namespace Unison.WhatsAppClient.Abstractions
 {
     public interface IWhatsAppSocket : IDisposable, IAvatarSocket
     {
@@ -75,8 +74,6 @@ namespace Unison.Uwp.Client
         AuthState Auth { get; }
 
         IKeyStore KeyStore { get; }
-
-        FileKeyStore PersistentKeyStore { get; }
 
         bool IsConnected { get; }
 

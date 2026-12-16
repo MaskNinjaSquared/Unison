@@ -1,12 +1,12 @@
 // =============================================================================
 // IncomingDecryptedNotifyMap
 //
-// Maps pump envelope fields onto IncomingDecryptedNotifyRequest. The UWP
-// DecryptedMessageEventArgs type stays on the host; this only copies scalars.
+// Maps pump envelope fields onto IncomingDecryptedNotifyRequest; only copies
+// scalars.
 // =============================================================================
 using System;
 using Proto;
-using Unison.Core.Models;
+using Unison.Core.Models;
 using Unison.WhatsAppClient.Messages;
 
 namespace Unison.WhatsAppClient.Helpers

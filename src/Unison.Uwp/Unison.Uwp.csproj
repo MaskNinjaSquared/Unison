@@ -291,7 +291,6 @@
     <Compile Include="Properties\AssemblyInfo.cs" />
     <!-- Protocol/Crypto live in Unison.Baileys; generated Proto in Unison.Proto. -->
     <!-- Client components -->
-    <Compile Include="Client\IWhatsAppSocket.cs" />
     <Compile Include="Client\SocketBridge.cs" />
     <Compile Include="Client\QuotedMessageStub.cs" />
     <Compile Include="Client\SocketContracts.cs" />
