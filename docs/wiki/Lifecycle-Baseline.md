@@ -46,9 +46,22 @@ Read by hand from a runtime dump (before the summary section existed).
 | List container churn | `container-changing` past n=1300 with 272 rows visible; GC 62 → 228 MB | No container storm under a quiet sync |
 | `refresh-visible` / `ui-slow-work` | not in this trace | No `ui-slow-work` > 300 ms bursts with a chat open |
 
-### Windows 10 Mobile
+### Windows 10 Mobile (ARM, Low / 900 MB), 2026-12-16 — package 2.6.12.0
 
-Not captured yet. Same run as above.
+Cold start + open one 1:1 during sync (`*2975`). Package **before** `TipHeal` (`9186e3d9`), so the heal still waited on itself.
+
+| Metric | Value | Notes |
+|---|---|---|
+| Chat open: SQL / seed / rendered | 124 / 888 / 2250 ms | `mobile=True`, 50 loaded / 30 visible |
+| UI hold timeouts | 4: `TipSlice/offline-tip` ×3 (incl. heal), `TipSlice/timeline` ×1 | Heal self-wait still present in this build |
+| Offline-tip busy at capture | no | Cleared by end of report |
+| Startup: background-groups | ~85 s wall (`iq` 8.3 s + listing apply 9.7 s for 105 groups) | Ran during/after the open |
+| quiet-wait | n=7, 31.9 s total | Frugal deferred-startup |
+| refresh-visible | n=114, incomplete=109; total max 3165 ms | Cascade during groups listing apply |
+| ui-watchdog | stall n=7 max 2941 ms; slow-work n=37 max 3166 ms | Almost all `ScheduleRefreshVisibleChatsContinue` |
+| Memory | 216 / 900 MB, level Low | Healthy |
+
+Freeze the user felt: after `rendered`, `background-groups` listing apply + tip/author work drove a `ScheduleRefreshVisibleChatsContinue` storm (1.3–3.1 s per hop) for ~50 s. Not SQLite.
 
 ## Findings
 
@@ -61,7 +74,8 @@ Not captured yet. Same run as above.
 
 Each task is self-contained. "Cheap" means safe on a cheaper model; "Strong" needs a stronger model or a human design pass.
 
-1. **Human — Windows 10 Mobile capture:** run the capture above on the phone (include one ~60 s call), then paste the **Lifecycle baseline** section into the Mobile row. The `during-call:` line is already instrumented.
-2. **Done — offline-tip gate self-wait** (`UiWorkKind.TipHeal`). Re-check with the next capture; only reopen if `TipSlice/offline-tip` timeouts stay high.
-3. **Investigated — list container churn:** no defect in code; the `list:` line now carries containers and `gcMbMax`. Reopen only if the Mobile capture shows `gcMbMax` near the app memory limit or `ui-slow-work` bursts during reorders.
-4. **Parked until the Mobile capture has numbers:** chat-open job cancel, LIFO picture lane, SQLite writer.
+1. **Done — W10M cold start + chat-open during sync** (row above, package 2.6.12.0). Optional: one more capture after `TipHeal` + a ~60 s call (for `during-call:`).
+2. **Done — offline-tip gate self-wait** (`UiWorkKind.TipHeal`). Confirmed live in this dump (`offline-tip-heal` waited on `offline-tip` for 8 s). Next package should drop that.
+3. **Investigated — list container churn:** no defect; Mobile `gcMb` stayed ~7–40 MB under 900 MB.
+4. **Next strong (evidence from this dump):** `ScheduleRefreshVisibleChatsContinue` storm while `background-groups` listing apply runs (109/114 incomplete, stalls up to 2.9 s). That is the freeze after chat open during sync — list projection / Continues, not SQLite and not chat-open SQL.
+5. **Parked:** chat-open job cancel, LIFO picture lane, SQLite writer.
