@@ -311,6 +311,9 @@ namespace Unison.Uwp
             // Host owns SocketBridge build + wire + transport open; portable connect-open only calls this.
             services.AddSingleton(sp =>
                 new ProfilePictureQueryCache(sp.GetRequiredService<IProfilePictureCacheTuning>()));
+            services.AddSingleton(sp => new PersistedMessageLookup(
+                sp.GetRequiredService<IHistoryMessageStore>(),
+                sp.GetRequiredService<IJidResolver>()));
             services.AddSingleton<IConnectionSocketSessionFactory, UwpConnectionSocketSessionFactory>();
             services.AddSingleton<ILidMappingMemory>(sp =>
                 new LidMappingMemoryAdapter(sp.GetRequiredService<LidMappingStore>()));
@@ -775,7 +778,6 @@ namespace Unison.Uwp
                 sp.GetRequiredService<ActiveChat>(),
                 sp.GetRequiredService<SyncStatusChannel>(),
                 sp.GetRequiredService<SyncWorkGate>(),
-                sp.GetRequiredService<IHistoryMessageStore>(),
                 sp.GetRequiredService<IHistoryChatPreviewStore>(),
                 sp.GetRequiredService<IUsyncGate>(),
                 sp.GetRequiredService<JidAliasTable>(),

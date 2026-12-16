@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Sent-message retry lookup comes from DI
+
+`PersistedMessageLookup` is a DI singleton (history store + `IJidResolver`). `UwpConnectionSocketSessionFactory` passes its `ResolveSentForRetryAsync` to the remote hooks; the service drops the lookup, `ResolveSentMessageForRetryAsync` and its `IHistoryMessageStore` dependency.
+
 ## WhatsAppService drops dead SaveMessageAsync
 
 `SaveMessageAsync` had no callers (live writes go through `LiveMessagePersist` from the façades / outgoing owner). Removed with the service's `LiveMessagePersist` dependency.

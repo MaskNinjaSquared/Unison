@@ -29,6 +29,12 @@ namespace Unison.WhatsAppClient.Helpers
         public Task<ChatMessage> FindAsync(string chatJid, string messageId) =>
             FindPersistedChatMessageDispatch.RunAsync(this, chatJid, messageId);
 
+        /// <summary>
+        /// Rebuilds a message we sent, so a retry receipt that arrives after the socket's cache
+        /// has expired can still be answered. Only text is rebuilt: a media message is stored
+        /// as its download keys, and a reconstruction would differ from what the peer asked
+        /// for, so it declines and the peer falls back to asking our phone.
+        /// </summary>
         public Task<global::Proto.Message> ResolveSentForRetryAsync(
             string remoteJid,
             string messageId) =>

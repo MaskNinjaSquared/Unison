@@ -28,6 +28,7 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly IRuntimeDiagnostics _diagnostics;
         private readonly ICallService _calls;
         private readonly IWaWebClientVersionService _waWebVersion;
+        private readonly PersistedMessageLookup _persistedLookup;
 
         public UwpConnectionSocketSessionFactory(
             IWhatsAppTransportFactory transports,
@@ -36,8 +37,10 @@ namespace Unison.Uwp.Services.WhatsApp
             ISocketBootstrapTuning bootstrap,
             IRuntimeDiagnostics diagnostics,
             ICallService calls,
-            IWaWebClientVersionService waWebVersion)
+            IWaWebClientVersionService waWebVersion,
+            PersistedMessageLookup persistedLookup)
         {
+            _persistedLookup = persistedLookup ?? throw new ArgumentNullException(nameof(persistedLookup));
             _calls = calls ?? throw new ArgumentNullException(nameof(calls));
             _transports = transports ?? throw new ArgumentNullException(nameof(transports));
             _systemInfo = systemInfo ?? throw new ArgumentNullException(nameof(systemInfo));
@@ -90,7 +93,7 @@ namespace Unison.Uwp.Services.WhatsApp
                 owner.Messages,
                 owner.GroupFacade,
                 _calls,
-                owner.ResolveSentMessageForRetryAsync);
+                _persistedLookup.ResolveSentForRetryAsync);
 
             SocketEventHandlerWiring.Attach(bridge, owner);
 

@@ -42,7 +42,6 @@ namespace Unison.Uwp.Services.WhatsApp
             ActiveChat activeChat,
             SyncStatusChannel syncStatus,
             SyncWorkGate syncWork,
-            IHistoryMessageStore historyMessages,
             IHistoryChatPreviewStore chatPreviews,
             IUsyncGate usyncGate,
             JidAliasTable jidAlias,
@@ -139,7 +138,6 @@ namespace Unison.Uwp.Services.WhatsApp
             _productPolicy = productPolicy ?? throw new ArgumentNullException(nameof(productPolicy));
             _selfProfile = selfProfile ?? throw new ArgumentNullException(nameof(selfProfile));
             _startupHost.BindSelfProfile(_selfAccount.ReadProfileAccount, _selfAccount.IsOwnPhoneEchoLabel);
-            _historyMessages = historyMessages ?? throw new ArgumentNullException(nameof(historyMessages));
             _chatPreviews = chatPreviews ?? throw new ArgumentNullException(nameof(chatPreviews));
             _usyncGate = usyncGate ?? throw new ArgumentNullException(nameof(usyncGate));
             JidAlias = jidAlias ?? throw new ArgumentNullException(nameof(jidAlias));
@@ -156,10 +154,6 @@ namespace Unison.Uwp.Services.WhatsApp
                     Phone = CurrentUserPhone
                 },
                 LogContactLabelDecision);
-
-            // After JidAlias: the lookup captures the table now rather than calling back into
-            // this instance later, so the property has to be set before it is built.
-            _persistedLookup = new PersistedMessageLookup(_historyMessages, new JidResolver(JidAlias));
             _backgroundDisplayNames = wire.BackgroundDisplayNames;
             _clearSession = new ClearSessionOwner(
                 message => Log("[WhatsAppService] " + message),

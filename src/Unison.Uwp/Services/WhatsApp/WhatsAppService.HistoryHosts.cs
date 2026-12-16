@@ -39,19 +39,5 @@ namespace Unison.Uwp.Services.WhatsApp
 
         void IHistoryCatchUpHostPort.EnableScheduledPersist(string reason) =>
             EnableScheduledPersist(reason);
-
-        /// <summary>
-        /// Rebuilds a message we sent, so a retry receipt that arrives after the socket's cache
-        /// has expired can still be answered.
-        ///
-        /// Only text is rebuilt. A media message is stored as its download keys rather than as
-        /// the stanza that carried it, and a reconstruction would differ from what the peer is
-        /// asking to see again - so it declines instead, and the peer falls back to asking our
-        /// phone. Answering with the wrong bytes is worse than not answering.
-        /// </summary>
-        internal Task<global::Proto.Message> ResolveSentMessageForRetryAsync(
-            string remoteJid,
-            string messageId) =>
-            _persistedLookup.ResolveSentForRetryAsync(remoteJid, messageId);
     }
 }

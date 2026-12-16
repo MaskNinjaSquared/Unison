@@ -107,7 +107,6 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly ConnectionOpenHost _connectionOpen;
         private readonly AuthStore _authStore;
         private readonly IMessageStore _messageStore;
-        private readonly IHistoryMessageStore _historyMessages;
         private readonly IHistoryChatPreviewStore _chatPreviews;
         private readonly IUsyncGate _usyncGate;
         private readonly Func<IMessageWireIngress> _resolveMessages;
@@ -207,7 +206,6 @@ namespace Unison.Uwp.Services.WhatsApp
 
         private readonly SyncWorkGate _syncWork;
         private readonly OfflineReplayWireHost _offlineReplayWire;
-        private PersistedMessageLookup _persistedLookup;
         /// <summary>Catalogue save scheduling, row buffer and the queued-message flush.</summary>
         private readonly ChatCatalogPersistenceHost _catalogPersistence;
         /// <summary>Owned by <see cref="ChatCatalogPersistenceHost"/>.</summary>
@@ -290,7 +288,6 @@ namespace Unison.Uwp.Services.WhatsApp
             ActiveChat activeChat,
             SyncStatusChannel syncStatus,
             SyncWorkGate syncWork,
-            IHistoryMessageStore historyMessages,
             IHistoryChatPreviewStore chatPreviews,
             IUsyncGate usyncGate,
             JidAliasTable jidAlias,
@@ -320,7 +317,7 @@ namespace Unison.Uwp.Services.WhatsApp
             ConnectionHostDependencies wire = null)
         {
             return new WhatsAppService(
-                chatState, chatRows, activeChat, syncStatus, syncWork, historyMessages, chatPreviews, usyncGate, jidAlias, displayNames, historyRequests,
+                chatState, chatRows, activeChat, syncStatus, syncWork, chatPreviews, usyncGate, jidAlias, displayNames, historyRequests,
                 productPolicy, selfProfile, messageStore, systemInfo, ui, lidMappings, socketSessions, appMemory, localSettings, resolveContacts, resolveMessages, resolveChats, resolveGroups, resolveHistory, resolveDeferredAvatars, incomingPump, diagnostics, initGate, sessionFlags, socketSlot, authSlot, wire);
         }
 
