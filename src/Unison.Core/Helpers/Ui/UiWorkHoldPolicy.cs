@@ -32,6 +32,12 @@ namespace Unison.Core.Helpers.Ui
         /// instead of deferring: the deferred retry is capped, and off on the lowest tier.
         /// </summary>
         AvatarBatch,
+
+        /// <summary>
+        /// Tip heal run inside an offline tip flush. TipSlice gates minus offline-tip: the flush
+        /// itself keeps offline-tip busy, so waiting on it only stalled every flush to the ceiling.
+        /// </summary>
+        TipHeal,
     }
 
     /// <summary>What every gate says at one instant.</summary>
@@ -91,6 +97,7 @@ namespace Unison.Core.Helpers.Ui
             switch (kind)
             {
                 case UiWorkKind.TipSlice:
+                case UiWorkKind.TipHeal:
                     return new UiWaitBudget(Poll, TimeSpan.FromMilliseconds(8000));
                 case UiWorkKind.GroupListing:
                 case UiWorkKind.GroupMetadata:
@@ -107,6 +114,7 @@ namespace Unison.Core.Helpers.Ui
             switch (kind)
             {
                 case UiWorkKind.TipSlice:
+                case UiWorkKind.TipHeal:
                     if (s.DeepLinkHeld)
                     {
                         return "deeplink";
@@ -127,7 +135,7 @@ namespace Unison.Core.Helpers.Ui
                         return "cold-populate";
                     }
 
-                    return s.OfflineTipBusy ? "offline-tip" : null;
+                    return kind == UiWorkKind.TipSlice && s.OfflineTipBusy ? "offline-tip" : null;
 
                 case UiWorkKind.GroupMetadata:
                 case UiWorkKind.AliasFollowUp:

@@ -2652,7 +2652,7 @@ namespace Unison.WhatsAppClient.Chats
             if (touchedJids.Count > 0 &&
                 !OfflineReplayUiPolicy.SkipProgressiveTipHeal(preferFrugal, reason))
             {
-                await ReconcileChatPreviewsFromSqliteAsync(touchedJids, "offline-tip-heal")
+                await ReconcileChatPreviewsFromSqliteAsync(touchedJids, OfflineReplayTips.HealReason)
                     .ConfigureAwait(false);
             }
         }

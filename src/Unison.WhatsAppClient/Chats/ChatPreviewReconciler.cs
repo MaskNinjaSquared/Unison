@@ -228,9 +228,12 @@ namespace Unison.WhatsAppClient.Chats
             bool preferNormalUi = ChatTimelineOpenPriority.ShouldUseNormalTipUiLane(
                 tag,
                 newestByCanonical.Count);
+            UiWorkKind sliceKind = string.Equals(tag, OfflineReplayTips.HealReason, StringComparison.Ordinal)
+                ? UiWorkKind.TipHeal
+                : UiWorkKind.TipSlice;
             for (int start = 0; start < newestByCanonical.Count; start += uiSlice)
             {
-                await holds.WaitAsync(UiWorkKind.TipSlice).ConfigureAwait(false);
+                await holds.WaitAsync(sliceKind).ConfigureAwait(false);
 
                 int sliceStart = start;
                 int sliceEnd = Math.Min(newestByCanonical.Count, start + uiSlice);

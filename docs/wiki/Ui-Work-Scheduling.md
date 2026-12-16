@@ -26,8 +26,11 @@ await holds.WaitAsync(UiWorkKind.SilentNames, cancellationToken);
 | `SilentNames` | offline-tip | 20 s |
 | `AliasFollowUp` | timeline | 20 s |
 | `AvatarBatch` | timeline | 12 s |
+| `TipHeal` | deeplink, timeline, hidden, cold-populate | 8 s |
 
 `AvatarBatch` is the background picture batch (`ChatAvatarPolicy.RetrieveBatchAsync`), checked before each fetch. It waits in place rather than going through `SyncWorkGate` / `IDeferredAvatarResolution`: that retry is capped per tier and switched off on the lowest one, so deferring on every chat open would drop the rest of the batch. The opening chat's own picture (`RequestRefresh`) never waits on it.
+
+`TipHeal` is the tip reconcile that runs inside an offline tip flush (`OfflineReplayTips.HealReason`). It keeps every `TipSlice` gate except offline-tip: the flush holds `IsBusy` true while it runs, so waiting on offline-tip made every flush wait for itself up to the 8 s ceiling, and everything queued behind the gate (list chunks, chat open) waited with it.
 
 Every kind polls at 40 ms. Time is measured with `Stopwatch`, never wall clock.
 

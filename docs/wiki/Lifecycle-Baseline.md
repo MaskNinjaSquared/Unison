@@ -52,7 +52,7 @@ Not captured yet. Same run as above.
 ## Findings
 
 - **SQL is not the bottleneck.** Chat-open SQL is 14–44 ms and seed 29–48 ms. SQLite writer / WAL work has no evidence behind it and stays parked.
-- **The real stall is the offline-tip gate.** It stays busy minutes after replay, and every `TipSlice` hold behind it (list chunk, tip heal, chat open) waits the full 8 s ceiling. Fix that before any chat-open job cancel or LIFO lane.
+- **The real stall is the offline-tip gate.** It stays busy minutes after replay, and every `TipSlice` hold behind it (list chunk, tip heal, chat open) waits the full 8 s ceiling. Root cause found: the heal inside each flush waited on the flush's own `IsBusy` (fixed with `UiWorkKind.TipHeal`). The next capture should show `TipSlice/offline-tip` timeouts near zero; if the gate still stays busy long after replay, the remaining suspects are late `IsOffline` envelopes and the post-flush quiet window.
 - **List churn costs memory.** Container recycling ran past 1300 events with 272 visible rows, with a GC jump to 228 MB at the same time.
 - The background picture batch now waits for chat open (`UiWorkKind.AvatarBatch`); the next capture should show whether `AvatarBatch/timeline` timeouts appear.
 
@@ -61,6 +61,6 @@ Not captured yet. Same run as above.
 Each task is self-contained. "Cheap" means safe on a cheaper model; "Strong" needs a stronger model or a human design pass.
 
 1. **Human — Windows 10 Mobile capture:** run the capture above on the phone (include one ~60 s call), then paste the **Lifecycle baseline** section into the Mobile row. The `during-call:` line is already instrumented.
-2. **Strong — offline-tip gate:** find why `OfflineTipBusy` stays true minutes after the last history sync (`OfflineReplayTips` / tip book quiet window). Read-only first; do not touch the incoming pump or health timers.
+2. **Done — offline-tip gate self-wait** (`UiWorkKind.TipHeal`). Re-check with the next capture; only reopen if `TipSlice/offline-tip` timeouts stay high.
 3. **Strong — list container churn:** why `container-changing` passes 1300 with 272 rows visible during tip reconcile, and the GC jump that comes with it.
 4. **Parked until 2 and 3 have numbers:** chat-open job cancel, LIFO picture lane, SQLite writer.
