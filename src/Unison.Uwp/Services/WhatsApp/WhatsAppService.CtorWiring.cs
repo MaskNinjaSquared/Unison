@@ -9,6 +9,7 @@ using Unison.Uwp.Client;
 using Unison.Core.Helpers;
 using Unison.Core.Models;
 using Unison.Uwp.Data;
+using Unison.Persistence;
 using Unison.Uwp.Transport;
 using Unison.Core.Contracts;
 using Unison.Core.Contracts.WhatsApp;

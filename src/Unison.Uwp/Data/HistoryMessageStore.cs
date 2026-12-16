@@ -9,6 +9,7 @@ using SQLite;
 using Unison.Core.Contracts;
 using Unison.Core.Helpers;
 using Unison.Core.Models;
+using Unison.Persistence;
 using Unison.Uwp.Data.Entities;
 using Windows.Storage;
 using Unison.WhatsAppClient.Helpers;

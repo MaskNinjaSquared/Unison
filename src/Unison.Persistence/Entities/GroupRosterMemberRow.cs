@@ -1,7 +1,7 @@
 using System;
 using SQLite;
 
-namespace Unison.Uwp.Data.Entities
+namespace Unison.Persistence.Entities
 {
     /// <summary>
     /// One persisted group participant. Inverse of <see cref="PersonGroupRow"/> (group → members).

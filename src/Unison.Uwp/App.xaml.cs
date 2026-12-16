@@ -39,6 +39,7 @@ using Unison.Socket.Media;
 using Unison.Socket.Signal;
 using Unison.Uwp.Client;
 using Unison.Uwp.Data;
+using Unison.Persistence;
 using Unison.Uwp.Services;
 using Unison.Uwp.Services.Calls;
 using Unison.Uwp.Services.Desktop;
@@ -269,7 +270,9 @@ namespace Unison.Uwp
             services.AddSingleton<IMessageStore, MessageStore>();
             services.AddSingleton<IPersonStore, PersonStore>();
             services.AddSingleton<IGroupRosterStore>(sp =>
-                new GroupRosterStore(sp.GetRequiredService<IGroupRosterStoreTuning>()));
+                new GroupRosterStore(
+                    sp.GetRequiredService<IAppDataPaths>(),
+                    sp.GetRequiredService<IGroupRosterStoreTuning>()));
             services.AddSingleton<IChatStore, ChatStore>();
             services.AddSingleton<IHistoryMigrationStore, HistoryMigrationStore>();
             services.AddSingleton<IHistoryChatPreviewStore, HistoryChatPreviewStore>();

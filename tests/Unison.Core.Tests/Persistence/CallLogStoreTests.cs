@@ -3,13 +3,13 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using SQLite;
-using Unison.Core.Contracts;
 using Unison.Core.Models;
 using Unison.Persistence;
 using Xunit;
 
 namespace Unison.Core.Tests.Persistence
 {
+    [Collection(TempAppData.Collection)]
     public sealed class CallLogStoreTests : IDisposable
     {
         private readonly TempAppData _paths = new TempAppData();
@@ -73,29 +73,6 @@ namespace Unison.Core.Tests.Persistence
                 ChromeKind = kind,
                 TimestampUtc = when
             };
-        }
-
-        private sealed class TempAppData : IAppDataPaths, IDisposable
-        {
-            public TempAppData()
-            {
-                LocalFolderPath = Path.Combine(Path.GetTempPath(), "unison-db-" + Guid.NewGuid().ToString("N"));
-                Directory.CreateDirectory(LocalFolderPath);
-            }
-
-            public string LocalFolderPath { get; }
-
-            public void Dispose()
-            {
-                SQLiteAsyncConnection.ResetPool();
-                try
-                {
-                    Directory.Delete(LocalFolderPath, true);
-                }
-                catch (IOException)
-                {
-                }
-            }
         }
     }
 }

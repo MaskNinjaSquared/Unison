@@ -8,17 +8,21 @@ using System.Threading.Tasks;
 using SQLite;
 using Unison.Core.Contracts;
 using Unison.Core.Models;
-using Unison.Uwp.Data.Entities;
-using Windows.Storage;
+using Unison.Persistence.Entities;
 
-namespace Unison.Uwp.Data
+namespace Unison.Persistence
 {
     /// <summary>
     /// SQLite <c>history_chat_preview</c> — list rows from history chunks (same <c>unison.db</c>).
     /// </summary>
     public sealed class HistoryChatPreviewStore : IHistoryChatPreviewStore
     {
-        private static readonly string DatabaseFileName = "unison.db";
+        private readonly IAppDataPaths _paths;
+
+        public HistoryChatPreviewStore(IAppDataPaths paths)
+        {
+            _paths = paths ?? throw new ArgumentNullException(nameof(paths));
+        }
 
         public const int CurrentSchemaVersion = 7;
 
@@ -48,7 +52,7 @@ namespace Unison.Uwp.Data
                 }
 
                 SQLitePCL.Batteries.Init();
-                string dbPath = Path.Combine(ApplicationData.Current.LocalFolder.Path, DatabaseFileName);
+                string dbPath = UnisonDatabase.PathIn(_paths);
                 _connection = new SQLiteAsyncConnection(dbPath);
                 await _connection.CreateTableAsync<HistoryChatPreviewRow>().ConfigureAwait(false);
                 await EnsureColumnAsync("LastMessageId", "TEXT").ConfigureAwait(false);

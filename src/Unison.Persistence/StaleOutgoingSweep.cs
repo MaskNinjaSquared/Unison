@@ -13,9 +13,9 @@ using System.Threading.Tasks;
 using SQLite;
 using Unison.Core.Models;
 
-namespace Unison.Uwp.Data
+namespace Unison.Persistence
 {
-    internal static class StaleOutgoingSweep
+    public static class StaleOutgoingSweep
     {
         private static Task _once;
 

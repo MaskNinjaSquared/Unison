@@ -2,7 +2,7 @@ using System;
 using SQLite;
 using Unison.Core.Models;
 
-namespace Unison.Uwp.Data.Entities
+namespace Unison.Persistence.Entities
 {
     /// <summary>
     /// List-preview row from history sync (<c>history_chat_preview</c>).

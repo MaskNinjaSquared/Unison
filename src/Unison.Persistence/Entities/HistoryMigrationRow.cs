@@ -2,7 +2,7 @@ using System;
 using SQLite;
 using Unison.Core.Models;
 
-namespace Unison.Uwp.Data.Entities
+namespace Unison.Persistence.Entities
 {
     /// <summary>
     /// Single-row gate for history→SQLite migration (<c>history_migration</c>).

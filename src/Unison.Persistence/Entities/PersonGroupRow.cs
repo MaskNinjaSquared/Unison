@@ -1,7 +1,7 @@
 using System;
 using SQLite;
 
-namespace Unison.Uwp.Data.Entities
+namespace Unison.Persistence.Entities
 {
     /// <summary>
     /// Person ↔ group membership (1:N). Inverse of <see cref="Unison.Core.Models.ChatItem.GroupMembers"/>.

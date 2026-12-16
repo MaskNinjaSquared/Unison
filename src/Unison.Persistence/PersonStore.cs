@@ -9,17 +9,21 @@ using SQLite;
 using Unison.Core.Contracts;
 using Unison.Core.Helpers;
 using Unison.Core.Models;
-using Unison.Uwp.Data.Entities;
-using Windows.Storage;
+using Unison.Persistence.Entities;
 
-namespace Unison.Uwp.Data
+namespace Unison.Persistence
 {
     /// <summary>
     /// SQLite person store with a small in-memory cache.
     /// </summary>
     public sealed class PersonStore : IPersonStore
     {
-        private static readonly string DatabaseFileName = "unison.db";
+        private readonly IAppDataPaths _paths;
+
+        public PersonStore(IAppDataPaths paths)
+        {
+            _paths = paths ?? throw new ArgumentNullException(nameof(paths));
+        }
 
         private readonly ConcurrentDictionary<string, Person> _cache =
             new ConcurrentDictionary<string, Person>(StringComparer.OrdinalIgnoreCase);
@@ -49,7 +53,7 @@ namespace Unison.Uwp.Data
 
                 SQLitePCL.Batteries.Init();
 
-                string dbPath = Path.Combine(ApplicationData.Current.LocalFolder.Path, DatabaseFileName);
+                string dbPath = UnisonDatabase.PathIn(_paths);
                 _connection = new SQLiteAsyncConnection(dbPath);
                 await _connection.CreateTableAsync<PersonRow>().ConfigureAwait(false);
                 await _connection.CreateTableAsync<PersonGroupRow>().ConfigureAwait(false);

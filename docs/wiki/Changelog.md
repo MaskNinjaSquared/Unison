@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Portable persistence — four more stores
+
+`HistoryMigrationStore`, `GroupRosterStore`, `PersonStore` and `HistoryChatPreviewStore` (with their rows) and `StaleOutgoingSweep` moved from `Unison.Uwp/Data` to `Unison.Persistence`, opening `unison.db` through `IAppDataPaths`. Schemas, table names and init order are unchanged; Release ARM builds and ILC keeps the entity metadata (`Default.rd.xml`). Check on Mobile: contact names, group members, chat list after a cold start.
+
 ## Portable persistence — first store
 
 New project `src/Unison.Persistence` (netstandard2.0, references Core only). `CallLogStore` and `CallLogRow` moved there from `Unison.Uwp/Data`; the store takes the new Core `IAppDataPaths` (UWP: `WinRtAppDataPaths`) instead of reading `ApplicationData`. Same `unison.db`, same `call_log` schema, same sqlite package versions as UWP. Tests now open the store over a temp directory. See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client) § Portable persistence for the S3 order. Check on Mobile: Recents still lists calls from before the update.

@@ -10,10 +10,9 @@ using Unison.Core.Contracts.Tuning;
 using Unison.Core.Helpers;
 using Unison.Core.Models;
 using Unison.Core.State;
-using Unison.Uwp.Data.Entities;
-using Windows.Storage;
+using Unison.Persistence.Entities;
 
-namespace Unison.Uwp.Data
+namespace Unison.Persistence
 {
     /// <summary>
     /// SQLite group roster cache (same <c>unison.db</c> as Person / previews), with the
@@ -21,8 +20,7 @@ namespace Unison.Uwp.Data
     /// </summary>
     public sealed class GroupRosterStore : IGroupRosterStore
     {
-        private static readonly string DatabaseFileName = "unison.db";
-
+        private readonly IAppDataPaths _paths;
         private readonly SemaphoreSlim _initLock = new SemaphoreSlim(1, 1);
         private readonly SemaphoreSlim _writeLock = new SemaphoreSlim(1, 1);
         private readonly VersionedSnapshotCache<List<GroupRosterMemberRow>> _rosters;
@@ -30,8 +28,9 @@ namespace Unison.Uwp.Data
         private SQLiteAsyncConnection _connection;
         private bool _initialized;
 
-        public GroupRosterStore(IGroupRosterStoreTuning tuning)
+        public GroupRosterStore(IAppDataPaths paths, IGroupRosterStoreTuning tuning)
         {
+            _paths = paths ?? throw new ArgumentNullException(nameof(paths));
             if (tuning == null)
             {
                 throw new ArgumentNullException(nameof(tuning));
@@ -58,7 +57,7 @@ namespace Unison.Uwp.Data
                 }
 
                 SQLitePCL.Batteries.Init();
-                string dbPath = Path.Combine(ApplicationData.Current.LocalFolder.Path, DatabaseFileName);
+                string dbPath = UnisonDatabase.PathIn(_paths);
                 _connection = new SQLiteAsyncConnection(dbPath);
                 await _connection.CreateTableAsync<GroupRosterMemberRow>().ConfigureAwait(false);
                 _initialized = true;

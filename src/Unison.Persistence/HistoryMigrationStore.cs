@@ -6,17 +6,21 @@ using System.Threading.Tasks;
 using SQLite;
 using Unison.Core.Contracts;
 using Unison.Core.Models;
-using Unison.Uwp.Data.Entities;
-using Windows.Storage;
+using Unison.Persistence.Entities;
 
-namespace Unison.Uwp.Data
+namespace Unison.Persistence
 {
     /// <summary>
     /// SQLite <c>history_migration</c> gate (same <c>unison.db</c> as Person/Chat).
     /// </summary>
     public sealed class HistoryMigrationStore : IHistoryMigrationStore
     {
-        private static readonly string DatabaseFileName = "unison.db";
+        private readonly IAppDataPaths _paths;
+
+        public HistoryMigrationStore(IAppDataPaths paths)
+        {
+            _paths = paths ?? throw new ArgumentNullException(nameof(paths));
+        }
 
         private readonly SemaphoreSlim _initLock = new SemaphoreSlim(1, 1);
         private readonly SemaphoreSlim _writeLock = new SemaphoreSlim(1, 1);
@@ -40,7 +44,7 @@ namespace Unison.Uwp.Data
                 }
 
                 SQLitePCL.Batteries.Init();
-                string dbPath = Path.Combine(ApplicationData.Current.LocalFolder.Path, DatabaseFileName);
+                string dbPath = UnisonDatabase.PathIn(_paths);
                 _connection = new SQLiteAsyncConnection(dbPath);
                 await _connection.CreateTableAsync<HistoryMigrationRow>().ConfigureAwait(false);
                 await EnsureDefaultRowAsync().ConfigureAwait(false);
