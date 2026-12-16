@@ -36,19 +36,19 @@ No behaviour change for users. Prep so later diffs are one cluster, not a 16k-li
 
 | File | Cluster |
 |---|---|
-| `WhatsAppService.cs` | Fields, properties, ctor/`Create`/`Func<>` façades, leftovers (~2.1k lines after Auto batch) |
-| `WhatsAppService.Connection.cs` | Connect / resume / pairing / reconnect / suspend / broker transfer |
+| `WhatsAppService.cs` | Fields, properties, ctor/`Create`/`Func<>` façades, leftovers (~330 lines + ~210 in `CtorWiring.cs`; whole type ~1.9k) |
+| `WhatsAppService.Connection.cs` | Connect / resume / pairing / reconnect / suspend / broker transfer (~1.27k lines; pump, health timers, broker and auto-reconnect stay here) |
 | ~~`WhatsAppService.Media.cs`~~ | Removed earlier — media on façades / cache services |
-| `WhatsAppService.StartupPhases.cs` | Quiet-wait / memory-headroom host wiring (`StartupQuietGate`) |
-| `WhatsAppService.Identity.cs` | Canonical JID, alias LID/PN (self-name host is `ResolvedNameApplyOwner`; usync identity heal is `SelfIdentityHealOwner`) |
+| ~~`WhatsAppService.StartupPhases.cs`~~ | Removed — `StartupQuietWaits` (WhatsAppClient) |
+| `WhatsAppService.Identity.cs` | `ResolveDisplayName` / `GetCanonicalJid` only. Self PN<->LID filing is `SelfIdentityAliases`; label rejection log is `ContactLabelDecisionLog`; account reads are `SelfAccountReader` |
 | ~~`WhatsAppService.AppState.cs`~~ | Removed — `ForgetChatStorageHost` + `AppStateLocalHost` |
-| `WhatsAppService.Persistence.cs` | chats.json debounce, load persisted UI, suspend tail |
+| `WhatsAppService.Persistence.cs` | Forwards to `ChatCatalogPersistenceHost` / `StartupMaintenanceHost` (load persisted UI, persist, enable scheduled persist) |
 | ~~`WhatsAppService.Receipts.cs`~~ | Removed — `IOutgoingReceiptHost` is the UWP `OutgoingReceiptHost` (DI) |
-| `WhatsAppService.IncomingPump.cs` | Thin ports only (~70 lines): placeholder resend, bound mutation, offline-replay host — queue/drain on DI `IncomingMessagePump` |
-| `WhatsAppService.HostAdapters.cs` | `IPostReplayMaintenanceHost`, `IBackgroundResolutionGate`, `IPostSyncMaintenanceIoHost`, `IPostMessageEnrichmentHost`, wire-owner accessors |
+| ~~`WhatsAppService.IncomingPump.cs`~~ | Removed — `PlaceholderResendSocketOwner`, `UiBoundMutationGate` (UWP, needs the dispatcher), `OfflineReplayHostOwner` |
+| ~~`WhatsAppService.HostAdapters.cs`~~ | Removed — post-sync I/O is `PostSyncMaintenanceIo`; socket events go through the DI `SocketEventHandlerWiring` over the wire owners |
 | `WhatsAppService.SessionFlagsHost.cs` | Resume flag getters over `ConnectionSessionFlags` (no policy) |
-| `WhatsAppService.HistoryHosts.cs` | `IHistoryHydrationBackfillHost` + `ISqliteHistoryQuietFinalizeHost` |
-| `WhatsAppService.OutgoingHost.cs` | Explicit `IOutgoingMessageHost`: the caches and socket the send flows on `MessageFacade` reach (3.4) |
+| `WhatsAppService.HistoryHosts.cs` | `IHistoryCatchUpHostPort` + soft-reconnect forwards |
+| ~~`WhatsAppService.OutgoingHost.cs`~~ | Removed — `OutgoingMessageOwner` (WhatsAppClient) |
 | `ConnectionHealthSocketHost.cs` | Health-monitor socket adapter (Phase D) on the socket slot + `IConnectionHealthOwnerPort` |
 | `CurrentSocketHealthHost.cs` | On-demand socket health probe host over socket slot + flags |
 | ~~`ReconnectHostAdapter.cs` + `IReconnectLifecyclePort.cs`~~ | Moved to WhatsAppClient as `ReconnectHost` (`Helpers/Connection`) + `Abstractions/IReconnectLifecyclePort.cs` |
@@ -179,6 +179,13 @@ when the host shrinks to connection-only (Phase D).
 already exists, the wiki lists it as a next step, and the path is **not** the incoming pump
 or auto-reconnect / health timers. Those two stay until Opus + on-device + explicit ask.
 Full agent boundary table: [Netstandard WhatsApp client — Agent execution boundaries](Netstandard-WhatsApp-Client#agent-execution-boundaries-opus-vs-cheaper-models).
+
+### Recent slice (host diet — 20 steps after `PostSyncMaintenanceIo`)
+
+- Owners in WhatsAppClient: `SelfIdentityHealOwner`, `ResolvedNameApplyOwner`, `StartupQuietWaits`, `BackgroundResolutionGateOwner`, `SendDiagnosticsCounters`, `OutgoingMessageOwner`, `RuntimeSnapshotOwner`, `ConversationResyncOwner`, `PostSyncMaintenanceIo`, `SelfAccountReader`, `SelfIdentityAliases`, `ContactLabelDecisionLog`, `PlaceholderResendSocketOwner`, `OfflineReplayHostOwner`. Persistence: `CatalogStoreWarmup`. UWP: `UiBoundMutationGate`, `WebPSnapshotFields`.
+- `UwpConnectionSocketSessionFactory` no longer needs the client: retry lookup is the DI `PersistedMessageLookup`, remote façades come through `SocketRemoteFacades` (lazy `Func`s), events through `SocketEventHandlerWiring`. `ConnectionSocketSessionRequest.WireOwner` is gone.
+- Ctor diet: unused deps removed (avatar fetcher, media cache, catch-up continuation, initial-sync state, coordinators, pending queue, list-paint gate, stores, live persist, history store, active chat, sync status). Window flag from injected `IAppVisibility` (no `App.Services` locator).
+- Untested owners (heavy host deps; build-verified only, smoke on device): `BackgroundResolutionGateOwner`, `OutgoingMessageOwner`, `RuntimeSnapshotOwner`, `ConversationResyncOwner`, `PostSyncMaintenanceIo`, `OfflineReplayHostOwner`, `SocketEventHandlerWiring`.
 
 ### Recent slice (Auto batch 2 — Build 33 host hygiene)
 

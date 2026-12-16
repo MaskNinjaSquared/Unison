@@ -2,6 +2,10 @@
 
 Newest first.
 
+## WhatsAppService-Extraction: host diet batch
+
+Partials table brought up to date (StartupPhases, IncomingPump, HostAdapters, OutgoingHost removed; Identity is two forwards) and a "host diet" slice listing the new owners, the client-free socket factory, the ctor diet and which owners are build-verified only.
+
 ## WhatsAppService dead-member sweep
 
 Removed the unread `SyncStatusChannel` dependency, `CurrentUserAvatar`, the service's own `IsCurrentSocket` (socket wiring has its own) and `UsesSingleMediaDownloadSlot` (the media download gate asks `ISystemInfoProvider.IsMobile()` directly).
