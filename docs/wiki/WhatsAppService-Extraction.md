@@ -36,18 +36,18 @@ No behaviour change for users. Prep so later diffs are one cluster, not a 16k-li
 
 | File | Cluster |
 |---|---|
-| `WhatsAppService.cs` | Fields, properties, ctor/`Create`/`Func<>` façades, leftovers (~330 lines + ~210 in `CtorWiring.cs`; whole type ~1.9k) |
+| `WhatsAppService.cs` | Fields, properties, ctor/`Create`/`Func<>` façades, leftovers (~320 lines + ~210 in `CtorWiring.cs`; whole type ~1.8k, four files) |
 | `WhatsAppService.Connection.cs` | Connect / resume / pairing / reconnect / suspend / broker transfer (~1.27k lines; pump, health timers, broker and auto-reconnect stay here) |
 | ~~`WhatsAppService.Media.cs`~~ | Removed earlier — media on façades / cache services |
 | ~~`WhatsAppService.StartupPhases.cs`~~ | Removed — `StartupQuietWaits` (WhatsAppClient) |
 | `WhatsAppService.Identity.cs` | `ResolveDisplayName` / `GetCanonicalJid` only. Self PN<->LID filing is `SelfIdentityAliases`; label rejection log is `ContactLabelDecisionLog`; account reads are `SelfAccountReader` |
 | ~~`WhatsAppService.AppState.cs`~~ | Removed — `ForgetChatStorageHost` + `AppStateLocalHost` |
-| `WhatsAppService.Persistence.cs` | Forwards to `ChatCatalogPersistenceHost` / `StartupMaintenanceHost` (load persisted UI, persist, enable scheduled persist) |
+| ~~`WhatsAppService.Persistence.cs`~~ | Removed — forwards had no callers; `IStartupUiHost` is `StartupMaintenanceHost` |
 | ~~`WhatsAppService.Receipts.cs`~~ | Removed — `IOutgoingReceiptHost` is the UWP `OutgoingReceiptHost` (DI) |
 | ~~`WhatsAppService.IncomingPump.cs`~~ | Removed — `PlaceholderResendSocketOwner`, `UiBoundMutationGate` (UWP, needs the dispatcher), `OfflineReplayHostOwner` |
 | ~~`WhatsAppService.HostAdapters.cs`~~ | Removed — post-sync I/O is `PostSyncMaintenanceIo`; socket events go through the DI `SocketEventHandlerWiring` over the wire owners |
-| `WhatsAppService.SessionFlagsHost.cs` | Resume flag getters over `ConnectionSessionFlags` (no policy) |
-| `WhatsAppService.HistoryHosts.cs` | `IHistoryCatchUpHostPort` + soft-reconnect forwards |
+| ~~`WhatsAppService.SessionFlagsHost.cs`~~ | Removed — the two resume flags sit with the other `IConnectionResumeHost` members in `Connection.cs` |
+| ~~`WhatsAppService.HistoryHosts.cs`~~ | Removed — `HistoryCatchUpHostPortOwner`, `SoftReconnectHostOwner` |
 | ~~`WhatsAppService.OutgoingHost.cs`~~ | Removed — `OutgoingMessageOwner` (WhatsAppClient) |
 | `ConnectionHealthSocketHost.cs` | Health-monitor socket adapter (Phase D) on the socket slot + `IConnectionHealthOwnerPort` |
 | `CurrentSocketHealthHost.cs` | On-demand socket health probe host over socket slot + flags |
@@ -185,7 +185,7 @@ Full agent boundary table: [Netstandard WhatsApp client — Agent execution boun
 - Owners in WhatsAppClient: `SelfIdentityHealOwner`, `ResolvedNameApplyOwner`, `StartupQuietWaits`, `BackgroundResolutionGateOwner`, `SendDiagnosticsCounters`, `OutgoingMessageOwner`, `RuntimeSnapshotOwner`, `ConversationResyncOwner`, `PostSyncMaintenanceIo`, `SelfAccountReader`, `SelfIdentityAliases`, `ContactLabelDecisionLog`, `PlaceholderResendSocketOwner`, `OfflineReplayHostOwner`. Persistence: `CatalogStoreWarmup`. UWP: `UiBoundMutationGate`, `WebPSnapshotFields`.
 - `UwpConnectionSocketSessionFactory` no longer needs the client: retry lookup is the DI `PersistedMessageLookup`, remote façades come through `SocketRemoteFacades` (lazy `Func`s), events through `SocketEventHandlerWiring`. `ConnectionSocketSessionRequest.WireOwner` is gone.
 - Ctor diet: unused deps removed (avatar fetcher, media cache, catch-up continuation, initial-sync state, coordinators, pending queue, list-paint gate, stores, live persist, history store, active chat, sync status). Window flag from injected `IAppVisibility` (no `App.Services` locator).
-- Untested owners (heavy host deps; build-verified only, smoke on device): `BackgroundResolutionGateOwner`, `OutgoingMessageOwner`, `RuntimeSnapshotOwner`, `ConversationResyncOwner`, `PostSyncMaintenanceIo`, `OfflineReplayHostOwner`, `SocketEventHandlerWiring`.
+- Untested owners (heavy host deps; build-verified only, smoke on device): `BackgroundResolutionGateOwner`, `OutgoingMessageOwner`, `RuntimeSnapshotOwner`, `ConversationResyncOwner`, `PostSyncMaintenanceIo`, `OfflineReplayHostOwner`, `SocketEventHandlerWiring`, `HistoryCatchUpHostPortOwner`, `SoftReconnectHostOwner`.
 
 ### Recent slice (Auto batch 2 — Build 33 host hygiene)
 

@@ -2,6 +2,10 @@
 
 Newest first.
 
+## WhatsAppService-Extraction: safe leftovers done
+
+Partials table: Persistence, SessionFlagsHost and HistoryHosts removed; the type is four files (~1.8k lines). What is left is the connection core (pump, health timers, broker, auto-reconnect, FULL chain).
+
 ## IConnectionSoftReconnectHost leaves WhatsAppService
 
 `Unison.WhatsAppClient/Helpers/Connection/SoftReconnectHostOwner` forwards the two scheduling entry points to `SoftReconnectCoordinator` and the catch-up reconnect fallback (reconnect loop untouched). The two resume-flag members moved next to the other `IConnectionResumeHost` members in `Connection.cs`; `WhatsAppService.HistoryHosts.cs` and `WhatsAppService.SessionFlagsHost.cs` deleted.
