@@ -80,7 +80,7 @@ namespace Unison.Uwp.Services.WhatsApp
         void IConnectionSessionHostPort.PairingTrace(string message) => PairingTrace(message);
 
         void IConnectionSessionHostPort.FileSelfIdentityAliases(string source) =>
-            FileSelfIdentityAliases(source);
+            _selfAliases.File(source);
 
         void IConnectionSessionHostPort.EnsureSelfPhonePersisted() =>
             _startupHost.EnsureSelfPhonePersisted();
@@ -475,13 +475,7 @@ namespace Unison.Uwp.Services.WhatsApp
                     JidAlias[aliasKey] = aliasValue;
                 }
 
-                string selfId;
-                string selfLid;
-                if (TryGetSelfIdentityAliasPair(out selfId, out selfLid))
-                {
-                    JidAlias[selfId] = selfLid;
-                    JidAlias[selfLid] = selfId;
-                }
+                _selfAliases.FileInTable();
             }
 
             if (poisonedAliases > 0)
@@ -492,15 +486,8 @@ namespace Unison.Uwp.Services.WhatsApp
             }
         }
 
-        void IInitializeConnectionStateHost.RegisterSelfIdentitySocketAlias()
-        {
-            string registerId;
-            string registerLid;
-            if (TryGetSelfIdentityAliasPair(out registerId, out registerLid))
-            {
-                RegisterSocketAlias(registerId, registerLid, "initialize-identity");
-            }
-        }
+        void IInitializeConnectionStateHost.RegisterSelfIdentitySocketAlias() =>
+            _selfAliases.RegisterOnSocket("initialize-identity");
 
         void IInitializeConnectionStateHost.SyncSelfProfileFromAuth() =>
             _startupHost.SyncSelfProfileFromAuth();

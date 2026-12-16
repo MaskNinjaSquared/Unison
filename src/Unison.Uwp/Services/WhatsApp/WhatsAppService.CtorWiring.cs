@@ -85,6 +85,7 @@ namespace Unison.Uwp.Services.WhatsApp
             _quietWaits = wire.QuietWaits;
             _selfAccount = wire.SelfAccount;
             _appVisibility = wire.AppVisibility;
+            _selfAliases = wire.SelfAliases;
             _postSyncIo = wire.PostSyncIo;
 
             _diagnostics = diagnostics ?? throw new ArgumentNullException(nameof(diagnostics));
@@ -147,7 +148,7 @@ namespace Unison.Uwp.Services.WhatsApp
                     CurrentUserName = CurrentUserName,
                     Phone = CurrentUserPhone
                 },
-                LogContactLabelDecision);
+                wire.ContactLabelLog.Write);
             _backgroundDisplayNames = wire.BackgroundDisplayNames;
             _clearSession = new ClearSessionOwner(
                 message => Log("[WhatsAppService] " + message),

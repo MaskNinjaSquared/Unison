@@ -31,8 +31,12 @@ namespace Unison.Uwp.Services.WhatsApp
             StartupQuietWaits quietWaits,
             PostSyncMaintenanceIo postSyncIo,
             SelfAccountReader selfAccount,
-            IAppVisibility appVisibility)
+            IAppVisibility appVisibility,
+            SelfIdentityAliases selfAliases,
+            ContactLabelDecisionLog contactLabelLog)
         {
+            SelfAliases = selfAliases ?? throw new ArgumentNullException(nameof(selfAliases));
+            ContactLabelLog = contactLabelLog ?? throw new ArgumentNullException(nameof(contactLabelLog));
             AppVisibility = appVisibility ?? throw new ArgumentNullException(nameof(appVisibility));
             SelfAccount = selfAccount ?? throw new ArgumentNullException(nameof(selfAccount));
             PostSyncIo = postSyncIo ?? throw new ArgumentNullException(nameof(postSyncIo));
@@ -90,5 +94,9 @@ namespace Unison.Uwp.Services.WhatsApp
         public SelfAccountReader SelfAccount { get; }
 
         public IAppVisibility AppVisibility { get; }
+
+        public SelfIdentityAliases SelfAliases { get; }
+
+        public ContactLabelDecisionLog ContactLabelLog { get; }
     }
 }

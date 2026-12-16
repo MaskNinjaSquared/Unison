@@ -252,7 +252,7 @@ namespace Unison.Uwp.Services.WhatsApp
         /// <summary>Per-chat and full-history requests sent and still owed. Shared with <c>HistoryFacade</c>.</summary>
         private readonly HistoryOnDemandRegistry _historyRequests;
         private readonly SelfAccountReader _selfAccount;
-        private readonly ContactLabelSanitizer _contactLabels = new ContactLabelSanitizer(new SelfMarkerNaming());
+        private readonly SelfIdentityAliases _selfAliases;
         private readonly ContactDisplayNames _displayNames;
 
         private string CurrentUserAvatar => _selfProfile.AvatarUrl;

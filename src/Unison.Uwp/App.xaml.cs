@@ -576,7 +576,16 @@ namespace Unison.Uwp
                 sp.GetRequiredService<StartupQuietWaits>(),
                 sp.GetRequiredService<PostSyncMaintenanceIo>(),
                 sp.GetRequiredService<SelfAccountReader>(),
-                sp.GetRequiredService<IAppVisibility>()));
+                sp.GetRequiredService<IAppVisibility>(),
+                sp.GetRequiredService<SelfIdentityAliases>(),
+                sp.GetRequiredService<ContactLabelDecisionLog>()));
+            services.AddSingleton(sp => new SelfIdentityAliases(
+                sp.GetRequiredService<ConnectionSlot<AuthState>>(),
+                sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>(),
+                sp.GetRequiredService<JidAliasTable>()));
+            services.AddSingleton(sp => new ContactLabelDecisionLog(
+                sp.GetRequiredService<JidAliasTable>(),
+                CreateVerboseLog()));
             services.AddSingleton(sp => new CatalogStoreWarmup(
                 sp.GetRequiredService<IPersonStore>(),
                 sp.GetRequiredService<IGroupRosterStore>(),

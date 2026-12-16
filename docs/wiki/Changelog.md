@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Self-identity aliases and label log leave WhatsAppService
+
+`SelfIdentityAliases` (auth slot + socket slot + alias table) files our PN <-> LID pair in the table and/or on the socket; `ContactLabelDecisionLog` writes the contact-label rejection lines. Both in `Unison.WhatsAppClient/Helpers/Contacts`, DI singletons. `WhatsAppService.Identity.cs` is down to `ResolveDisplayName` / `GetCanonicalJid`; dead `SanitizeContactLabel` and its sanitizer field removed.
+
 ## Socket event wiring no longer goes through WhatsAppService
 
 `SocketEventHandlerWiring` is a DI singleton over the wire owners (QR, socket façade, inbound node, decrypted message, `ConnectionSessionHost`, `OfflineReplayWireHost`) and the socket slot; the factory calls it directly. `ConnectionSocketSessionRequest.WireOwner` is gone. `WhatsAppService.HostAdapters.cs` (wire accessors) and `RegisterSocketAliases` deleted; four wire owners and `FirstSyncHold` left `ConnectionHostDependencies`.
