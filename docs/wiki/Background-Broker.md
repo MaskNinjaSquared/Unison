@@ -76,7 +76,7 @@ Why the keep-alive stops: the transport keeps reporting itself connected while t
 
 Replay: `WaTransportAdapter` unpacks UBD3 batches into `DecodedFrames` + `PostNoiseState`; `ConnectionHandler` dispatches the frames and imports the post-state after the whole batch. Raw UBJ2 frames go through the normal Noise decode. A replay that fails throws, so the journal keeps it.
 
-**Not wired: cold restore.** If the process was terminated while the broker held the socket, the next `StreamSocketWebSocketTransport.ConnectAsync` disposes that socket and clears the journal and checkpoints. The broker never acknowledges what it reads, so the server redelivers those messages to the new connection. Adopting the socket instead needs `ConnectionHandler` to resume from a saved Noise state without a handshake; `TryRestoreBrokerSessionAsync` exists only on the uncompiled legacy `SocketClient.cs`.
+**Not wired: cold restore.** If the process was terminated while the broker held the socket, the next `StreamSocketWebSocketTransport.ConnectAsync` disposes that socket and clears the journal and checkpoints. The broker never acknowledges what it reads, so the server redelivers those messages to the new connection. Adopting the socket instead needs `ConnectionHandler` to resume from a saved Noise state without a handshake; `TryRestoreBrokerSessionAsync` only ever existed on the legacy `SocketClient.cs`, now deleted (git history).
 
 ## Cold restore — design (not scheduled)
 

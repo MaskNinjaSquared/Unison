@@ -23,7 +23,7 @@ Cursor project rules in `.cursor/rules/` repeat the must-not-break bits. The wik
 - Call use cases from `ConnectionHandler` or store chats there.
 - Subscribe ViewModels to raw client / host-port events (façades only).
 - Add `Foo.Instance` services; use constructor DI in `App.ConfigureServices`.
-- Revive `SocketClient.cs` (not in the csproj). Live path: `SocketBridge` → `WhatsAppSession`.
+- Bring back the legacy `SocketClient.cs` (deleted; git history only). Live path: `SocketBridge` → `WhatsAppSession`.
 - Report a broker handoff that did not happen. `TransferSocketToBrokerAsync` answers true only when ownership moved; cold restore after process termination is not wired.
 
 ## Layout

@@ -32,7 +32,7 @@ Still the in-memory client: chat list, message caches, outbox/send **transport**
 
 ### SocketClient
 
-`Unison.Uwp/Client/SocketClient.cs` (and `PairingHandler.cs`) remain on disk but are **out of the UWP csproj**. The live connection is `SocketBridge`. Types in `SocketContracts.cs` stay until the last caller is converted.
+The legacy `Unison.Uwp/Client/SocketClient.cs` (with `PairingHandler.cs`, `MediaUploader.cs`, `OggOpusToWavConverter.cs` and `Services/AppStateSyncService.cs`) was out of the csproj and has been **deleted**; it is only in git history. The live connection is `SocketBridge`. The `IWhatsAppSocket` event shapes moved to `Unison.WhatsAppClient/Abstractions`; `SocketContracts.cs` keeps only `Diag` and a dictionary helper.
 
 ### Broker handoff
 

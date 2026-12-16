@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Legacy socket files deleted
+
+`Client/SocketClient.cs`, `Client/PairingHandler.cs`, `Client/MediaUploader.cs`, `Client/OggOpusToWavConverter.cs` and `Services/AppStateSyncService.cs` (about 3000 lines) were on disk but out of the UWP csproj, so the compiler never saw them. They are deleted; git history keeps them. The rules now say "do not bring back" instead of "do not compile". No behaviour change.
+
 ## Avatar cache leaves UWP
 
 `AvatarCacheService` moved to `Unison.WhatsAppClient/Helpers/Contacts`. It finds `LocalFolder/MediaCache/Avatars` through `IAppDataPaths` and writes with `System.IO` (`FileMode.Create`, same overwrite as `ReplaceExisting`) instead of `StorageFolder` / `FileIO`. File names, the `ms-appdata` URI and the stamp index are unchanged. An optional download delegate lets tests save without the network. Check on Mobile: chat list pictures after a cold start, a contact who just changed picture.

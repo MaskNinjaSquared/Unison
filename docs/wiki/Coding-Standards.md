@@ -223,7 +223,7 @@ Text normalization: `ChatPreviewNormalizer.Normalize` is the **chat-list preview
 - File header: why it exists, what it does **not** do, `Ports: rc14 <ts path>`.
 - Features register on `NodeDispatcher`. Do not add a giant switch on `ConnectionHandler`.
 - Host seams go in `Unison.Socket/Abstractions/` (`IWaTransport`, `ISocketLog`, stores). UWP implements them.
-- Do not compile or “revive” `SocketClient.cs` / `PairingHandler.cs` (on disk, out of the csproj). Live path is `SocketBridge` → `WhatsAppSession`.
+- Do not bring back the legacy `SocketClient.cs` / `PairingHandler.cs` (deleted; git history only). Live path is `SocketBridge` → `WhatsAppSession`.
 - `TransferSocketToBrokerAsync` returns `true` only when the transport actually moved ownership; every failure answers `false` and the caller keeps the socket. Never report a handoff that did not happen.
 
 ---

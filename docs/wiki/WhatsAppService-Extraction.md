@@ -450,8 +450,8 @@ write is skipped, while documents, posters and transcodes are things we produced
 
 Two follow-ups, both real:
 
-- The same folder boilerplate is still duplicated in `OggOpusToWavConverter` and
-  `OggOpusHandlerService`. They should take `IMediaCache`. Left out of 3.3a deliberately — the audio
+- The same folder boilerplate is still duplicated in `OggOpusHandlerService` (the uncompiled
+  `OggOpusToWavConverter` copy is deleted). It should take `IMediaCache`. Left out of 3.3a deliberately — the audio
   path is the fragile one on Mobile and deserves its own change.
 - `HistoryThumbnailMaterializer` reads the folder path and the URI from `MediaCacheService`
   (`LocalFolderPath`, `UriFor`) but keeps writing with `System.IO`. It does **not** take
@@ -567,9 +567,8 @@ Two traps worth recording, because both fail silently rather than loudly:
 
 **3.8's premise no longer holds.** The step was written as "each applier goes to the façade of that
 fact, and `AppStateSyncService` talks to façades rather than the concrete client". The second half
-cannot be done: `AppStateSyncService.cs` is **not in the csproj**, exactly like `SocketClient.cs`. It
-takes a `SocketClient` in its constructor, nothing builds it, and the only reference left to it is a
-comment. Repointing it would be a day spent on a file the compiler never sees.
+cannot be done: `AppStateSyncService.cs` was **not in the csproj**, exactly like `SocketClient.cs`, and
+both are now deleted. It took a `SocketClient` in its constructor and nothing built it.
 
 The live path replaced it and is already inside the client — `SocketBridge` calls back in:
 
