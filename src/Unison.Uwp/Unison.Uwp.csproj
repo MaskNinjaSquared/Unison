@@ -162,7 +162,6 @@
       <DependentUpon>App.xaml</DependentUpon>
     </Compile>
     <Compile Include="Helpers\LocalizedStrings.cs" />
-    <Compile Include="Helpers\LocalizedChatStripLabels.cs" />
     <Compile Include="Helpers\SelfChatDisplayHelper.cs" />
     <Compile Include="Helpers\SelfMarkerNaming.cs" />
     <Compile Include="Helpers\LocalSettingsAccess.cs" />
@@ -181,7 +180,6 @@
     <Compile Include="Services\MediaCacheService.cs" />
     <Compile Include="Services\MediaDerivationService.cs" />
     <Compile Include="Services\LocalSettingsService.cs" />
-    <Compile Include="Services\WaWebClientVersionService.cs" />
     <Compile Include="Services\Socket\WaTransportAdapter.cs" />
     <Compile Include="Services\Socket\UwpWhatsAppTransportFactory.cs" />
     <Compile Include="Services\Socket\IWhatsAppSessionProvider.cs" />
@@ -197,11 +195,7 @@
     <Compile Include="Services\Network\WinRtNetworkAccess.cs" />
     <Compile Include="Services\WinRtAppMemoryInfo.cs" />
     <Compile Include="Services\WinRtAppDataPaths.cs" />
-    <Compile Include="Services\Socket\DelegateSocketLog.cs" />
     <Compile Include="Services\Socket\SocketSliceProbe.cs" />
-    <Compile Include="Services\Socket\SignalRepositoryAdapter.cs" />
-    <Compile Include="Services\Socket\AuthStatePreKeyProvider.cs" />
-    <Compile Include="Services\Socket\KeyStoreAppState.cs" />
     <Compile Include="Services\NavigatorService.cs" />
     <Compile Include="Services\SessionLoggerAdapter.cs" />
     <Compile Include="Services\StringResourcesService.cs" />
@@ -281,12 +275,10 @@
     <!-- Protocol/Crypto live in Unison.Baileys; generated Proto in Unison.Proto. -->
     <!-- Client components -->
     <Compile Include="Client\SocketBridge.cs" />
-    <Compile Include="Client\QuotedMessageStub.cs" />
     <Compile Include="Client\SocketContracts.cs" />
     <Compile Include="Client\AuthStore.cs" />
     <Compile Include="Client\FileKeyStore.cs" />
     <Compile Include="Client\SessionLogger.cs" />
-    <Compile Include="Client\ProtocolLoggerAdapter.cs" />
     <Compile Include="Client\MediaProcessorAdapter.cs" />
     <Compile Include="Transport\MessageWebSocketTransport.cs" />
     <Compile Include="Transport\StreamSocketWebSocketTransport.cs" />

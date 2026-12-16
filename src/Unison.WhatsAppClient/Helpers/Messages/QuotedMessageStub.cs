@@ -1,12 +1,12 @@
 using Unison.Core.Models;
 
-namespace Unison.Uwp.Client
+namespace Unison.WhatsAppClient.Helpers
 {
     /// <summary>
     /// The short body a quote carries. The original protobuf is not kept, so the
     /// other phone learns the type and the caption from this stub.
     /// </summary>
-    internal static class QuotedMessageStub
+    public static class QuotedMessageStub
     {
         public static global::Proto.Message Create(OutgoingQuote quote)
         {

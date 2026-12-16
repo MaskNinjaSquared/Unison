@@ -19,10 +19,10 @@ using Unison.Baileys.Client;
 using Unison.Socket.Abstractions;
 using Unison.Socket.AppState;
 
-namespace Unison.Uwp.Services.Socket
+namespace Unison.WhatsAppClient.Helpers
 {
     /// <summary>Where each collection has got to, kept next to the Signal state.</summary>
-    internal sealed class KeyStoreAppStateStore : IAppStateStore
+    public sealed class KeyStoreAppStateStore : IAppStateStore
     {
         private readonly IKeyStore _keys;
 
@@ -93,7 +93,7 @@ namespace Unison.Uwp.Services.Socket
     }
 
     /// <summary>The sync keys the phone shares, which every collection is encrypted with.</summary>
-    internal sealed class KeyStoreAppStateKeyStore : IAppStateKeyStore
+    public sealed class KeyStoreAppStateKeyStore : IAppStateKeyStore
     {
         private readonly IKeyStore _keys;
 

@@ -13,7 +13,7 @@ using Unison.Core.Constants;
 using Unison.Core.Contracts;
 using Unison.Core.Helpers.Connection;
 
-namespace Unison.Uwp.Services
+namespace Unison.WhatsAppClient.Helpers
 {
     public sealed class WaWebClientVersionService : IWaWebClientVersionService
     {

@@ -16,7 +16,7 @@ using Unison.Baileys.Client;
 using Unison.Socket.Abstractions;
 using Unison.Socket.UseCases.Auth;
 
-namespace Unison.Uwp.Services.Socket
+namespace Unison.WhatsAppClient.Helpers
 {
     public sealed class AuthStatePreKeyProvider : IPreKeyProvider
     {

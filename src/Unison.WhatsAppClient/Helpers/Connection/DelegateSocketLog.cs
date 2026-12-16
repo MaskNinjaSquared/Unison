@@ -8,9 +8,9 @@
 using System;
 using Unison.Socket.Abstractions;
 
-namespace Unison.Uwp.Services.Socket
+namespace Unison.WhatsAppClient.Helpers
 {
-    internal sealed class DelegateSocketLog : ISocketLog
+    public sealed class DelegateSocketLog : ISocketLog
     {
         private readonly Action<string> _sink;
         private readonly bool _includeTrace;

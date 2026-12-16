@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Socket adapters leave UWP
+
+`AuthStatePreKeyProvider`, `SignalRepositoryAdapter`, `DelegateSocketLog`, `KeyStoreAppStateStore` / `KeyStoreAppStateKeyStore`, `WaWebClientVersionService` and `QuotedMessageStub` moved to `Unison.WhatsAppClient/Helpers` unchanged (internal types became public to cross the assembly). `ProtocolLoggerAdapter` and `LocalizedChatStripLabels` were compiled but unused and are gone. Check on Mobile: connect and receive after a cold start, reply to a message (quote), sync app state (pin/archive from the phone).
+
 ## LID mapping storage and socket helpers leave UWP
 
 `SqliteLidMappingStorage` and `LidMappingRow` moved to `Unison.Persistence`; the store now implements the new Core `ILidMappingRows`, and `LidMappingStorageAdapter` in `Unison.WhatsAppClient/Helpers/Connection` exposes it as the Socket `ILidMappingStorage`. Same `unison.db`, same `LidMapping` table; ILC keeps the row metadata. `ProfilePictureQueryCache`, `UsyncGate`, `SyncWorkloadLidMappingPersistPolicy` and `LidMappingPersistHost` moved to `Unison.WhatsAppClient/Helpers` unchanged. `Unison.Uwp/Data` now holds only `MessageStore`. Check on Mobile: a group with LID-only members shows names after a cold start; chat pictures still load.

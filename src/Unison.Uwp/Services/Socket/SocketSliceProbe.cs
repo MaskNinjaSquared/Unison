@@ -30,6 +30,7 @@ using Unison.Socket.Sync;
 using Unison.Socket.UseCases.Auth;
 using Unison.Socket.WABinary;
 using Unison.Uwp.Transport;
+using Unison.WhatsAppClient.Helpers;
 
 namespace Unison.Uwp.Services.Socket
 {

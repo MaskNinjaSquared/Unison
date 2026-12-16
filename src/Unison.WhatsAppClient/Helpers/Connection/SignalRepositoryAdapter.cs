@@ -33,7 +33,7 @@ using Unison.Baileys.Client;
 using Unison.Socket.Signal;
 using Unison.Socket.WABinary;
 
-namespace Unison.Uwp.Services.Socket
+namespace Unison.WhatsAppClient.Helpers
 {
     public sealed class SignalRepositoryAdapter : ISignalRepository
     {
