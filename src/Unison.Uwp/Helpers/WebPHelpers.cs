@@ -63,30 +63,6 @@ namespace Unison.Uwp.Helpers
             };
         }
 
-        public static bool IsWebPMime(string mimeType)
-        {
-            return !string.IsNullOrWhiteSpace(mimeType)
-                && mimeType.IndexOf("webp", StringComparison.OrdinalIgnoreCase) >= 0;
-        }
-
-        /// <summary>RIFF....WEBP container signature.</summary>
-        public static bool IsWebPPayload(byte[] bytes)
-        {
-            if (bytes == null || bytes.Length < 12)
-            {
-                return false;
-            }
-
-            return bytes[0] == (byte)'R'
-                && bytes[1] == (byte)'I'
-                && bytes[2] == (byte)'F'
-                && bytes[3] == (byte)'F'
-                && bytes[8] == (byte)'W'
-                && bytes[9] == (byte)'E'
-                && bytes[10] == (byte)'B'
-                && bytes[11] == (byte)'P';
-        }
-
         private sealed class WebPSupportProbe
         {
             public bool ApiContract7;

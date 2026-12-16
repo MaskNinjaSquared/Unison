@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Media download and JID helpers leave UWP
+
+`MediaAvailability`, `MediaDownloadGate`, `BaileysMediaDownload`, `JidResolver` and `LidMappingMemoryAdapter` moved from `Unison.Uwp` to `Unison.WhatsAppClient` (public, `Helpers` / `Messages` namespaces). What tied `MediaAvailability` to UWP now comes through ports: renditions through `IMediaDerivation` (Core; UWP `MediaDerivationService` implements it, including `CanDecodeWebP`), the on-device journal through the injected `ISessionLogger`, WebP sniffing through `WebPSignature`. `PlayableAudioFile` is a Core model. The five failure traces that went through `WhatsAppService.Log` are plain `Debug.WriteLine` now, as elsewhere in the client (Debug builds print them without the verbose switch; Release is unchanged). Move-only otherwise; check on Mobile: open an audio, a sticker and a video.
+
 ## Offline tip flush no longer waits for itself
 
 The tip heal at the end of each offline tip flush reconciled through `UiWorkKind.TipSlice`, whose offline-tip gate is the flush's own `IsBusy`. Every flush therefore sat at the 8 s ceiling, new tips piled up for the next one, and list chunks / chat open waited behind it (baseline: 42 `TipSlice/offline-tip` timeouts, gate busy minutes after replay). The heal now uses `UiWorkKind.TipHeal` (same gates minus offline-tip). Regression from the 2.5 hold rework; check on Mobile that tips still land in order during a long offline replay.

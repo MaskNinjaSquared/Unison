@@ -5,7 +5,7 @@ using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Helpers;
 using Unison.Socket.Signal;
 
-namespace Unison.Uwp.Services.WhatsApp
+namespace Unison.WhatsAppClient.Helpers
 {
     /// <summary>
     /// Sync peek + fire-and-forget write of <see cref="LidMappingStore"/> for

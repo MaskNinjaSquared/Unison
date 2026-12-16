@@ -4,7 +4,7 @@ using Unison.Core.Helpers;
 using Unison.Core.Models;
 using Unison.Core.State;
 
-namespace Unison.Uwp.Services.WhatsApp
+namespace Unison.WhatsAppClient.Helpers
 {
     /// <summary>
     /// Answers questions about a JID from the alias table the live session builds.
@@ -14,7 +14,7 @@ namespace Unison.Uwp.Services.WhatsApp
     /// the table stands on its own and this reads it directly; since phase 4 so does
     /// <see cref="Self"/>, which is the table's bound account rather than the client's profile.
     /// </remarks>
-    internal sealed class JidResolver : IJidResolver
+    public sealed class JidResolver : IJidResolver
     {
         private readonly JidAliasTable _aliases;
 

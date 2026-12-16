@@ -16,9 +16,9 @@ using Unison.Socket.Media;
 using Unison.Socket.Messages;
 using Unison.WhatsAppClient.Abstractions;
 
-namespace Unison.Uwp.Services.WhatsApp.Messages
+namespace Unison.WhatsAppClient.Helpers
 {
-    internal sealed class BaileysMediaDownload : IMediaSocketDownload
+    public sealed class BaileysMediaDownload : IMediaSocketDownload
     {
         private readonly Func<MediaModule> _media;
 

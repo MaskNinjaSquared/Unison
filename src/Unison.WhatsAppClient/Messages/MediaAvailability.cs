@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Threading.Tasks;
 using Proto;
@@ -7,19 +7,17 @@ using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Helpers;
 using Unison.Core.Models;
 using Unison.Socket.Abstractions;
-using Unison.Uwp.Client;
-using Unison.Uwp.Helpers;
 using Unison.WhatsAppClient.Abstractions;
 using Unison.WhatsAppClient.Helpers;
 
-namespace Unison.Uwp.Services.WhatsApp.Messages
+namespace Unison.WhatsAppClient.Messages
 {
     /// <summary>
     /// On-demand download of a message the user opened. Image, sticker, audio, video and
     /// document share one gate with the live hydrate path, so two taps cannot fetch at once
     /// on a phone.
     /// </summary>
-    internal sealed class MediaAvailability : IMediaAvailability
+    public sealed class MediaAvailability : IMediaAvailability
     {
         private readonly IConnectionService _connection;
         private readonly IMediaDownloadHost _host;
@@ -28,10 +26,11 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
         private readonly IEncryptedMediaDownloader _downloader;
         private readonly IJidResolver _jids;
         private readonly IMediaCache _cache;
-        private readonly MediaDerivationService _derivation;
+        private readonly IMediaDerivation _derivation;
         private readonly MediaDownloadGate _gate;
         private readonly IChatCatalogPersistence _catalog;
         private readonly IMediaSocketDownload _baileysMedia;
+        private readonly ISessionLogger _journal;
 
         public MediaAvailability(
             IConnectionService connection,
@@ -41,11 +40,13 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
             IEncryptedMediaDownloader downloader,
             IJidResolver jids,
             IMediaCache cache,
-            MediaDerivationService derivation,
+            IMediaDerivation derivation,
             MediaDownloadGate gate,
             IChatCatalogPersistence catalog,
+            ISessionLogger journal,
             IMediaSocketDownload baileysMedia = null)
         {
+            _journal = journal ?? throw new ArgumentNullException(nameof(journal));
             _connection = connection ?? throw new ArgumentNullException(nameof(connection));
             _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
             _host = host ?? throw new ArgumentNullException(nameof(host));
@@ -66,7 +67,7 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
             {
                 try
                 {
-                    SessionLogger.Instance.WriteAlways(
+                    _journal.WriteAlways(
                         "[Audio/ensure] cache-hit id=" + (message.Id ?? "?") + " uri=" + message.AudioUri);
                 }
                 catch
@@ -83,7 +84,7 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
 
             try
             {
-                SessionLogger.Instance.WriteAlways(string.Format(
+                _journal.WriteAlways(string.Format(
                     "[Audio/ensure] download-start id={0} mime={1} hasUrl={2} hasPath={3} keyLen={4}",
                     message.Id ?? "?",
                     plan.MimeType ?? "?",
@@ -110,7 +111,7 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
                 if (!string.IsNullOrWhiteSpace(cached))
                 {
                     message.AudioUri = cached;
-                    SessionLogger.Instance.WriteAlways(
+                    _journal.WriteAlways(
                         "[Audio/ensure] disk-hit id=" + (message.Id ?? "?") + " uri=" + cached);
                     await RememberAsync(message);
                     return await EnsurePlayableAudioUriAsync(message, cached);
@@ -132,7 +133,7 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
                 message.AudioUri = uri;
                 try
                 {
-                    SessionLogger.Instance.WriteAlways(string.Format(
+                    _journal.WriteAlways(string.Format(
                         "[Audio/ensure] download-ok id={0} bytes={1} uri={2}",
                         message.Id ?? "?",
                         bytes != null ? bytes.Length : 0,
@@ -150,7 +151,7 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
             {
                 try
                 {
-                    SessionLogger.Instance.WriteErrorAlways(
+                    _journal.WriteErrorAlways(
                         "[Audio/ensure] download-fail id=" + (message.Id ?? "?"),
                         ex);
                 }
@@ -597,8 +598,8 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
             }
 
             string effectiveMime = mimeType;
-            bool isWebP = WebPHelpers.IsWebPMime(effectiveMime) || WebPHelpers.IsWebPPayload(imageBytes);
-            if (isWebP && !WebPHelpers.IsWebPMime(effectiveMime))
+            bool isWebP = WebPSignature.IsWebPMime(effectiveMime) || WebPSignature.IsWebPPayload(imageBytes);
+            if (isWebP && !WebPSignature.IsWebPMime(effectiveMime))
             {
                 effectiveMime = "image/webp";
             }
@@ -608,7 +609,7 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
                 fileBase,
                 MediaFileExtensions.ForImage(effectiveMime ?? "image/jpeg"),
                 imageBytes);
-            if (string.IsNullOrWhiteSpace(originalUri) || !isWebP || WebPHelpers.HasWebPCodec)
+            if (string.IsNullOrWhiteSpace(originalUri) || !isWebP || _derivation.CanDecodeWebP)
             {
                 return originalUri;
             }
@@ -742,7 +743,7 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
                     }
                     catch (Exception ex)
                     {
-                        WhatsAppService.Log($"[WhatsAppService] Image decrypt/download failed for {messageId}: {ex.Message}");
+                        Debug.WriteLine($"[WhatsAppService] Image decrypt/download failed for {messageId}: {ex.Message}");
                     }
                 }
 
@@ -844,7 +845,7 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
                     }
                     catch (Exception ex)
                     {
-                        WhatsAppService.Log($"[WhatsAppService] Sticker decrypt/download failed for {messageId}: {ex.Message}");
+                        Debug.WriteLine($"[WhatsAppService] Sticker decrypt/download failed for {messageId}: {ex.Message}");
                     }
                 }
 
@@ -906,7 +907,7 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
             }
             catch (Exception ex)
             {
-                WhatsAppService.Log($"[WhatsAppService] Video jpegThumbnail save failed for {messageId}: {ex.Message}");
+                Debug.WriteLine($"[WhatsAppService] Video jpegThumbnail save failed for {messageId}: {ex.Message}");
             }
         }
 
@@ -941,7 +942,7 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
             }
             catch (Exception ex)
             {
-                WhatsAppService.Log($"[WhatsAppService] Image jpegThumbnail save failed for {messageId}: {ex.Message}");
+                Debug.WriteLine($"[WhatsAppService] Image jpegThumbnail save failed for {messageId}: {ex.Message}");
                 return false;
             }
         }
@@ -978,7 +979,7 @@ namespace Unison.Uwp.Services.WhatsApp.Messages
             }
             catch (Exception ex)
             {
-                WhatsAppService.Log($"[WhatsAppService] Sticker thumbnail save failed for {messageId}: {ex.Message}");
+                Debug.WriteLine($"[WhatsAppService] Sticker thumbnail save failed for {messageId}: {ex.Message}");
                 return false;
             }
         }

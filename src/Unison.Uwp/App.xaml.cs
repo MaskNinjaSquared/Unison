@@ -948,6 +948,7 @@ namespace Unison.Uwp
                 sp.GetRequiredService<MediaDerivationService>(),
                 sp.GetRequiredService<MediaDownloadGate>(),
                 sp.GetRequiredService<IChatCatalogPersistence>(),
+                sp.GetRequiredService<ISessionLogger>(),
                 sp.GetRequiredService<IMediaSocketDownload>()));
             services.AddSingleton<IMessageWireActions>(sp => new BridgeMessageWireActions(
                 sp.GetRequiredService<UwpSessionProvider>()));
