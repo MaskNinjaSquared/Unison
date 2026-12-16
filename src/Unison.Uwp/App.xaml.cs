@@ -551,7 +551,8 @@ namespace Unison.Uwp
                 sp.GetRequiredService<ISessionStorageWipe>(),
                 sp.GetRequiredService<StartupQuietWaits>(),
                 sp.GetRequiredService<PostSyncMaintenanceIo>(),
-                sp.GetRequiredService<SelfAccountReader>()));
+                sp.GetRequiredService<SelfAccountReader>(),
+                sp.GetRequiredService<IAppVisibility>()));
             services.AddSingleton(sp => new SelfAccountReader(
                 sp.GetRequiredService<ConnectionSlot<AuthState>>(),
                 sp.GetRequiredService<ISelfMarkerNaming>()));

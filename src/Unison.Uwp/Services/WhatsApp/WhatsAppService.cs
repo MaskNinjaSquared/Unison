@@ -71,12 +71,9 @@ namespace Unison.Uwp.Services.WhatsApp
             }
         }
 
-        /// <summary>
-        /// Host-visible window flag via <see cref="IAppVisibility"/> (Phase A); falls back to App.
-        /// </summary>
-        private bool IsAppWindowVisible =>
-            Unison.Uwp.App.Services?.GetService<IAppVisibility>()?.IsWindowVisible
-            ?? Unison.Uwp.App.IsWindowVisible;
+        private readonly IAppVisibility _appVisibility;
+
+        private bool IsAppWindowVisible => _appVisibility.IsWindowVisible;
         
         /// <summary>
         /// Logs a message to the debug output if <see cref="VerboseLog"/> is on.

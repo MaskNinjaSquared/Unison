@@ -2,6 +2,10 @@
 
 Newest first.
 
+## WhatsAppService window flag comes from DI
+
+`IsAppWindowVisible` reads the injected `IAppVisibility` (via `ConnectionHostDependencies`) instead of the `App.Services` locator with an `App.IsWindowVisible` fallback.
+
 ## SelfAccountReader leaves WhatsAppService
 
 Account snapshot, phone digits and own-number echo check moved to `Unison.WhatsAppClient/Helpers/Contacts/SelfAccountReader` (DI singleton over the auth slot + `ISelfMarkerNaming`). The service no longer builds its own `SelfMarkerNaming`; `CurrentUserPhone` forwards.

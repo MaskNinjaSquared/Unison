@@ -102,6 +102,7 @@ namespace Unison.Uwp.Services.WhatsApp
             _authStore = wire.AuthStore;
             _quietWaits = wire.QuietWaits;
             _selfAccount = wire.SelfAccount;
+            _appVisibility = wire.AppVisibility;
             _postSyncIo = wire.PostSyncIo;
 
             _diagnostics = diagnostics ?? throw new ArgumentNullException(nameof(diagnostics));

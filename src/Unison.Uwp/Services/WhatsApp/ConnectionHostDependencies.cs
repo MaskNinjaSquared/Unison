@@ -6,6 +6,7 @@
 // and goes away with the host.
 // =============================================================================
 using System;
+using Unison.Core.Contracts;
 using Unison.Uwp.Client;
 using Unison.WhatsAppClient.Abstractions;
 using Unison.WhatsAppClient.Helpers;
@@ -34,8 +35,10 @@ namespace Unison.Uwp.Services.WhatsApp
             ISessionStorageWipe sessionStorageWipe,
             StartupQuietWaits quietWaits,
             PostSyncMaintenanceIo postSyncIo,
-            SelfAccountReader selfAccount)
+            SelfAccountReader selfAccount,
+            IAppVisibility appVisibility)
         {
+            AppVisibility = appVisibility ?? throw new ArgumentNullException(nameof(appVisibility));
             SelfAccount = selfAccount ?? throw new ArgumentNullException(nameof(selfAccount));
             PostSyncIo = postSyncIo ?? throw new ArgumentNullException(nameof(postSyncIo));
             QuietWaits = quietWaits ?? throw new ArgumentNullException(nameof(quietWaits));
@@ -107,5 +110,7 @@ namespace Unison.Uwp.Services.WhatsApp
         public PostSyncMaintenanceIo PostSyncIo { get; }
 
         public SelfAccountReader SelfAccount { get; }
+
+        public IAppVisibility AppVisibility { get; }
     }
 }
