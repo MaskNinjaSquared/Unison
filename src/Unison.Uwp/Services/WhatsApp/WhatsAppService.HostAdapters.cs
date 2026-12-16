@@ -102,39 +102,6 @@ namespace Unison.Uwp.Services.WhatsApp
                 ex,
                 "offlineCount=" + offlineCount);
 
-        // --- IBackgroundResolutionGate ---------------------------------------
-
-        Task<bool> IBackgroundResolutionGate.WaitForQuietAsync(
-            TimeSpan budget,
-            string reason,
-            CancellationToken token) =>
-            _quietWaits.WaitForQuietAsync(budget, reason, token);
-
-        bool IBackgroundResolutionGate.IsHandshakeReady =>
-            _socketSlot.Current != null && _socketSlot.Current.IsHandshakeComplete;
-
-        bool IBackgroundResolutionGate.ShouldDeferReplay => _syncWork.IsReplayDrainActive;
-
-        bool IBackgroundResolutionGate.IsHistoryCatchUpActive => IsHistoryCatchUpActive();
-
-        bool IBackgroundResolutionGate.ShouldDeferAvatarFetch(out string reason) =>
-            _syncWork.ShouldDeferAvatarFetch(out reason);
-
-        void IBackgroundResolutionGate.MarkEnrichmentAwaitingHeavyHistory() =>
-            _historyCatchUp.HeavyHistoryEnrichment.SetAwaitingHeavyHistory(true);
-
-        void IBackgroundResolutionGate.ClearSyncStatus() => _syncStatus.Raise(null);
-
-        void IBackgroundResolutionGate.PublishClearedSyncStatus() => _syncStatus.Publish(null);
-
-        IDisposable IBackgroundResolutionGate.TracePhase(string phase) => _quietWaits.TracePhase(phase);
-
-        void IBackgroundResolutionGate.WriteDeferredCatchUp(string reason) =>
-            _diagnostics.Write(
-                "startup",
-                "background-resolution-deferred",
-                "reason=" + (reason ?? string.Empty));
-
         // --- IPostSyncMaintenanceIoHost --------------------------------------
 
         Task IPostSyncMaintenanceIoHost.RunPostReplayMaintenanceAsync(

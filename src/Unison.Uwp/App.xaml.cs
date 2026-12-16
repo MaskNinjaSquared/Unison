@@ -927,8 +927,13 @@ namespace Unison.Uwp
                     () => tuning.DeferredAvatarRetryDelay,
                     () => tuning.DeferredAvatarMaxRetries);
             });
-            services.AddSingleton<IBackgroundResolutionGate>(
-                sp => sp.GetRequiredService<WhatsAppService>());
+            services.AddSingleton<IBackgroundResolutionGate>(sp => new BackgroundResolutionGateOwner(
+                sp.GetRequiredService<StartupQuietWaits>(),
+                sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>(),
+                sp.GetRequiredService<SyncWorkGate>(),
+                sp.GetRequiredService<HistoryCatchUpHost>(),
+                sp.GetRequiredService<SyncStatusChannel>(),
+                sp.GetRequiredService<IRuntimeDiagnostics>()));
             services.AddSingleton<IConnectionSoftReconnectHost>(
                 sp => sp.GetRequiredService<WhatsAppService>());
             services.AddSingleton<IConnectionLifecycleHost>(

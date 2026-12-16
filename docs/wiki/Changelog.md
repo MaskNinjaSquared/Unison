@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Background resolution gate leaves WhatsAppService
+
+`IBackgroundResolutionGate` is now `BackgroundResolutionGateOwner` in `Unison.WhatsAppClient/Helpers/Connection`, a DI singleton over `StartupQuietWaits`, the socket slot, `SyncWorkGate`, `HistoryCatchUpHost`, `SyncStatusChannel` and diagnostics. Same answers and the same `background-resolution-deferred` line; `WhatsAppService` no longer implements the port.
+
 ## Startup quiet waits leave WhatsAppService
 
 `WhatsAppService.StartupPhases.cs` is gone. The quiet wait, the memory-headroom retry and the startup phase trace are `StartupQuietWaits` in `Unison.WhatsAppClient/Helpers/Connection`, a DI singleton over the sync state, `ISyncPhaseTuning` (newly registered), `ISyncLoadMode`, memory and diagnostics. The phase trace now gets `IAppVisibility` from the constructor instead of `App.Services`. Same journal events (`quiet-wait`, `memory-retry`, `memory-abandoned`, phase brackets). `StartupQuietWaitsTests` cover idle, cancel, low memory and the trace.
