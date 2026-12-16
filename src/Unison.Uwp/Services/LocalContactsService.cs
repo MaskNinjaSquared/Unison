@@ -39,6 +39,10 @@ namespace Unison.Uwp.Services
         private HashSet<string> _userAgendaExactPhones =
             new HashSet<string>(StringComparer.Ordinal);
 
+        private volatile bool _lastLoadComplete;
+
+        public bool LastLoadWasComplete => _lastLoadComplete;
+
         public LocalContactsService(ILocalSettings localSettings)
         {
             _localSettings = localSettings;
@@ -48,6 +52,7 @@ namespace Unison.Uwp.Services
         {
             var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var exactPhones = new HashSet<string>(StringComparer.Ordinal);
+            _lastLoadComplete = false;
 
             if (_storeUnavailable)
             {
@@ -81,6 +86,7 @@ namespace Unison.Uwp.Services
                     lists = null;
                 }
 
+                bool complete = lists != null;
                 if (lists != null)
                 {
                     foreach (ContactList list in lists)
@@ -91,15 +97,20 @@ namespace Unison.Uwp.Services
                             continue;
                         }
 
-                        await ReadUserListPhonesAsync(list, result, exactPhones).ConfigureAwait(false);
+                        if (!await ReadUserListPhonesAsync(list, result, exactPhones).ConfigureAwait(false))
+                        {
+                            complete = false;
+                        }
                     }
                 }
 
                 _lastPhoneLookup = result;
                 _userAgendaExactPhones = exactPhones;
+                _lastLoadComplete = complete;
                 Debug.WriteLine(
                     "[LocalContactsService] User agenda keys=" + result.Count +
-                    " exactPhones=" + exactPhones.Count);
+                    " exactPhones=" + exactPhones.Count +
+                    " complete=" + complete);
             }
             catch (Exception ex)
             {
@@ -421,7 +432,7 @@ namespace Unison.Uwp.Services
             }
         }
 
-        private static async Task ReadUserListPhonesAsync(
+        private static async Task<bool> ReadUserListPhonesAsync(
             ContactList list,
             Dictionary<string, string> overlayKeys,
             HashSet<string> exactPhones)
@@ -439,12 +450,12 @@ namespace Unison.Uwp.Services
             catch (Exception ex)
             {
                 Debug.WriteLine("[LocalContactsService] GetContactReader skipped: " + ex.Message);
-                return;
+                return false;
             }
 
             if (reader == null)
             {
-                return;
+                return false;
             }
 
             while (true)
@@ -457,12 +468,12 @@ namespace Unison.Uwp.Services
                 catch (Exception ex)
                 {
                     Debug.WriteLine("[LocalContactsService] ReadBatch skipped: " + ex.Message);
-                    return;
+                    return false;
                 }
 
                 if (batch == null || batch.Contacts == null || batch.Contacts.Count == 0)
                 {
-                    return;
+                    return true;
                 }
 
                 foreach (Contact contact in batch.Contacts)

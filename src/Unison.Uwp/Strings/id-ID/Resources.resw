@@ -431,6 +431,18 @@ Matikan setelah diagnosa: menjaga aplikasi tetap lambat.</value>
   <data name="ChatDetail_ReplyMessage" xml:space="preserve">
     <value>Balas</value>
   </data>
+  <data name="ChatDetail_EditMessage" xml:space="preserve">
+    <value>Edit</value>
+  </data>
+  <data name="ChatDetail_EditingMessage.Text" xml:space="preserve">
+    <value>Edit pesan</value>
+  </data>
+  <data name="ChatDetail_EditSendFailed" xml:space="preserve">
+    <value>Tidak dapat mengedit pesan.</value>
+  </data>
+  <data name="ChatDetail_EditWindowExpired" xml:space="preserve">
+    <value>Pesan ini tidak dapat diedit lagi.</value>
+  </data>
   <data name="ChatDetail_PinFor24Hours" xml:space="preserve">
     <value>Sematkan selama 24 jam</value>
   </data>
@@ -842,7 +854,7 @@ Matikan setelah diagnosa: menjaga aplikasi tetap lambat.</value>
     <value>Menampilkan status sinkronisasi di daftar chat.</value>
   </data>
   <data name="Settings_IconitoMode.Header" xml:space="preserve">
-    <value>Iconito Mode</value>
+    <value>Incognito Mode</value>
   </data>
   <data name="Settings_IconitoMode.Text" xml:space="preserve">
     <value>Open and read chats without sending read receipts to WhatsApp.</value>

@@ -726,6 +726,8 @@
                 </Grid.RowDefinitions>
                 <reply:ReplyComposeBar Grid.Row="0"
                                        Visibility="{Binding IsReplyBarOpen, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                <reply:EditComposeBar Grid.Row="0"
+                                      Visibility="{Binding IsEditBarOpen, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                 <controls:MentionSuggestList Grid.Row="1"
                                              ItemClick="MentionSuggestList_ItemClick"
                                              SelectedIndex="{Binding MentionSelectedIndex, Mode=OneWay}"
@@ -870,7 +872,8 @@
                              SizeChanged="MessageInput_SizeChanged"
                              SelectionChanged="MessageInput_SelectionChanged"
                              GotFocus="MessageInput_GotFocus"
-                             KeyDown="MessageInput_KeyDown"/>
+                             KeyDown="MessageInput_KeyDown"
+                             Paste="MessageInput_Paste"/>
 
                     <Button x:Name="MicButton" Grid.Column="3"
                             Style="{StaticResource WhatsAppIconButtonStyle}"

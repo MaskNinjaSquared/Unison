@@ -45,6 +45,7 @@ namespace Unison.WhatsAppClient.Messages
         private readonly IReactionPayloadMapper _reactionMapper;
         private readonly IHistoryWireIngress _history;
         private readonly ISyncLoadMode _loadMode;
+        private readonly IMediaQualityTuning _mediaQuality;
         private readonly IHistoryMessageStore _historyMessageStore;
         private readonly HeldStatusPersist _heldStatusPersist;
         private readonly IJidResolver _jids;
@@ -74,6 +75,7 @@ namespace Unison.WhatsAppClient.Messages
         private readonly ChatRowIndex _chatRows;
         private readonly PendingMessageState _pendingMessageState;
         private readonly MissingMessageLedger _missing = new MissingMessageLedger();
+        private readonly MessageSecretCache _messageSecrets = new MessageSecretCache(2000);
         private readonly IPlaceholderResendSocket _placeholderSocket;
         private PlaceholderResendDispatch _placeholderResends;
         private readonly IIncomingMessageEnqueueHost _incomingEnqueue;
@@ -152,8 +154,10 @@ namespace Unison.WhatsAppClient.Messages
             ICallLogService callLog = null,
             HeldStatusPersist heldStatusPersist = null,
             ISyncLoadMode loadMode = null,
-            Func<ICallService> resolveCalls = null)
+            Func<ICallService> resolveCalls = null,
+            IMediaQualityTuning mediaQuality = null)
         {
+            _mediaQuality = mediaQuality;
             _loadMode = loadMode;
             _diagnostics = diagnostics;
             _heldStatusPersist = heldStatusPersist;
@@ -2333,6 +2337,264 @@ namespace Unison.WhatsAppClient.Messages
             }
         }
 
+        /// <summary>
+        /// Sender edited an earlier message: rewrite the existing bubble (text or caption) in place.
+        /// An edit whose original is not here yet is held in SQLite and applied when it arrives.
+        /// </summary>
+        private async Task ApplyIncomingEditAsync(
+            string chatJid,
+            string targetMessageId,
+            string newText,
+            bool isFromMe)
+        {
+            if (string.IsNullOrWhiteSpace(chatJid) ||
+                string.IsNullOrWhiteSpace(targetMessageId) ||
+                newText == null)
+            {
+                _diagnostics?.Write("edit", "ignored", "missing target or text; target=" + targetMessageId);
+                return;
+            }
+
+            string canonical = _jids.GetCanonicalJid(chatJid);
+            ChatMessageCache cache = _chatState.MessagesByChat;
+            IReadOnlyList<string> aliasKeys = GetAliasCacheKeys(canonical);
+
+            ChatMessage target;
+            AliasLinkedMessageFind.TryFind(cache, aliasKeys, targetMessageId, out _, out target);
+            if (target == null)
+            {
+                target = await FindPersistedMessageAsync(canonical, targetMessageId).ConfigureAwait(false);
+            }
+
+            if (target == null)
+            {
+                _diagnostics?.Write("edit", "original-missing", "id=" + targetMessageId);
+                await HoldEditForMissingOriginalAsync(canonical, targetMessageId, newText).ConfigureAwait(false);
+                return;
+            }
+
+            // Only the author can edit; a mismatched direction means a spoofed or misrouted key.
+            if (target.IsFromMe != isFromMe)
+            {
+                _diagnostics?.Write("edit", "sender-mismatch", "id=" + targetMessageId);
+                return;
+            }
+
+            await ApplyEditToMessageAsync(canonical, target, newText).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Rewrites <paramref name="target"/> in place, persists it and refreshes the open chat
+        /// and preview. Shared by incoming edits and our own sent edits.
+        /// </summary>
+        private async Task<bool> ApplyEditToMessageAsync(string canonical, ChatMessage target, string newText)
+        {
+            ChatMessageCache cache = _chatState.MessagesByChat;
+            string targetMessageId = target.Id;
+
+            bool applied = false;
+            await _boundMutations.RunAsync(() =>
+            {
+                applied = MessageEditContent.Apply(target, newText);
+            }).ConfigureAwait(false);
+
+            if (!applied)
+            {
+                _diagnostics?.Write("edit", "not-applicable", "id=" + targetMessageId + "; kind=" + target.Kind);
+                return false;
+            }
+
+            _diagnostics?.Write("edit", "applied", "id=" + targetMessageId + "; kind=" + target.Kind);
+
+            try
+            {
+                await _livePersist.PersistLiveAsync(canonical, target).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MessageFacade] Failed to persist edited message: " + ex.Message);
+            }
+
+            if (_activeChat.IsOpen(canonical))
+            {
+                NotifyChatMessagesChanged(canonical);
+            }
+
+            ChatMessage latest = null;
+            List<ChatMessage> tipSource;
+            if (cache.TryGet(canonical, out tipSource))
+            {
+                latest = ChatPreviewTip.PickLatest(tipSource);
+            }
+
+            if (latest != null && string.Equals(latest.Id, target.Id, StringComparison.Ordinal))
+            {
+                await RefreshChatPreviewFromMessageAsync(canonical, target).ConfigureAwait(false);
+            }
+
+            return true;
+        }
+
+        private async Task HoldEditForMissingOriginalAsync(string chatJid, string targetMessageId, string newText)
+        {
+            if (_historyMessageStore == null)
+            {
+                return;
+            }
+
+            var batch = new HistoryMessageWriteBatch();
+            batch.Edits.Add(new HistoryMessageEdit
+            {
+                ChatJid = chatJid,
+                MessageId = targetMessageId,
+                Text = newText
+            });
+            try
+            {
+                await _historyMessageStore.PersistWriteBatchAsync(batch).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MessageFacade] Failed to hold edit: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Keeps the original's messageSecret: a later secret-encrypted edit of it cannot be read
+        /// without it. Cached for the immediate case, persisted for edits after a restart.
+        /// </summary>
+        private void RememberMessageSecret(Message message, string messageId)
+        {
+            if (string.IsNullOrWhiteSpace(messageId) || MessageSecretEdit.IsPayload(message))
+            {
+                return;
+            }
+
+            byte[] secret = MessageSecretEdit.ReadSecret(message);
+            if (secret == null)
+            {
+                return;
+            }
+
+            _messageSecrets.Put(messageId, secret);
+            if (_historyMessageStore == null)
+            {
+                return;
+            }
+
+            var batch = new HistoryMessageWriteBatch();
+            batch.Secrets.Add(new HistoryMessageSecret { MessageId = messageId, Secret = secret });
+            _ = PersistSecretsAsync(batch);
+        }
+
+        private async Task PersistSecretsAsync(HistoryMessageWriteBatch batch)
+        {
+            try
+            {
+                await _historyMessageStore.PersistWriteBatchAsync(batch).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MessageFacade] Failed to persist message secret: " + ex.Message);
+            }
+        }
+
+        private async Task<string> DecryptSecretEditAsync(
+            Message.Types.SecretEncryptedMessage edit,
+            string targetMessageId,
+            string chatJid,
+            bool isGroup,
+            bool isFromMe,
+            string participantJid)
+        {
+            if (string.IsNullOrWhiteSpace(targetMessageId))
+            {
+                _diagnostics?.Write("edit", "secret-no-target", string.Empty);
+                return null;
+            }
+
+            byte[] secret = _messageSecrets.Get(targetMessageId);
+            if (secret == null && _historyMessageStore != null)
+            {
+                try
+                {
+                    secret = await _historyMessageStore.GetMessageSecretAsync(targetMessageId).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine("[MessageFacade] Message secret lookup failed: " + ex.Message);
+                }
+            }
+
+            if (secret == null)
+            {
+                _diagnostics?.Write("edit", "secret-missing", "id=" + targetMessageId);
+                return null;
+            }
+
+            var senders = new List<string>();
+            if (isFromMe)
+            {
+                Profile self = _jids.Self;
+                AddSenderCandidate(senders, self?.Id);
+                AddSenderCandidate(senders, self?.Lid);
+                if (!string.IsNullOrWhiteSpace(self?.Phone))
+                {
+                    AddSenderCandidate(senders, self.Phone.Contains("@") ? self.Phone : self.Phone + "@s.whatsapp.net");
+                }
+            }
+            else if (isGroup)
+            {
+                AddSenderCandidate(senders, participantJid);
+                AddSenderCandidate(senders, edit.TargetMessageKey?.Participant);
+            }
+            else
+            {
+                AddSenderCandidate(senders, chatJid);
+                AddSenderCandidate(senders, edit.TargetMessageKey?.RemoteJid);
+            }
+
+            Message decrypted = MessageSecretEdit.TryDecrypt(edit, targetMessageId, secret, senders);
+            if (decrypted == null)
+            {
+                _diagnostics?.Write(
+                    "edit",
+                    "secret-decrypt-failed",
+                    "id=" + targetMessageId + "; senders=" + senders.Count);
+                return null;
+            }
+
+            string text = MessageSecretEdit.ReadText(decrypted);
+            _diagnostics?.Write(
+                "edit",
+                "secret-decrypted",
+                "id=" + targetMessageId + "; hasText=" + (text != null));
+            return text;
+        }
+
+        /// <summary>Adds the JID and its PN/LID twin: the sender may have keyed the edit with either.</summary>
+        private void AddSenderCandidate(List<string> senders, string jid)
+        {
+            string normalized = JidHelper.Normalize(jid);
+            if (string.IsNullOrWhiteSpace(normalized) || JidHelper.IsGroupJid(normalized))
+            {
+                return;
+            }
+
+            if (!senders.Contains(normalized))
+            {
+                senders.Add(normalized);
+            }
+
+            string alias;
+            if (_jids.TryGetAlias(normalized, out alias) &&
+                !string.IsNullOrWhiteSpace(alias) &&
+                !senders.Contains(alias))
+            {
+                senders.Add(alias);
+            }
+        }
+
         /// <inheritdoc />
         public void AcceptOutgoingTimeline(string chatJid, ChatMessage message)
         {
@@ -2594,6 +2856,97 @@ namespace Unison.WhatsAppClient.Messages
             }
 
             await ApplyIncomingRevocationAsync(canonical, request.MessageId).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public Task EditMessageAsync(string chatJid, ChatMessage message, string newText)
+        {
+            if (!MessageEditEligibility.CanEdit(message, DateTime.UtcNow) ||
+                string.IsNullOrWhiteSpace(newText) ||
+                string.Equals(message.Content, newText, StringComparison.Ordinal))
+            {
+                return Task.CompletedTask;
+            }
+
+            return EditMessageAsync(MessageTargetRequestMapper.ToEdit(chatJid, message, newText));
+        }
+
+        /// <inheritdoc />
+        public async Task EditMessageAsync(EditMessageRequest request)
+        {
+            if (request == null ||
+                string.IsNullOrWhiteSpace(request.MessageId) ||
+                !request.IsFromMe ||
+                string.IsNullOrWhiteSpace(request.NewText))
+            {
+                return;
+            }
+
+            if (!MessageEditEligibility.IsWithinEditWindow(request.TimestampUtc, DateTime.UtcNow))
+            {
+                _diagnostics?.Write("edit", "send-skipped", "outside window; id=" + request.MessageId);
+                return;
+            }
+
+            await _resolveConnection().EnsureConnectedAsync().ConfigureAwait(false);
+
+            if (_wire == null || !_wire.CanSendEdit)
+            {
+                throw new InvalidOperationException("Not connected: the message edit was not sent.");
+            }
+
+            string canonical = _jids.GetCanonicalJid(
+                string.IsNullOrWhiteSpace(request.ChatJid) ? request.RemoteJid : request.ChatJid);
+            if (string.IsNullOrWhiteSpace(canonical))
+            {
+                return;
+            }
+
+            var key = new MessageKey
+            {
+                RemoteJid = string.IsNullOrWhiteSpace(request.RemoteJid)
+                    ? canonical
+                    : JidHelper.Normalize(request.RemoteJid),
+                FromMe = true,
+                Id = request.MessageId
+            };
+
+            try
+            {
+                await _wire.SendEditAsync(canonical, key, request.NewText).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MessageFacade] edit failed for " + request.MessageId + ": " + ex.Message);
+                _diagnostics?.RecordException(
+                    "messages",
+                    "edit-send-failed",
+                    ex,
+                    "messageId=" + request.MessageId + "; chatJid=" + canonical);
+                throw;
+            }
+
+            _diagnostics?.Write("edit", "sent", "id=" + request.MessageId);
+
+            ChatMessage target;
+            AliasLinkedMessageFind.TryFind(
+                _chatState.MessagesByChat,
+                GetAliasCacheKeys(canonical),
+                request.MessageId,
+                out _,
+                out target);
+            if (target == null)
+            {
+                target = await FindPersistedMessageAsync(canonical, request.MessageId).ConfigureAwait(false);
+            }
+
+            if (target == null)
+            {
+                _diagnostics?.Write("edit", "sent-original-missing", "id=" + request.MessageId);
+                return;
+            }
+
+            await ApplyEditToMessageAsync(canonical, target, request.NewText).ConfigureAwait(false);
         }
 
         private static long ToUnixSeconds(DateTime timestamp)
@@ -3486,6 +3839,7 @@ namespace Unison.WhatsAppClient.Messages
             }
 
             trace?.Mark("control");
+            RememberMessageSecret(request.Message, request.MessageId);
             if (await TryApplyIncomingEnvelopeControlAsync(
                     request.Message,
                     jid,
@@ -3605,6 +3959,34 @@ namespace Unison.WhatsAppClient.Messages
                 return true;
             }
 
+            if (chatControl == IncomingEnvelopeKind.MessageEdit)
+            {
+                // Always consume: an edit envelope must never become a fresh timeline row.
+                string editTargetId;
+                string editText;
+                Message.Types.SecretEncryptedMessage secretEdit = MessageSecretEdit.GetEdit(message);
+                if (secretEdit != null)
+                {
+                    editTargetId = secretEdit.TargetMessageKey?.Id;
+                    editText = await DecryptSecretEditAsync(
+                            secretEdit,
+                            editTargetId,
+                            chatJid,
+                            isGroup,
+                            isFromMe,
+                            participantJid)
+                        .ConfigureAwait(false);
+                }
+                else
+                {
+                    IncomingMessageEdit.TryRead(message, out editTargetId, out editText);
+                }
+
+                await ApplyIncomingEditAsync(chatJid, editTargetId, editText, isFromMe)
+                    .ConfigureAwait(false);
+                return true;
+            }
+
             if (chatControl == IncomingEnvelopeKind.PinInChat)
             {
                 var pinMessage = message.PinInChatMessage;
@@ -3615,6 +3997,12 @@ namespace Unison.WhatsAppClient.Messages
                 long senderTs = pinMessage?.SenderTimestampMs ?? 0;
                 await ApplyIncomingPinInChatAsync(chatJid, pinTargetId, pin, senderTs, duration)
                     .ConfigureAwait(false);
+                return true;
+            }
+
+            if (await TryConsumeDualUploadChildAsync(message, chatJid, messageId, isGroup)
+                    .ConfigureAwait(false))
+            {
                 return true;
             }
 
@@ -3639,6 +4027,150 @@ namespace Unison.WhatsAppClient.Messages
                     timestampUtc)
                 .ConfigureAwait(false);
             return true;
+        }
+
+        /// <summary>
+        /// HD dual upload: the second (HD) copy of a photo / video points at the standard copy.
+        /// Official clients show one bubble, so drop the child once its parent is on file.
+        /// Without the parent we keep the child so the media is not lost.
+        /// </summary>
+        private async Task<bool> TryConsumeDualUploadChildAsync(
+            Message message,
+            string chatJid,
+            string messageId,
+            bool isGroup)
+        {
+            DualUploadChild child = IncomingMediaAssociation.ReadDualUploadChild(message);
+            if (!child.IsChild)
+            {
+                return false;
+            }
+
+            bool parentKnown = HasCachedMessageId(chatJid, child.ParentMessageId, isGroup);
+            ChatMessage persistedParent = null;
+            if (!parentKnown)
+            {
+                try
+                {
+                    persistedParent = await FindPersistedMessageAsync(chatJid, child.ParentMessageId)
+                        .ConfigureAwait(false);
+                    parentKnown = persistedParent != null;
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine("[MessageFacade] Dual-upload parent lookup failed: " + ex.Message);
+                }
+            }
+
+            string outcome = parentKnown ? "dual-upload-child-skipped" : "dual-upload-child-kept";
+            if (parentKnown &&
+                _mediaQuality != null &&
+                _mediaQuality.PreferHdDualUpload &&
+                child.CanReplaceParent)
+            {
+                outcome = await TryApplyDualUploadHdAsync(chatJid, child, persistedParent)
+                    .ConfigureAwait(false);
+            }
+
+            try
+            {
+                _diagnostics?.Write(
+                    "messages",
+                    outcome,
+                    "chat=" + DiagnosticJidMask.Apply(chatJid) +
+                    "; id=" + messageId +
+                    "; parent=" + child.ParentMessageId +
+                    "; type=" + child.Type);
+            }
+            catch
+            {
+            }
+
+            if (!parentKnown)
+            {
+                return false;
+            }
+
+            if (!string.IsNullOrEmpty(messageId))
+            {
+                ResolveMissingMessage(chatJid, messageId, "dual-upload-child");
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Desktop: move the HD copy onto the standard bubble. A video only switches while the
+        /// standard file is not downloaded yet; an image (auto-downloaded on arrival) is fetched
+        /// again in HD and keeps the standard file when that download fails.
+        /// </summary>
+        private async Task<string> TryApplyDualUploadHdAsync(
+            string chatJid,
+            DualUploadChild child,
+            ChatMessage persistedParent)
+        {
+            try
+            {
+                ChatMessage parent = null;
+                await _boundMutations.RunAsync(() =>
+                {
+                    parent = FindLiveMessage(chatJid, child.ParentMessageId);
+                }).ConfigureAwait(false);
+
+                if (parent == null)
+                {
+                    parent = persistedParent
+                        ?? await FindPersistedMessageAsync(chatJid, child.ParentMessageId).ConfigureAwait(false);
+                }
+
+                if (parent == null || parent.IsRevoked)
+                {
+                    return "dual-upload-hd-no-parent";
+                }
+
+                if (child.Video != null)
+                {
+                    if (!parent.IsVideoMedia)
+                    {
+                        return "dual-upload-hd-kind-mismatch";
+                    }
+
+                    if (parent.HasLocalVideo)
+                    {
+                        return "dual-upload-hd-already-downloaded";
+                    }
+
+                    IncomingMediaMetadata.ApplyVideo(parent, child.Video);
+                    await _livePersist.PersistLiveAsync(chatJid, parent).ConfigureAwait(false);
+                    NotifyChatMessagesChanged(chatJid);
+                    return "dual-upload-hd-applied";
+                }
+
+                if (!parent.IsImage)
+                {
+                    return "dual-upload-hd-kind-mismatch";
+                }
+
+                string standardUri = parent.ImageUri;
+                parent.ImageUri = null;
+                await _availability.HydrateImageAsync(parent, child.Image, parent.Id, chatJid)
+                    .ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(parent.ImageUri))
+                {
+                    parent.ImageUri = standardUri;
+                    await _livePersist.PersistLiveAsync(chatJid, parent).ConfigureAwait(false);
+                    NotifyChatMessagesChanged(chatJid);
+                    return "dual-upload-hd-download-failed";
+                }
+
+                NotifyChatMessagesChanged(chatJid);
+                return "dual-upload-hd-applied";
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MessageFacade] Dual-upload HD apply failed: " + ex.Message);
+                return "dual-upload-hd-failed";
+            }
         }
 
         /// <inheritdoc />

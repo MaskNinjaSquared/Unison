@@ -970,6 +970,8 @@ namespace Unison.Core.Tests.ViewModels
             private readonly TaskCompletionSource<bool> _opened =
                 new TaskCompletionSource<bool>();
 
+            public bool LastLoadWasComplete => true;
+
             public int OpenNewContactCount { get; private set; }
 
             public Task WaitOpenedAsync() => _opened.Task;

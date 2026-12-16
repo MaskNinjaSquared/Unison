@@ -395,6 +395,7 @@ private readonly IStringResources _strings;
         {
             e.Handled = true;
             ViewModel?.DismissReply();
+            ViewModel?.DismissEdit();
         }
 
         /// <summary>No tile tray in WhatsApp chrome; kept as no-op for shared call sites.</summary>
@@ -2979,6 +2980,11 @@ private readonly IStringResources _strings;
                     _ = SyncMessagesFromServiceAsync();
                 }
             }
+        }
+
+        private void MessageInput_Paste(object sender, TextControlPasteEventArgs e)
+        {
+            ChatDetailClipboardPaste.OnPaste(ViewModel, e);
         }
 
         private void MessageInput_KeyDown(object sender, KeyRoutedEventArgs e)

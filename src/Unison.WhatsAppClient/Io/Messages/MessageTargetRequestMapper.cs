@@ -74,5 +74,12 @@ namespace Unison.WhatsAppClient.Io.Messages
             CopyTarget(request, chatJid, message);
             return request;
         }
+
+        public static EditMessageRequest ToEdit(string chatJid, ChatMessage message, string newText)
+        {
+            var request = new EditMessageRequest { NewText = newText };
+            CopyTarget(request, chatJid, message);
+            return request;
+        }
     }
 }

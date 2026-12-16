@@ -383,6 +383,8 @@
     <Compile Include="Data\Entities\HistoryChatPreviewRow.cs" />
     <Compile Include="Data\Entities\HistoryMessageRow.cs" />
     <Compile Include="Data\Entities\HistoryMessageReactionRow.cs" />
+    <Compile Include="Data\Entities\HistoryPendingEditRow.cs" />
+    <Compile Include="Data\Entities\MessageSecretRow.cs" />
     <Compile Include="Data\Entities\HistoryStatusRow.cs" />
     <Compile Include="Data\Entities\HistoryStatusViewerRow.cs" />
     <Compile Include="Data\Entities\CallLogRow.cs" />
@@ -689,6 +691,9 @@
       <DependentUpon>StatusListAvatarControl.xaml</DependentUpon>
     </Compile>
     <Compile Include="UI\Converters\ChatMessageKindVisibilityConverter.cs" />
+    <Compile Include="UI\Controls\Reply\EditComposeBar.xaml.cs">
+      <DependentUpon>EditComposeBar.xaml</DependentUpon>
+    </Compile>
     <Compile Include="UI\Controls\Reply\ReplyComposeBar.xaml.cs">
       <DependentUpon>ReplyComposeBar.xaml</DependentUpon>
     </Compile>
@@ -1053,6 +1058,10 @@
     <Page Include="UI\Controls\MentionSuggestList.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
+    </Page>
+    <Page Include="UI\Controls\Reply\EditComposeBar.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="UI\Controls\Reply\ReplyComposeBar.xaml">
       <Generator>MSBuild:Compile</Generator>

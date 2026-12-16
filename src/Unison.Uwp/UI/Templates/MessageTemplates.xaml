@@ -668,6 +668,13 @@
                                                FontFamily="{StaticResource MainFont}"
                                                VerticalAlignment="Center"/>
                                 </StackPanel>
+                                <TextBlock Text="{x:Bind EditedLabelText}"
+                                           Foreground="{ThemeResource ChatDetailSentMetaBrush}"
+                                           FontSize="11"
+                                           FontFamily="{StaticResource MainFont}"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,4,0"
+                                           Visibility="{x:Bind ShowEditedLabel, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                                 <TextBlock Text="{x:Bind Timestamp, Mode=OneWay, Converter={StaticResource LocalTimeConverter}}"
                                            Foreground="{ThemeResource ChatDetailSentMetaBrush}"
                                            FontSize="11"
@@ -1385,6 +1392,13 @@
                             <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                 <TextBlock Text="&#xE718;" FontFamily="{StaticResource IconFont}" Foreground="{ThemeResource ChatDetailReceivedMetaBrush}" FontSize="10" Margin="0,0,4,0"
                                            Visibility="{x:Bind IsPinned, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                <TextBlock Text="{x:Bind EditedLabelText}"
+                                           Foreground="{ThemeResource ChatDetailReceivedMetaBrush}"
+                                           FontSize="11"
+                                           FontFamily="{StaticResource MainFont}"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,4,0"
+                                           Visibility="{x:Bind ShowEditedLabel, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                                 <TextBlock Text="{x:Bind Timestamp, Mode=OneWay, Converter={StaticResource LocalTimeConverter}}"
                                            Foreground="{ThemeResource ChatDetailReceivedMetaBrush}"
                                            FontSize="11"

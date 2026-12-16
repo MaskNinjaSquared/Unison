@@ -11,7 +11,7 @@ using Windows.UI.Xaml.Media;
 namespace Unison.Uwp.UI.Helpers
 {
     /// <summary>
-    /// Copy, Reply, Forward (and optional Delete) on bubble context chrome.
+    /// Copy, Reply, Edit (own recent text), Forward (and optional Delete) on bubble context chrome.
     /// Forward opens the shell people picker (person click is a stub).
     /// </summary>
     internal static class MessageBubbleContextActions
@@ -40,6 +40,15 @@ namespace Unison.Uwp.UI.Helpers
                 LocalizedStrings.Get("ChatDetail_ReplyMessage", "Reply"),
                 "\uE97A",
                 vm.ReplyCommand));
+            if (vm.EditCommand != null && vm.EditCommand.CanExecute(null))
+            {
+                flyout.Items.Add(Item(
+                    LocalizedStrings.Get("ChatDetail_EditMessage", "Edit"),
+                    "\uE70F",
+                    vm.EditCommand,
+                    useMdl2: true));
+            }
+
             // Same forward glyph as the bubble "Forwarded" label (EA54); MDL2, not Fluent IconFont.
             bool canForward = vm.ForwardCommand != null && vm.ForwardCommand.CanExecute(null);
             Debug.WriteLine(
@@ -81,6 +90,16 @@ namespace Unison.Uwp.UI.Helpers
                 "\uE97A",
                 vm.ReplyCommand,
                 invoked));
+            if (vm.EditCommand != null && vm.EditCommand.CanExecute(null))
+            {
+                panel.Children.Add(CommandButton(
+                    LocalizedStrings.Get("ChatDetail_EditMessage", "Edit"),
+                    "\uE70F",
+                    vm.EditCommand,
+                    invoked,
+                    useMdl2: true));
+            }
+
             bool canForward = vm.ForwardCommand != null && vm.ForwardCommand.CanExecute(null);
             Debug.WriteLine(
                 "[Forward] Flyout add Forward; id=" + (vm.Model?.Id ?? "(null)") +

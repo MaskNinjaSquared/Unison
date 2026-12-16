@@ -56,6 +56,12 @@ namespace Unison.Core.ViewModels
         {
             if (string.IsNullOrWhiteSpace(MessageText) || _activeChat == null) return;
 
+            if (_composerEdit != null)
+            {
+                await SendEditAsync();
+                return;
+            }
+
             string jid = _activeChat.JID;
             OutgoingTextMentions wire = _mentions.GetMessage();
             if (ComposerReply != null)
@@ -107,6 +113,54 @@ namespace Unison.Core.ViewModels
             finally
             {
                 _composerHeld = false;
+                IsSending = false;
+            }
+        }
+
+        /// <summary>
+        /// Sends the composer text as an edit of <see cref="ComposerEdit"/>. Edits carry plain text
+        /// only. On failure the composer stays in edit mode with the user's text.
+        /// </summary>
+        private async Task SendEditAsync()
+        {
+            ChatMessageViewModel target = _composerEdit;
+            string jid = _activeChat.JID;
+            string text = _mentions.GetMessage().Text ?? string.Empty;
+            if (string.Equals(text.Trim(), (target.Model.Content ?? string.Empty).Trim(), StringComparison.Ordinal))
+            {
+                DismissEdit();
+                return;
+            }
+
+            if (!MessageEditEligibility.CanEdit(target.Model, DateTime.UtcNow))
+            {
+                await PresentUserExceptionAsync(MessageEditException.WindowExpired(), "edit-expired");
+                return;
+            }
+
+            IsSending = true;
+            CloseMentionMenu();
+            RaiseSendMessageCanExecuteChanged();
+            LogSend("edit-start", "jid=" + jid + "; id=" + target.Model.Id + "; chars=" + text.Length);
+            try
+            {
+                await _messageService.EditMessageAsync(jid, target.Model, text);
+                DismissEdit();
+                _uiSounds?.PlayMessageSent();
+                LogSend("edit-ok", "jid=" + jid);
+            }
+            catch (UnisonUserException ex)
+            {
+                await PresentUserExceptionAsync(ex, "edit-fail");
+            }
+            catch (Exception ex)
+            {
+                await PresentUserExceptionAsync(
+                    MessageEditException.SendFailed("EditText failed: " + ex.Message, ex),
+                    "edit-fail");
+            }
+            finally
+            {
                 IsSending = false;
             }
         }
@@ -448,27 +502,29 @@ namespace Unison.Core.ViewModels
         }
 
         /// <summary>
-        /// Sync peek for Ctrl+V: true when clipboard advertises media and paste can run.
-        /// Starts <see cref="PasteClipboardCommand"/> when true (caller marks KeyDown Handled).
+        /// Sync peek for a composer paste (Ctrl+V or the context menu): true when the clipboard
+        /// advertises media, and the caller must cancel the text box's own paste, which would
+        /// embed the picture in the composer. Starts <see cref="PasteClipboardCommand"/> when the
+        /// composer allows it; otherwise the media is dropped rather than embedded.
         /// </summary>
         public bool TryBeginPasteClipboardMedia()
         {
-            if (!CanCompose || _copy == null || !_copy.HasPasteableMedia())
+            if (_copy == null || !_copy.HasPasteableMedia())
             {
                 return false;
             }
 
-            if (PasteClipboardCommand == null || !PasteClipboardCommand.CanExecute(null))
+            if (CanCompose && PasteClipboardCommand != null && PasteClipboardCommand.CanExecute(null))
             {
-                return false;
+                PasteClipboardCommand.Execute(null);
             }
 
-            PasteClipboardCommand.Execute(null);
             return true;
         }
 
         /// <summary>
-        /// Ctrl+V when the clipboard holds Image / Audio / Document bytes (not plain text).
+        /// Composer paste (Ctrl+V or the context menu) when the clipboard holds Image / Audio /
+        /// Document bytes (not plain text).
         /// </summary>
         private async Task PasteClipboardAsync()
         {

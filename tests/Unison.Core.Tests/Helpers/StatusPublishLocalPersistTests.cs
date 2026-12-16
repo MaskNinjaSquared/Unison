@@ -265,6 +265,8 @@ namespace Unison.Core.Tests.Helpers
             public Task<IReadOnlyList<Person>> ListWithPhoneAsync() =>
                 Task.FromResult<IReadOnlyList<Person>>(Array.Empty<Person>());
 
+            public Task<bool> ForgetAddressBookNameAsync(string jid) => Task.FromResult(false);
+
             public Task ReplaceGroupMembershipsAsync(
                 string groupJid,
                 IReadOnlyList<PersonGroupMembership> members) =>

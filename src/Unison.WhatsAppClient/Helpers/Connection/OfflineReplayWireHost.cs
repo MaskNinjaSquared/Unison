@@ -169,6 +169,19 @@ namespace Unison.WhatsAppClient.Helpers
                     "IHistoryService must resolve before history sync apply.");
             }
 
+            try
+            {
+                string edits = HistoryEditProbe.Describe(sync);
+                if (edits != null)
+                {
+                    _diagnostics.Write("edit", "history-chunk", edits);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine(LogPrefix + "History edit probe failed: " + ex.Message);
+            }
+
             return history.ApplyHistorySyncAsync(sync);
         }
 

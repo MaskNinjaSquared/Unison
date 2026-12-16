@@ -416,6 +416,18 @@ Disabilita dopo la diagnosi: lasciarlo attivo rallenta l'app.</value>
   <data name="ChatDetail_ReplyMessage" xml:space="preserve">
     <value>Rispondi</value>
   </data>
+  <data name="ChatDetail_EditMessage" xml:space="preserve">
+    <value>Modifica</value>
+  </data>
+  <data name="ChatDetail_EditingMessage.Text" xml:space="preserve">
+    <value>Modifica messaggio</value>
+  </data>
+  <data name="ChatDetail_EditSendFailed" xml:space="preserve">
+    <value>Impossibile modificare il messaggio.</value>
+  </data>
+  <data name="ChatDetail_EditWindowExpired" xml:space="preserve">
+    <value>Questo messaggio non può più essere modificato.</value>
+  </data>
   <data name="ChatDetail_PinFor24Hours" xml:space="preserve">
     <value>Fissa per 24 ore</value>
   </data>
@@ -713,7 +725,7 @@ Disabilita dopo la diagnosi: lasciarlo attivo rallenta l'app.</value>
     <value>Mostra lo stato della sincronizzazione nell'elenco chat.</value>
   </data>
   <data name="Settings_IconitoMode.Header" xml:space="preserve">
-    <value>Iconito Mode</value>
+    <value>Incognito Mode</value>
   </data>
   <data name="Settings_IconitoMode.Text" xml:space="preserve">
     <value>Open and read chats without sending read receipts to WhatsApp.</value>

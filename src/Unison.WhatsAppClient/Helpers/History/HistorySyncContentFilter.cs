@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Proto;
 using Unison.Core.Helpers;
 using Unison.Core.Models;
@@ -59,9 +60,11 @@ namespace Unison.WhatsAppClient.Helpers
 
             WebMessageInfo newest = null;
             ulong newestTs = 0;
-            foreach (var hist in conv.Messages)
+            IEnumerable<WebMessageInfo> candidates = conv.Messages
+                .Select(hist => hist?.Message)
+                .Concat(HistoryEditStandIn.Build(conv));
+            foreach (var info in candidates)
             {
-                var info = hist?.Message;
                 if (info == null)
                 {
                     continue;

@@ -247,6 +247,8 @@ namespace Unison.Core.Tests.ViewModels
                 bool isGroupChat,
                 bool viewerIsGroupAdmin) =>
                 Task.CompletedTask;
+            public Task EditMessageAsync(string chatJid, ChatMessage message, string newText) =>
+                Task.CompletedTask;
             public Task<bool> ApplyPinnedMessageStateAsync(
                 string chatJid,
                 string messageId,

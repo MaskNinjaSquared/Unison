@@ -417,6 +417,7 @@ namespace Unison.Uwp.Shell.Unison.Views
         {
             e.Handled = true;
             ViewModel?.DismissReply();
+            ViewModel?.DismissEdit();
         }
 
         /// <summary>Choosing an option dismisses the bar, as a flyout item would.</summary>
@@ -3429,6 +3430,11 @@ namespace Unison.Uwp.Shell.Unison.Views
                     _ = SyncMessagesFromServiceAsync();
                 }
             }
+        }
+
+        private void MessageInput_Paste(object sender, TextControlPasteEventArgs e)
+        {
+            ChatDetailClipboardPaste.OnPaste(ViewModel, e);
         }
 
         private void MessageInput_KeyDown(object sender, KeyRoutedEventArgs e)
