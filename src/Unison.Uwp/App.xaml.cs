@@ -1126,8 +1126,11 @@ namespace Unison.Uwp
                 sp.GetRequiredService<ChatStateStore>(),
                 sp.GetRequiredService<AttachedUiDispatcher>(),
                 () => sp.GetRequiredService<IContactService>()));
-            services.AddSingleton<IResolvedNameApplyHost>(
-                sp => sp.GetRequiredService<WhatsAppService>());
+            services.AddSingleton<IResolvedNameApplyHost>(sp => new ResolvedNameApplyOwner(
+                sp.GetRequiredService<ConnectionSlot<AuthState>>(),
+                sp.GetRequiredService<SelfProfileState>(),
+                sp.GetRequiredService<ISelfMarkerNaming>(),
+                reason => sp.GetRequiredService<ConnectionSessionHost>().PersistAuthState.RunAsync(null, reason)));
             services.AddSingleton<IOfflineReplayHost>(
                 sp => sp.GetRequiredService<WhatsAppService>());
             services.AddSingleton<IPlaceholderResendSocket>(

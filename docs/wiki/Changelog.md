@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Self-name host leaves WhatsAppService
+
+`IResolvedNameApplyHost` is now `ResolvedNameApplyOwner` in `Unison.WhatsAppClient/Helpers/Contacts`, a DI singleton over `ConnectionSlot<AuthState>`, `SelfProfileState`, `ISelfMarkerNaming` and `ConnectionSessionHost.PersistAuthState` (resolved lazily). Same reads (normalized self id / LID, auth and sidebar names, own-phone echo) and the same write (`Me.Name` + sidebar, save reason `self-push-name`). `WhatsAppService` no longer implements the interface. `ResolvedNameApplyOwnerTests` cover reads, no auth, echo and the write. Check: the sidebar still shows your own name after a cold start and after a push-name update.
+
 ## Usync identity heal leaves WhatsAppService
 
 `ISelfIdentityHealHost` is now `SelfIdentityHealOwner` in `Unison.WhatsAppClient/Helpers/Connection`, a DI singleton over `ConnectionSlot<AuthState>`, `JidAliasTable` and `ConnectionSessionHost.PersistAuthState` (resolved lazily). Same decision (`SelfIdentityHealingDecision`), same log lines and save reasons (`usync-identity-heal` / `usync-identity-purge`). `WhatsAppService` no longer implements the interface. `SelfIdentityHealOwnerTests` cover heal, purge, matching pair and no LID.

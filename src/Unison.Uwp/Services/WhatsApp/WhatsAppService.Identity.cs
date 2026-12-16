@@ -57,41 +57,6 @@ namespace Unison.Uwp.Services.WhatsApp
 
         public string GetCanonicalJid(string jid) => JidAlias.GetCanonicalJid(jid);
 
-        bool Unison.WhatsAppClient.Abstractions.IResolvedNameApplyHost.HasSelfCredentials =>
-            _authSlot.Current?.Me != null && !string.IsNullOrWhiteSpace(_authSlot.Current.Me.Id);
-
-        string Unison.WhatsAppClient.Abstractions.IResolvedNameApplyHost.SelfId =>
-            NormalizeJid(_authSlot.Current?.Me?.Id);
-
-        string Unison.WhatsAppClient.Abstractions.IResolvedNameApplyHost.SelfLid =>
-            NormalizeJid(_authSlot.Current?.Me?.Lid);
-
-        string Unison.WhatsAppClient.Abstractions.IResolvedNameApplyHost.AuthSelfName =>
-            _authSlot.Current?.Me?.Name;
-
-        string Unison.WhatsAppClient.Abstractions.IResolvedNameApplyHost.SidebarSelfName =>
-            CurrentUserName;
-
-        bool Unison.WhatsAppClient.Abstractions.IResolvedNameApplyHost.IsOwnPhoneEchoLabel(string label) =>
-            IsOwnPhoneEchoLabel(label);
-
-        void Unison.WhatsAppClient.Abstractions.IResolvedNameApplyHost.WriteSelfDisplayName(
-            string sanitized,
-            bool persistAuth)
-        {
-            if (_authSlot.Current?.Me == null || string.IsNullOrWhiteSpace(sanitized))
-            {
-                return;
-            }
-
-            _authSlot.Current.Me.Name = sanitized;
-            CurrentUserName = sanitized;
-            if (persistAuth)
-            {
-                _ = _connectionSession.PersistAuthState.RunAsync(null, "self-push-name");
-            }
-        }
-
         /// <summary>
         /// Proactively merges duplicate chats when a new identity mapping is found.
         /// </summary>

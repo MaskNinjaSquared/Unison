@@ -40,7 +40,7 @@ No behaviour change for users. Prep so later diffs are one cluster, not a 16k-li
 | `WhatsAppService.Connection.cs` | Connect / resume / pairing / reconnect / suspend / broker transfer |
 | ~~`WhatsAppService.Media.cs`~~ | Removed earlier — media on façades / cache services |
 | `WhatsAppService.StartupPhases.cs` | Quiet-wait / memory-headroom host wiring (`StartupQuietGate`) |
-| `WhatsAppService.Identity.cs` | Canonical JID, alias LID/PN, `IResolvedNameApplyHost` (usync identity heal is `SelfIdentityHealOwner`) |
+| `WhatsAppService.Identity.cs` | Canonical JID, alias LID/PN (self-name host is `ResolvedNameApplyOwner`; usync identity heal is `SelfIdentityHealOwner`) |
 | ~~`WhatsAppService.AppState.cs`~~ | Removed — `ForgetChatStorageHost` + `AppStateLocalHost` |
 | `WhatsAppService.Persistence.cs` | chats.json debounce, load persisted UI, suspend tail |
 | ~~`WhatsAppService.Receipts.cs`~~ | Removed — `IOutgoingReceiptHost` is the UWP `OutgoingReceiptHost` (DI) |
@@ -1670,7 +1670,7 @@ list rows; remote subject / contact / account-contact paths call it. Startup
 `NormalizePersistedChatNamesAsync` and catch-up / self-name
 `ApplyResolvedNamesToChatListAsync` are on `IContactService` over `ChatNameRefresh`.
 `ContactFacade` owns the `Applied` subscription (`DisplayNamesUpdated` + diagnostics).
-`IResolvedNameApplyHost` is auth/sidebar write (`WriteSelfDisplayName`) plus identity reads;
+`IResolvedNameApplyHost` is auth/sidebar write (`WriteSelfDisplayName`) plus identity reads, owned by `ResolvedNameApplyOwner` (WhatsAppClient) over the auth slot, `SelfProfileState` and `ISelfMarkerNaming`;
 capture policy is `ContactFacade.CaptureSelfPushName`. The client no longer holds
 `ChatNameRefresh` or `StoredChatPreviewRefresh` (post-replay memory tip repair goes through
 `IChatService.ReconcileChatListFromStoredAsync` / `RefreshAllChatPreviewsFromStoredAsync`).
