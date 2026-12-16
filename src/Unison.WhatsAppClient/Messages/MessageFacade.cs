@@ -45,6 +45,7 @@ namespace Unison.WhatsAppClient.Messages
         private readonly IReactionPayloadMapper _reactionMapper;
         private readonly IHistoryWireIngress _history;
         private readonly ISyncLoadMode _loadMode;
+        private readonly IMediaQualityTuning _mediaQuality;
         private readonly IHistoryMessageStore _historyMessageStore;
         private readonly HeldStatusPersist _heldStatusPersist;
         private readonly IJidResolver _jids;
@@ -152,8 +153,10 @@ namespace Unison.WhatsAppClient.Messages
             ICallLogService callLog = null,
             HeldStatusPersist heldStatusPersist = null,
             ISyncLoadMode loadMode = null,
-            Func<ICallService> resolveCalls = null)
+            Func<ICallService> resolveCalls = null,
+            IMediaQualityTuning mediaQuality = null)
         {
+            _mediaQuality = mediaQuality;
             _loadMode = loadMode;
             _diagnostics = diagnostics;
             _heldStatusPersist = heldStatusPersist;
@@ -3618,6 +3621,12 @@ namespace Unison.WhatsAppClient.Messages
                 return true;
             }
 
+            if (await TryConsumeDualUploadChildAsync(message, chatJid, messageId, isGroup)
+                    .ConfigureAwait(false))
+            {
+                return true;
+            }
+
             // Ordinary chat content must not await the bound-mutation gate here: tip strip
             // runs Urgent and used to park every envelope at route:control for 18s+
             // (health-stall → requeue) while High UI work drained.
@@ -3639,6 +3648,150 @@ namespace Unison.WhatsAppClient.Messages
                     timestampUtc)
                 .ConfigureAwait(false);
             return true;
+        }
+
+        /// <summary>
+        /// HD dual upload: the second (HD) copy of a photo / video points at the standard copy.
+        /// Official clients show one bubble, so drop the child once its parent is on file.
+        /// Without the parent we keep the child so the media is not lost.
+        /// </summary>
+        private async Task<bool> TryConsumeDualUploadChildAsync(
+            Message message,
+            string chatJid,
+            string messageId,
+            bool isGroup)
+        {
+            DualUploadChild child = IncomingMediaAssociation.ReadDualUploadChild(message);
+            if (!child.IsChild)
+            {
+                return false;
+            }
+
+            bool parentKnown = HasCachedMessageId(chatJid, child.ParentMessageId, isGroup);
+            ChatMessage persistedParent = null;
+            if (!parentKnown)
+            {
+                try
+                {
+                    persistedParent = await FindPersistedMessageAsync(chatJid, child.ParentMessageId)
+                        .ConfigureAwait(false);
+                    parentKnown = persistedParent != null;
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine("[MessageFacade] Dual-upload parent lookup failed: " + ex.Message);
+                }
+            }
+
+            string outcome = parentKnown ? "dual-upload-child-skipped" : "dual-upload-child-kept";
+            if (parentKnown &&
+                _mediaQuality != null &&
+                _mediaQuality.PreferHdDualUpload &&
+                child.CanReplaceParent)
+            {
+                outcome = await TryApplyDualUploadHdAsync(chatJid, child, persistedParent)
+                    .ConfigureAwait(false);
+            }
+
+            try
+            {
+                _diagnostics?.Write(
+                    "messages",
+                    outcome,
+                    "chat=" + DiagnosticJidMask.Apply(chatJid) +
+                    "; id=" + messageId +
+                    "; parent=" + child.ParentMessageId +
+                    "; type=" + child.Type);
+            }
+            catch
+            {
+            }
+
+            if (!parentKnown)
+            {
+                return false;
+            }
+
+            if (!string.IsNullOrEmpty(messageId))
+            {
+                ResolveMissingMessage(chatJid, messageId, "dual-upload-child");
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Desktop: move the HD copy onto the standard bubble. A video only switches while the
+        /// standard file is not downloaded yet; an image (auto-downloaded on arrival) is fetched
+        /// again in HD and keeps the standard file when that download fails.
+        /// </summary>
+        private async Task<string> TryApplyDualUploadHdAsync(
+            string chatJid,
+            DualUploadChild child,
+            ChatMessage persistedParent)
+        {
+            try
+            {
+                ChatMessage parent = null;
+                await _boundMutations.RunAsync(() =>
+                {
+                    parent = FindLiveMessage(chatJid, child.ParentMessageId);
+                }).ConfigureAwait(false);
+
+                if (parent == null)
+                {
+                    parent = persistedParent
+                        ?? await FindPersistedMessageAsync(chatJid, child.ParentMessageId).ConfigureAwait(false);
+                }
+
+                if (parent == null || parent.IsRevoked)
+                {
+                    return "dual-upload-hd-no-parent";
+                }
+
+                if (child.Video != null)
+                {
+                    if (!parent.IsVideoMedia)
+                    {
+                        return "dual-upload-hd-kind-mismatch";
+                    }
+
+                    if (parent.HasLocalVideo)
+                    {
+                        return "dual-upload-hd-already-downloaded";
+                    }
+
+                    IncomingMediaMetadata.ApplyVideo(parent, child.Video);
+                    await _livePersist.PersistLiveAsync(chatJid, parent).ConfigureAwait(false);
+                    NotifyChatMessagesChanged(chatJid);
+                    return "dual-upload-hd-applied";
+                }
+
+                if (!parent.IsImage)
+                {
+                    return "dual-upload-hd-kind-mismatch";
+                }
+
+                string standardUri = parent.ImageUri;
+                parent.ImageUri = null;
+                await _availability.HydrateImageAsync(parent, child.Image, parent.Id, chatJid)
+                    .ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(parent.ImageUri))
+                {
+                    parent.ImageUri = standardUri;
+                    await _livePersist.PersistLiveAsync(chatJid, parent).ConfigureAwait(false);
+                    NotifyChatMessagesChanged(chatJid);
+                    return "dual-upload-hd-download-failed";
+                }
+
+                NotifyChatMessagesChanged(chatJid);
+                return "dual-upload-hd-applied";
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MessageFacade] Dual-upload HD apply failed: " + ex.Message);
+                return "dual-upload-hd-failed";
+            }
         }
 
         /// <inheritdoc />
