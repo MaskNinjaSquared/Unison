@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Portable persistence — first store
+
+New project `src/Unison.Persistence` (netstandard2.0, references Core only). `CallLogStore` and `CallLogRow` moved there from `Unison.Uwp/Data`; the store takes the new Core `IAppDataPaths` (UWP: `WinRtAppDataPaths`) instead of reading `ApplicationData`. Same `unison.db`, same `call_log` schema, same sqlite package versions as UWP. Tests now open the store over a temp directory. See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client) § Portable persistence for the S3 order. Check on Mobile: Recents still lists calls from before the update.
+
 ## History thumbnails leave UWP
 
 `HistoryThumbnailMaterializer` moved to `Unison.WhatsAppClient/Helpers/History` as an instance class implementing both `IHistoryMessageThumbnailMaterializer` and `IStatusThumbnailMaterializer`. The folder path and row URI come through the new Core `IMediaCacheFiles`, which `MediaCacheService` implements; files are still written with `System.IO` on a worker thread. The `WinRtHistoryMessageThumbnailMaterializer` / `WinRtStatusThumbnailMaterializer` forwarders and an unused copy of `IsThumbCacheUri` are gone. Move-only; check on Mobile: thumbnails in a group after first sync, status thumbnails.

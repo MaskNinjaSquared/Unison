@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <RootNamespace>Unison.Persistence</RootNamespace>
+    <AssemblyName>Unison.Persistence</AssemblyName>
+    <ProjectGuid>{5D2E8A41-7C3B-4F69-9E10-B4A6C8D2F731}</ProjectGuid>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Unison.Core\Unison.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Same versions as Unison.Uwp: both open the one unison.db. -->
+    <PackageReference Include="sqlite-net-pcl" Version="1.11.285" />
+    <PackageReference Include="SQLitePCLRaw.bundle_green" Version="2.1.11" />
+  </ItemGroup>
+
+</Project>

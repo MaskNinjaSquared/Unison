@@ -48,6 +48,7 @@ Unison.slnx
 ├── src/Unison.Core           Contracts, models, ViewModels (no XAML)
 ├── src/Unison.WhatsAppClient    Facades + domain helpers (scaffold; phase C)
 ├── src/Unison.Voip              Call session + media ports (meowcaller map; engine scaffold)
+├── src/Unison.Persistence       SQLite stores over IAppDataPaths (migration in progress)
 ├── src/Unison.Socket         WhatsApp session / protocol (netstandard2.0)
 ├── src/Unison.Baileys        Noise, Signal, binary XML, crypto
 ├── src/Unison.Proto          Generated WAProto (Google.Protobuf only)

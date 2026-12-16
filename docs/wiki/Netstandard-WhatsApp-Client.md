@@ -461,6 +461,12 @@ file-picker / backup UI. Everything that speaks SQL or JSON schema moves behind 
 **Risk:** Mobile Lumia I/O + large history tables; any path or connection-string mistake
 corrupts the only copy of chat history. Require on-device open-chat + first sync after S3.
 
+**Progress:**
+
+- **S1 done.** `IAppDataPaths` (Core) gives the local data folder as a path; UWP `WinRtAppDataPaths` reads `ApplicationData.Current.LocalFolder.Path`. `UnisonDatabase.PathIn(paths)` builds the `unison.db` path.
+- **S2 done with `CallLogStore`** (smallest store, Recents only) instead of `PersonStore` / `ChatStore`. `src/Unison.Persistence` (netstandard2.0, `sqlite-net-pcl` 1.11.285 + `SQLitePCLRaw.bundle_green` 2.1.11, the same versions as UWP) holds `CallLogStore` + `CallLogRow`; table `call_log` and its columns are unchanged. `CallLogStoreTests` open a real SQLite file in a temp directory (part of S5).
+- **Next (S3):** the other stores still compute the path themselves. Move one at a time, smallest first: `HistoryMigrationStore`, `SqliteLidMappingStorage`, `GroupRosterStore`, `ChatStore`, `HistoryStatusStore`, `PersonStore`, then the two history stores (`StaleOutgoingSweep` goes with the first store that awaits it).
+
 **Agent boundary:** S1–S2 OK on a cheaper model (mechanical + temp-dir tests). S3–S4 need
 careful review / Opus if schema or wipe/syncId behaviour is touched. Sharing DB with
 Background = Opus + explicit ask.

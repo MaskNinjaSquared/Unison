@@ -232,7 +232,9 @@ namespace Unison.Uwp
             //
             // The concrete type is registered too because WhatsAppService still reaches the
             // transitional dictionaries on it. That registration goes away with those.
-            services.AddSingleton<ICallLogStore, Unison.Uwp.Data.CallLogStore>();
+            services.AddSingleton<IAppDataPaths, WinRtAppDataPaths>();
+            services.AddSingleton<ICallLogStore>(sp => new Unison.Persistence.CallLogStore(
+                sp.GetRequiredService<IAppDataPaths>()));
             services.AddSingleton<ICallLogService>(sp => new CallLogService(
                 sp.GetRequiredService<IJidResolver>(),
                 sp.GetRequiredService<ICallLogStore>()));

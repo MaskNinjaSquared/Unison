@@ -34,6 +34,7 @@ Cursor project rules in `.cursor/rules/` repeat the must-not-break bits. The wik
 | `src/Unison.Core` | Contracts, models, ViewModels |
 | `src/Unison.WhatsAppClient` | Facades + domain helpers |
 | `src/Unison.Voip` | Call session + media I/O ports (meowcaller map; no WinRT) |
+| `src/Unison.Persistence` | SQLite stores over `IAppDataPaths` (Core only; no WinRT; migration in progress) |
 | `src/Unison.Socket` | Session / protocol (Baileys 7.0.0-rc14) |
 | `src/Unison.Baileys` | Noise, Signal, binary XML |
 | `src/Unison.Proto` | Generated WAProto; referenced by Baileys, WhatsAppClient, Socket, UWP, Background (not Core) |
