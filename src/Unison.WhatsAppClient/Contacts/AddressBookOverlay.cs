@@ -72,14 +72,39 @@ namespace Unison.WhatsAppClient.Contacts
             IReadOnlyDictionary<string, string> extraPhones,
             CancellationToken cancellationToken = default(CancellationToken))
         {
-            return SyncAsync(jids, extraPhones, onlyGivenJids: false, cancellationToken);
+            return SyncOverlayAsync(jids, extraPhones, cancellationToken);
+        }
+
+        private async Task<Dictionary<string, string>> SyncOverlayAsync(
+            IEnumerable<string> jids,
+            IReadOnlyDictionary<string, string> extraPhones,
+            CancellationToken cancellationToken)
+        {
+            SyncResult result = await SyncAsync(jids, extraPhones, onlyGivenJids: false, cancellationToken)
+                .ConfigureAwait(false);
+            return result.Overlay;
+        }
+
+        private sealed class SyncResult
+        {
+            internal SyncResult(Dictionary<string, string> overlay, IReadOnlyList<string> expired)
+            {
+                Overlay = overlay;
+                Expired = expired ?? Array.Empty<string>();
+            }
+
+            /// <summary>JID to saved name.</summary>
+            internal Dictionary<string, string> Overlay { get; }
+
+            /// <summary>JIDs whose address-book name was dropped this pass.</summary>
+            internal IReadOnlyList<string> Expired { get; }
         }
 
         /// <param name="onlyGivenJids">
         /// When true, stored people only supply the phone of the given JIDs; nobody else in the
         /// person store is looked up.
         /// </param>
-        private async Task<Dictionary<string, string>> SyncAsync(
+        private async Task<SyncResult> SyncAsync(
             IEnumerable<string> jids,
             IReadOnlyDictionary<string, string> extraPhones,
             bool onlyGivenJids,
@@ -92,7 +117,7 @@ namespace Unison.WhatsAppClient.Contacts
             if (phoneLookup == null || phoneLookup.Count == 0)
             {
                 Debug.WriteLine("[AddressBookOverlay] Phone contact overlay unavailable or empty");
-                return overlay;
+                return new SyncResult(overlay, null);
             }
 
             await _personStore.InitializeAsync().ConfigureAwait(false);
@@ -209,10 +234,62 @@ namespace Unison.WhatsAppClient.Contacts
                 }
             }
 
+            IReadOnlyList<string> expired = await ExpireUnsavedNamesAsync(
+                stored,
+                overlay,
+                phoneLookup,
+                onlyGivenJids ? candidates.Keys : null).ConfigureAwait(false);
+
             Debug.WriteLine(
                 "[AddressBookOverlay] Sync: overlay=" + overlay.Count +
-                ", personWrites=" + personWrites);
-            return overlay;
+                ", personWrites=" + personWrites +
+                ", expired=" + expired.Count);
+            return new SyncResult(overlay, expired);
+        }
+
+        /// <summary>
+        /// Drops address-book names whose number is on no card any more, from the person store and
+        /// from the overlay table. Only after a complete agenda read: a list that failed midway
+        /// would otherwise read as every one of its numbers having been deleted.
+        /// </summary>
+        private async Task<IReadOnlyList<string>> ExpireUnsavedNamesAsync(
+            IReadOnlyList<Person> stored,
+            Dictionary<string, string> overlay,
+            Dictionary<string, string> phoneLookup,
+            ICollection<string> scope)
+        {
+            if (!_localContacts.LastLoadWasComplete)
+            {
+                return Array.Empty<string>();
+            }
+
+            IReadOnlyList<string> candidates = AddressBookNameExpiry.Select(
+                stored,
+                overlay.Keys,
+                digits => ResolveSavedName(phoneLookup, digits) != null,
+                scope);
+
+            var expired = new List<string>();
+            foreach (string jid in candidates)
+            {
+                try
+                {
+                    if (!await _personStore.ForgetAddressBookNameAsync(jid).ConfigureAwait(false))
+                    {
+                        continue;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine("[AddressBookOverlay] Forget failed for " + jid + ": " + ex.Message);
+                    continue;
+                }
+
+                _addressBookNames.Remove(jid);
+                expired.Add(jid);
+            }
+
+            return expired;
         }
 
         private static readonly TimeSpan CollectSliceGap = TimeSpan.FromMilliseconds(24);
@@ -271,7 +348,8 @@ namespace Unison.WhatsAppClient.Contacts
                 }
             }
 
-            var overlay = await SyncAsync(jids, extraPhones).ConfigureAwait(false);
+            SyncResult result = await SyncAsync(jids, extraPhones, onlyGivenJids: false, CancellationToken.None)
+                .ConfigureAwait(false);
 
             // Latched only when rosters were actually there to walk: a group whose members have
             // not loaded yet contributes nothing, and must not count as "members mapped".
@@ -280,14 +358,15 @@ namespace Unison.WhatsAppClient.Contacts
                 _groupMembersMapped = true;
             }
 
-            if (overlay == null || overlay.Count == 0)
+            if (result.Overlay.Count == 0 && result.Expired.Count == 0)
             {
                 Debug.WriteLine("[AddressBookOverlay] Overlay unavailable or empty; falling back to WhatsApp names");
                 return Array.Empty<string>();
             }
 
-            IReadOnlyList<string> updates = ApplyToTable(overlay);
-            Debug.WriteLine($"[AddressBookOverlay] Overlay refreshed: {updates.Count} mapped JIDs");
+            IReadOnlyList<string> updates = WithExpired(ApplyToTable(result.Overlay), result.Expired);
+            Debug.WriteLine(
+                $"[AddressBookOverlay] Overlay refreshed: {updates.Count} mapped JIDs, {result.Expired.Count} expired");
             return updates;
         }
 
@@ -311,14 +390,27 @@ namespace Unison.WhatsAppClient.Contacts
                 return Array.Empty<string>();
             }
 
-            var overlay = await SyncAsync(jids, extraPhones: null, onlyGivenJids: true, cancellationToken)
+            SyncResult result = await SyncAsync(jids, extraPhones: null, onlyGivenJids: true, cancellationToken)
                 .ConfigureAwait(false);
-            IReadOnlyList<string> mapped = overlay == null
-                ? Array.Empty<string>()
-                : ApplyToTable(overlay);
+            IReadOnlyList<string> mapped = WithExpired(ApplyToTable(result.Overlay), result.Expired);
             Debug.WriteLine(
-                $"[AddressBookOverlay] Chat-list pass: directChats={jids.Count}, mapped={mapped.Count}");
+                $"[AddressBookOverlay] Chat-list pass: directChats={jids.Count}, mapped={mapped.Count}, expired={result.Expired.Count}");
             return mapped;
+        }
+
+        /// <summary>
+        /// Expired JIDs ride along with the mapped ones so callers re-resolve those titles too.
+        /// </summary>
+        private static IReadOnlyList<string> WithExpired(IReadOnlyList<string> mapped, IReadOnlyList<string> expired)
+        {
+            if (expired.Count == 0)
+            {
+                return mapped;
+            }
+
+            var all = new List<string>(mapped);
+            all.AddRange(expired);
+            return all;
         }
 
         private IReadOnlyList<string> ApplyToTable(Dictionary<string, string> overlay)

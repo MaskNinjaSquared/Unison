@@ -11,6 +11,12 @@ namespace Unison.Core.Contracts
     {
         Task<Dictionary<string, string>> LoadPhoneContactNamesAsync();
 
+        /// <summary>
+        /// True when the last <see cref="LoadPhoneContactNamesAsync"/> read every user list to the
+        /// end. Only then does a number missing from the result mean it is no longer saved.
+        /// </summary>
+        bool LastLoadWasComplete { get; }
+
         /// <summary>True when <paramref name="phoneDigits"/> matches a full number in the user agenda (not the Unison People list).</summary>
         bool IsPhoneInAddressBook(string phoneDigits);
 

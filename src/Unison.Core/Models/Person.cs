@@ -64,6 +64,28 @@ namespace Unison.Core.Models
             return existing.ToNameSource().CanBeReplacedBy(incoming.ToNameSource());
         }
 
+        /// <summary>
+        /// The row with its address-book name removed and the source back to
+        /// <see cref="PersonSource.Observed"/>, or null when the name did not come from the address book.
+        /// </summary>
+        public static Person ForgetAddressBookName(Person existing)
+        {
+            if (existing == null || existing.Source != PersonSource.AddressBook)
+            {
+                return null;
+            }
+
+            return new Person
+            {
+                Jid = existing.Jid,
+                Name = null,
+                AvatarUrl = existing.AvatarUrl,
+                Phone = existing.Phone,
+                Source = PersonSource.Observed,
+                UpdatedAtUtc = existing.UpdatedAtUtc
+            };
+        }
+
         public static PersonSource Promote(PersonSource existing, PersonSource incoming)
         {
             return incoming > existing ? incoming : existing;

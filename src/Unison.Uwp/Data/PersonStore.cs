@@ -230,6 +230,52 @@ namespace Unison.Uwp.Data
             return changed;
         }
 
+        public async Task<bool> ForgetAddressBookNameAsync(string jid)
+        {
+            string key = NormalizeJid(jid);
+            if (string.IsNullOrEmpty(key))
+            {
+                return false;
+            }
+
+            await EnsureInitializedAsync().ConfigureAwait(false);
+
+            bool changed = false;
+            await _writeLock.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                Person existing;
+                if (!_cache.TryGetValue(key, out existing))
+                {
+                    PersonRow row = await _connection.FindAsync<PersonRow>(key).ConfigureAwait(false);
+                    existing = row != null ? ToModel(row) : null;
+                }
+
+                Person next = Person.ForgetAddressBookName(existing);
+                if (next == null)
+                {
+                    return false;
+                }
+
+                next.Jid = key;
+                next.UpdatedAtUtc = DateTime.UtcNow;
+                await _connection.InsertOrReplaceAsync(ToRow(next)).ConfigureAwait(false);
+                _cache[key] = Clone(next);
+                changed = true;
+            }
+            finally
+            {
+                _writeLock.Release();
+            }
+
+            if (changed)
+            {
+                PersonChanged?.Invoke(this, key);
+            }
+
+            return changed;
+        }
+
         public async Task ReplaceGroupMembershipsAsync(
             string groupJid,
             IReadOnlyList<PersonGroupMembership> members)
