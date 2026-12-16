@@ -529,8 +529,18 @@ namespace Unison.Uwp
             services.AddSingleton(sp => new CurrentSocketHealthHost(
                 sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>(),
                 sp.GetRequiredService<ConnectionSessionFlags>()));
+            services.AddSingleton(sp => new ReconnectLifecycleOwner(
+                sp.GetRequiredService<ConnectionSessionHost>(),
+                sp.GetRequiredService<ConnectionHealthHost>(),
+                () => sp.GetRequiredService<WhatsAppService>().IsConnected,
+                () => sp.GetRequiredService<WhatsAppService>().InitializeAsync(),
+                () => sp.GetRequiredService<WhatsAppService>().ConnectAsync(),
+                () => sp.GetRequiredService<WhatsAppService>().RunPairingStage2Async(),
+                status => PublishConnectionUpdateDispatch.Run(sp.GetRequiredService<WhatsAppService>(), status),
+                message => sp.GetRequiredService<WhatsAppService>().PairingTrace(message),
+                reason => sp.GetRequiredService<WhatsAppService>().TraceScheduleAutoReconnectReason(reason)));
             services.AddSingleton(sp => new ReconnectHost(
-                () => sp.GetRequiredService<WhatsAppService>(),
+                () => sp.GetRequiredService<ReconnectLifecycleOwner>(),
                 sp.GetRequiredService<ConnectionSessionFlags>(),
                 sp.GetRequiredService<ConnectionSlot<AuthState>>(),
                 sp.GetRequiredService<CurrentSocketHealthHost>(),

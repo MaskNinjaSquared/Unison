@@ -40,7 +40,6 @@ using Windows.Networking.Sockets;
 namespace Unison.Uwp.Services.WhatsApp
 {
     public partial class WhatsAppService :
-        IReconnectLifecyclePort,
         IConnectionSessionHostPort,
         IStartupMaintenanceHostPort
     {
@@ -172,20 +171,7 @@ namespace Unison.Uwp.Services.WhatsApp
             Debug.WriteLine(line);
         }
 
-        // --- IReconnectLifecyclePort -----------------------------------------
-
-        bool IReconnectLifecyclePort.IsConnected => IsConnected;
-
-        Task IReconnectLifecyclePort.InitializeAsync() => InitializeAsync();
-
-        Task IReconnectLifecyclePort.ConnectAsync() => ConnectAsync();
-
-        void IReconnectLifecyclePort.PublishReconnectingStatus() =>
-            PublishConnectionUpdateDispatch.Run(this, "reconnecting");
-
-        void IReconnectLifecyclePort.PairingTrace(string message) => PairingTrace(message);
-
-        void IReconnectLifecyclePort.TraceScheduleAutoReconnectReason(string reason)
+        internal void TraceScheduleAutoReconnectReason(string reason)
         {
             try
             {
@@ -200,18 +186,12 @@ namespace Unison.Uwp.Services.WhatsApp
             }
         }
 
-        void IReconnectLifecyclePort.MarkPairingRestartPending(string reason) =>
-            _connectionSession.MarkPairingRestartPending.Run(reason);
-
-        void IReconnectLifecyclePort.StopConnectionHealthMonitor(string reason) =>
-            StopConnectionHealthMonitor(reason);
-
         /// <summary>
         /// Reconnects after close code 515 to complete pairing stage 2.
         /// Orchestration lives in <see cref="ConnectionPairingStage2"/>.
         /// </summary>
-        void IReconnectLifecyclePort.FireAndForgetPairingStage2Reconnect() =>
-            _ = ConnectionPairingStage2.RunAsync(this);
+        internal Task RunPairingStage2Async() => ConnectionPairingStage2.RunAsync(this);
+
         /// <summary>
         /// Loads only the durable session and the storage roots required to connect.
         /// Chat rows are deliberately excluded so a cold launch can start Noise/Signal

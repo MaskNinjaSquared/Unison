@@ -2,6 +2,10 @@
 
 Newest first.
 
+## ReconnectLifecycleOwner owns the auto-reconnect port
+
+IReconnectLifecyclePort moves from WhatsAppService to Unison.WhatsAppClient ReconnectLifecycleOwner (DI). ReconnectHost resolves it lazily. Initialize, connect, pairing stage 2 and the pairing traces stay host entry points behind delegates.
+
 ## ConnectionResumeHost owns resume and the broker reclaim
 
 IConnectionResumeHost (broker reclaim, broker reconnect consume, force-fresh latch, pump restart, soft reconnect, journal) moves from WhatsAppService to Unison.WhatsAppClient ConnectionResumeHost (DI). Registration, ensure-connected and the shared key store check stay on the host as lazy delegates. The service no longer holds IncomingMessagePump.
