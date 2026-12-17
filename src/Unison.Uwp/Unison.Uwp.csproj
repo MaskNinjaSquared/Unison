@@ -1539,6 +1539,10 @@
       <Project>{0AA2854F-305B-4701-81D8-7757C510A4C2}</Project>
       <Name>Unison.Core</Name>
     </ProjectReference>
+    <ProjectReference Include="..\Unison.Domain\Unison.Domain.csproj">
+      <Project>{4E9B2C71-8D3A-4F15-A6E2-7C0D1B5F8A93}</Project>
+      <Name>Unison.Domain</Name>
+    </ProjectReference>
     <ProjectReference Include="..\Unison.Baileys\Unison.Baileys.csproj">
       <Project>{A65F1D27-E2C9-410F-A892-015A7A9699EE}</Project>
       <Name>Unison.Baileys</Name>

@@ -29,6 +29,7 @@
     <Platform Solution="*|x86" Project="x86" />
   </Project>
   <Project Path="src/Unison.Core/Unison.Core.csproj" Id="0aa2854f-305b-4701-81d8-7757c510a4c2" />
+  <Project Path="src/Unison.Domain/Unison.Domain.csproj" Id="4e9b2c71-8d3a-4f15-a6e2-7c0d1b5f8a93" />
   <Project Path="src/Unison.Baileys/Unison.Baileys.csproj" Id="a65f1d27-e2c9-410f-a892-015a7a9699ee" />
   <Project Path="src/Unison.Proto/Unison.Proto.csproj" Id="ebcd2395-fc7f-4750-a81e-0f931283e9e4" />
   <Project Path="src/Unison.Socket/Unison.Socket.csproj" Id="3f5c1a82-9d4e-4b67-8c31-2e7a6b0d9f14" />

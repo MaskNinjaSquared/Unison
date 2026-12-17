@@ -8,7 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Unison.Core\Unison.Core.csproj" />
+    <ProjectReference Include="..\Unison.Domain\Unison.Domain.csproj" />
   </ItemGroup>
 
   <ItemGroup>
