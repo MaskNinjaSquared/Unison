@@ -76,6 +76,8 @@ namespace Unison.Core.ViewModels
             MessageCommand = new RelayCommand(() => _ = DeclineAndOpenChatAsync());
             ReplyWithMessageCommand = new RelayCommand(() => _ = DeclineAndOpenChatAsync());
             PipCommand = new RelayCommand(RequestPipToggle, () => CanUsePip);
+            // Double-tap on the mini surface — only while already in PiP (maximize).
+            ExitPipCommand = new RelayCommand(RequestPipToggle, () => CanUsePip && _isPip);
             UpgradeToVideoCommand = new RelayCommand(
                 () => _ = _calls.RequestVideoUpgradeAsync(),
                 () => CanUpgradeToVideo);
@@ -124,6 +126,9 @@ namespace Unison.Core.ViewModels
 
         /// <summary>Picture-in-picture: CompactOverlay on PC, in-app mini on Mobile.</summary>
         public ICommand PipCommand { get; }
+
+        /// <summary>Leaves PiP (double-tap on the mini call). Disabled while full-screen.</summary>
+        public ICommand ExitPipCommand { get; }
 
         /// <summary>Audio→video upgrade request (meowcaller StartVideo).</summary>
         public ICommand UpgradeToVideoCommand { get; }
@@ -391,6 +396,7 @@ namespace Unison.Core.ViewModels
             OnPropertyChanged(nameof(VideoToggleLabel));
             OnPropertyChanged(nameof(CanToggleVideo));
             (PipCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (ExitPipCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (UpgradeToVideoCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (StopVideoCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (ToggleVideoCommand as RelayCommand)?.RaiseCanExecuteChanged();
@@ -453,6 +459,8 @@ namespace Unison.Core.ViewModels
 
             _isPip = pip;
             OnPropertyChanged(nameof(IsPip));
+            (PipCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (ExitPipCommand as RelayCommand)?.RaiseCanExecuteChanged();
         }
 
         private void ResolvePeer(string peerJid)

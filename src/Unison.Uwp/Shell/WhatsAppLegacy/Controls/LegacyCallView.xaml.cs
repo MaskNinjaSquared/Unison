@@ -277,6 +277,12 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Controls
         {
             if (_viewModel != null && _viewModel.IsPip)
             {
+                // FullCall / FullCallVideo pin PhotoArea to the big window; PiP must fill its own box.
+                PhotoArea.Width = double.NaN;
+                PhotoArea.Height = double.NaN;
+                PhotoArea.HorizontalAlignment = HorizontalAlignment.Stretch;
+                PhotoArea.VerticalAlignment = VerticalAlignment.Stretch;
+                ApplyRemoteVideoOrientation();
                 return;
             }
 

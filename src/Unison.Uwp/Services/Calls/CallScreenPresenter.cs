@@ -27,7 +27,13 @@ namespace Unison.Uwp.Services.Calls
     {
         private static readonly Size SecondaryCallSize = new Size(360, 640);
         private static readonly Size SystemPipSize = new Size(180, 320);
+        /// <summary>
+        /// In-app PiP floor (audio + video). Handset PiP grows with the screen but never
+        /// below this; desktop secondary view resizes to exactly this.
+        /// </summary>
         private static readonly Size InAppPipSize = new Size(168, 280);
+        /// <summary>Handset PiP width as a share of the visible width (aspect kept from InAppPipSize).</summary>
+        private const double InAppPipWidthShare = 0.45;
         private const double InAppPipMargin = 8;
         private static readonly TimeSpan ConsolidateTimeout = TimeSpan.FromSeconds(2);
 
@@ -1121,8 +1127,9 @@ namespace Unison.Uwp.Services.Calls
 
         private Rect ResolveInAppPipBounds(Rect full)
         {
-            double w = Math.Min(InAppPipSize.Width, Math.Max(0, full.Width - (2 * InAppPipMargin)));
-            double h = Math.Min(InAppPipSize.Height, Math.Max(0, full.Height - (2 * InAppPipMargin)));
+            Size size = ResolveInAppPipSize(full);
+            double w = size.Width;
+            double h = size.Height;
             double minX = full.X + InAppPipMargin;
             double minY = full.Y + InAppPipMargin;
             double maxX = full.X + full.Width - w - InAppPipMargin;
@@ -1144,6 +1151,34 @@ namespace Unison.Uwp.Services.Calls
             _inAppPipX = x;
             _inAppPipY = y;
             return new Rect(x, y, w, h);
+        }
+
+        /// <summary>
+        /// Scales with the visible width, keeps the InAppPipSize aspect, fits inside the
+        /// margins when there is room, and never goes below InAppPipSize.
+        /// </summary>
+        private static Size ResolveInAppPipSize(Rect full)
+        {
+            double aspect = InAppPipSize.Height / InAppPipSize.Width;
+            double w = full.Width * InAppPipWidthShare;
+            double maxW = full.Width - (2 * InAppPipMargin);
+            double maxH = full.Height - (2 * InAppPipMargin);
+            if (maxW > 0 && w > maxW)
+            {
+                w = maxW;
+            }
+
+            if (maxH > 0 && w * aspect > maxH)
+            {
+                w = maxH / aspect;
+            }
+
+            if (w < InAppPipSize.Width)
+            {
+                w = InAppPipSize.Width;
+            }
+
+            return new Size(Math.Round(w), Math.Round(w * aspect));
         }
 
         private static Rect ResolveHandsetCallBounds()
