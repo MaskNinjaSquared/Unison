@@ -374,7 +374,7 @@ marked **Opus / human** stays out of that session unless the developer explicitl
 | Move **incoming pump** or **auto-reconnect / health timers** off `WhatsAppService` | **Opus + on-device + explicit ask** | Mobile hot path; wiki already forbids without confirmation |
 | Broker transfer / `SocketBridge` ownership / fake handoff | **Never invent** | True only when ownership moved; cold restore (opt-in) opens nothing before a ping round-trip |
 | Change silent FULL / periodic FULL / catch-up finish behaviour (not just knob injection) | **Opus + on-device** | Highest Mobile risk; knobs already extracted — do not retune numbers without a device run |
-| Phase E dependency flip (Core → WhatsAppClient) | **Not scheduled** (Phase E closed at mutations) | Needs a UI-owned bubble model first; DTO copies break live timeline updates |
+| Phase E dependency flip (Core → WhatsAppClient) | **Opus, staged** — § Phase E — reopen plan | E1/E2 (bubble and chat-row ownership) need a device run each; DTO copies break live timeline updates |
 | Bring back the deleted `SocketClient.cs` or put WinRT in Core / WhatsAppClient | **Forbidden** | Architecture hard rule |
 | `ConnectionHandler` calling use cases or holding chats | **Forbidden** | Architecture hard rule |
 
@@ -701,7 +701,22 @@ Phase E stops at the envelopes above. The rest stays on Core `ChatMessage` / `Ch
 
 **Stays Core-shaped:** load/timeline APIs, `Ensure*Available`, inbound wire appliers (`AcceptIncoming*`, `ApplyIncoming*`), receipt/status apply, persist, other façades’ list/projection helpers.
 
-**Reopening it** means a UI-owned bubble model fed by client change events (not DTO copies), then the flip. That is a redesign; plan it first, do not slice it mechanically.
+**Reopening it** means a UI-owned bubble model fed by client change events (not DTO copies), then the flip. That is a redesign; plan it first, do not slice it mechanically. The plan is below (§ Phase E — reopen plan).
+
+#### Phase E — reopen plan
+
+Measured before planning: 412 of 737 WhatsAppClient files use `Unison.Core`. 91 Core model types are referenced, led by `ChatItem` (71 files) and `ChatMessage` (70). The client implements the façade interfaces in `Core.Contracts.WhatsApp` (135 files). It also uses `Core.State` (97) and `Core.Helpers` (193). The flip is therefore a change of ownership, not a reference edit. Each stage below lands alone, keeps the suite green and the UWP build passing, and has an exit grep.
+
+| Stage | What moves | Exit check | Device run |
+|---|---|---|---|
+| E1 — bubble ownership | Core gets a UI-owned `MessageBubble` (property change) that the chat timeline holds. The client keeps a plain message record and raises `MessageChanged(chatJid, messageId, change)` deltas. Every mutation site listed in "Stays Core-shaped" (receipts and status, `Ensure*Available`, playback prep, inbound appliers, reactions, revoke, edit) emits a delta instead of writing a shared instance | No WhatsAppClient write to a `ChatMessage` property the XAML binds. One test per mutation kind proves that the delta reaches the bubble | Yes: ticks, media download, audio playback, reactions, revoke, all on a live chat |
+| E2 — chat row ownership | Same for the list: Core `ChatRow` fed by `ChatChanged` deltas. `ChatStateStore` splits into client state (plain) and the Core `ObservableCollection` | No WhatsAppClient reference to `ObservableCollection<ChatItem>` | Yes: unread, preview, pin, archive, typing |
+| E3 — shared vocabulary | New `Unison.WhatsApp.Contracts` (netstandard2.0, no references) for the primitives both sides read (`ChatPreviewKind`, `ChatMessageKind`, `MessageSendState`, `ChatKind`, …). Moved, not mirrored | One definition per enum; Core and the client both reference Contracts | No |
+| E4 — client-only models | Models only the client reads (`HistoryMessage*`, `ReceiptFacts`, `IncomingRouteTrace`, `PendingReaction`, `GroupMemberHint`, …) move into WhatsAppClient | `rg "using Unison.Core.Models" src/Unison.WhatsAppClient` lists only E5 leftovers | No |
+| E5 — façade contracts | `Core.Contracts.WhatsApp` interfaces move to Contracts, in client I/O types (the existing `Io/` envelopes). Core ViewModels keep calling them through Core-side mappers at the composition root | No ViewModel-shaped type in a façade signature | Smoke |
+| E6 — helpers and the flip | Pure helpers the client uses move to the client or Contracts. WhatsAppClient drops `Unison.Core` from its csproj | A test-host project compiles against WhatsAppClient + Socket + Baileys + Contracts with no Core | Full regression |
+
+Rules while it runs: no dual model trees between stages (move, never copy), and pacing knobs are untouched. E1 and E2 are where live updates can silently break, so neither ships without its device run.
 
 | Now (C/D) | Later (E) |
 |---|---|
