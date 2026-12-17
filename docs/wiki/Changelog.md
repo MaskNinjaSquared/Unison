@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Measure cold-restore candidates
+
+First connect per process journals `cold-restore-probe` with the previous owner, whether its socket is still registered, the Noise snapshot age and a `candidate` verdict, read before the clear overwrites them. This is the measurement the cold-restore design asks for before any code; behaviour is unchanged.
+
 ## Feed the incoming journal again
 
 The SQLite timeline move dropped the only `QueuePendingIncoming` call, so the incoming journal stayed empty: boot recovery and post-flush compaction ran against nothing, and a message acked by the socket lived only in the pump and the 750 ms pending queue until the flush. `MessageFacade.QueueIncomingPersist` journals the message again (150 ms batched append) before it joins the pending queue; the flush compacts it out once SQLite has it.

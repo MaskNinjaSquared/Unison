@@ -100,7 +100,9 @@ Nothing is lost today: the broker never acks, so a fresh connection gets every m
 
 ### Before writing any of it
 
-Measure how often it would fire. Add a journal line on cold launch with `ownerIsBroker`, `socketStillRegistered`, snapshot age and whether a later ping would have been possible. If most cold launches find the broker socket gone or stale, cold restore never pays back its risk and stays a non-goal.
+Measure how often it would fire. If most cold launches find the broker socket gone or stale, cold restore never pays back its risk and stays a non-goal.
+
+The measurement is wired: on the first connect of each process, `StreamSocketWebSocketTransport` journals `socket-broker/cold-restore-probe` (`ownerIsBroker`, `socketStillRegistered`, `snapshotAgeSec`, `candidate`, where a candidate is a registered broker socket whose Noise snapshot is at most 2 minutes old). It runs after the WebSocket is up and before the session artifacts are cleared, under a 3 s budget (`cold-restore-probe-timeout`), and changes nothing.
 
 ### Risks
 
