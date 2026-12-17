@@ -6042,6 +6042,10 @@ namespace Unison.WhatsAppClient.Messages
                 return;
             }
 
+            // The stanza is already acked, so until the flush reaches SQLite this journal line
+            // is the only copy that survives a process kill.
+            _messageStore.QueuePendingIncoming(chatJid, new[] { message });
+
             PendingFlushAction action = _pendingMessages.Add(
                 chatJid,
                 new[] { message },

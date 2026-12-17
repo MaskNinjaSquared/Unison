@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Feed the incoming journal again
+
+The SQLite timeline move dropped the only `QueuePendingIncoming` call, so the incoming journal stayed empty: boot recovery and post-flush compaction ran against nothing, and a message acked by the socket lived only in the pump and the 750 ms pending queue until the flush. `MessageFacade.QueueIncomingPersist` journals the message again (150 ms batched append) before it joins the pending queue; the flush compacts it out once SQLite has it.
+
 ## Park frugal list Continues during enrichment
 
 On PreferFrugal Active, budgeted `ScheduleRefreshVisibleChatsContinue` slices are parked while Groups/Names/Avatars enrichment owns the dispatcher (unless cold first-viewport populate). Dirty flag stays set so one coalesced rebuild runs when enrichment clears — cuts the W10M Continue storm after chat open during sync.
