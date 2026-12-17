@@ -269,12 +269,6 @@ namespace Unison.Core.Contracts.WhatsApp
         /// <summary>Sentinel unix seconds for "mute forever" (year 2999 UTC).</summary>
         long MuteForeverUnixSeconds { get; }
 
-        /// <summary>
-        /// Confirms with the user, then deletes the conversation for the account everywhere.
-        /// Returns true only when the delete ran (not cancelled / not refused).
-        /// </summary>
-        Task<bool> ConfirmAndDeleteAsync(ChatItem chat);
-
         /// <summary>Pin / timestamp / name order for the conversation list.</summary>
         List<ChatItem> SortChatsForDisplay(IEnumerable<ChatItem> source);
 

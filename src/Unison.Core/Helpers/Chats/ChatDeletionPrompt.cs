@@ -16,7 +16,7 @@ using Unison.Core.Contracts;
 using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Models;
 
-namespace Unison.WhatsAppClient.Helpers
+namespace Unison.Core.Helpers.Chats
 {
     public static class ChatDeletionPrompt
     {

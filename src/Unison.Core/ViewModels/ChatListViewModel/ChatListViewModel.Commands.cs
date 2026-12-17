@@ -689,7 +689,7 @@ namespace Unison.Core.ViewModels
         private async Task DeleteChatAsync(ChatItem chat)
         {
             bool deleted = _chatService != null &&
-                await _chatService.ConfirmAndDeleteAsync(chat);
+                await ChatDeletionPrompt.ConfirmAndDeleteAsync(chat, _chatService, _dialogService, _strings);
 
             if (deleted)
             {

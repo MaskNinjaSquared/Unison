@@ -1345,7 +1345,6 @@ namespace Unison.Uwp
                 sp.GetRequiredService<HistoryOnDemandRegistry>(),
                 sp.GetRequiredService<PendingMessageQueue>(),
                 () => sp.GetRequiredService<IHistoryService>(),
-                sp.GetRequiredService<IDialogService>(),
                 sp.GetRequiredService<IRuntimeDiagnostics>(),
                 sp.GetRequiredService<SessionTipAuthorCache>(),
                 sp.GetRequiredService<IPersonStore>(),

@@ -152,8 +152,6 @@ namespace Unison.Core.Tests.ViewModels
 
         public long MuteForeverUnixSeconds => 0;
 
-        public Task<bool> ConfirmAndDeleteAsync(ChatItem chat) => Task.FromResult(false);
-
         public List<ChatItem> SortChatsForDisplay(IEnumerable<ChatItem> source) =>
             source != null ? new List<ChatItem>(source) : new List<ChatItem>();
 
