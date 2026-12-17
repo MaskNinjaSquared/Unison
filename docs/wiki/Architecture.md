@@ -125,7 +125,7 @@ That is intentional:
 Broker transfer and reclaim go through `ConnectionHandler` and answer `true` only when ownership actually moved. Two things the bridge **does not fake**:
 
 1. **Legacy app-state raw events** — `AppStateModule` decodes patches inside the session; changes arrive as callbacks.
-2. **Cold restore of a broker-owned socket** — after process termination the next connect closes that socket and opens a new transport.
+2. **Cold restore of a broker-owned socket** — opt-in (`BrokerColdRestoreEnabled`); by default the next connect after process termination closes that socket and opens a new transport.
 
 ## WhatsAppService today (`ConnectionHost`)
 

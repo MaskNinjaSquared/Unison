@@ -372,7 +372,7 @@ marked **Opus / human** stays out of that session unless the developer explicitl
 | Shrink `WhatsAppService` connection-only by extracting another **Owner** that already has a host interface and no Mobile hot-path | **OK** if listed in [WhatsAppService extraction](WhatsAppService-Extraction) as next safe step | Follow owner pattern + `XDispatch`; do not invent new reconnect policy |
 | P4 — drop Baileys types from Core contracts | **Done** (Opus) | Touches contract edges (`IMessageService`, …); easy to break hosts |
 | Move **incoming pump** or **auto-reconnect / health timers** off `WhatsAppService` | **Opus + on-device + explicit ask** | Mobile hot path; wiki already forbids without confirmation |
-| Broker transfer / `SocketBridge` ownership / fake handoff | **Never invent** | True only when ownership moved; cold restore not wired |
+| Broker transfer / `SocketBridge` ownership / fake handoff | **Never invent** | True only when ownership moved; cold restore (opt-in) opens nothing before a ping round-trip |
 | Change silent FULL / periodic FULL / catch-up finish behaviour (not just knob injection) | **Opus + on-device** | Highest Mobile risk; knobs already extracted — do not retune numbers without a device run |
 | Phase E dependency flip (Core → WhatsAppClient) | **Not scheduled** (Phase E closed at mutations) | Needs a UI-owned bubble model first; DTO copies break live timeline updates |
 | Bring back the deleted `SocketClient.cs` or put WinRT in Core / WhatsAppClient | **Forbidden** | Architecture hard rule |
@@ -725,7 +725,6 @@ Phase E stops at the envelopes above. The rest stays on Core `ChatMessage` / `Ch
 - Immediate rename of `Unison.Baileys` → Protocol (document the mental model only).
 - Passing `StreamSocket` (or other WinRT handles) into Application / façades / Socket constructors.
 - A second WhatsApp client implemented in parallel with `WhatsAppService`.
-- Cold restore of a broker-owned socket after process death (still not wired; see [Background broker](Background-Broker) / [Migration](Migration)).
 - Merging Application into Baileys or Socket.
 - **During C/D:** dual Core↔client model/enum trees for the same concept (deferred to Phase E; see above).
 

@@ -76,11 +76,23 @@ Why the keep-alive stops: the transport keeps reporting itself connected while t
 
 Replay: `WaTransportAdapter` unpacks UBD3 batches into `DecodedFrames` + `PostNoiseState`; `ConnectionHandler` dispatches the frames and imports the post-state after the whole batch. Raw UBJ2 frames go through the normal Noise decode. A replay that fails throws, so the journal keeps it.
 
-**Not wired: cold restore.** If the process was terminated while the broker held the socket, the next `StreamSocketWebSocketTransport.ConnectAsync` disposes that socket and clears the journal and checkpoints. The broker never acknowledges what it reads, so the server redelivers those messages to the new connection. Adopting the socket instead needs `ConnectionHandler` to resume from a saved Noise state without a handshake; `TryRestoreBrokerSessionAsync` only ever existed on the legacy `SocketClient.cs`, now deleted (git history).
+**Cold restore is opt-in.** With `BrokerColdRestoreEnabled` off (the default), the next `StreamSocketWebSocketTransport.ConnectAsync` after a process death disposes the broker's socket and clears the journal and checkpoints. The broker never acknowledges what it reads, so the server redelivers those messages to the new connection. With it on, the first connect of the process tries the restore below first.
 
-## Cold restore — design (not scheduled)
+## Cold restore
 
-Status: written design only. No code until the measurement below says it is worth it.
+Status: built behind `BrokerColdRestoreEnabled` (Settings → "Resume background connection on launch", Unison shell), off by default. The gate reads LocalFolder and `AllSockets` before TLS, which hung W10M cold starts in 1.9.0–1.9.3; turn it on by default only after a device run with the journal below.
+
+| Step | Code |
+|---|---|
+| Gate | `BrokerColdRestore` (UWP, first connect of the process only): `StreamSocketWebSocketTransport.FindColdRestoreCandidateAsync` under a 3 s budget — broker owner, socket still in `AllSockets`, matching Noise snapshot at most 2 min old. Journal `cold-restore-gate` / `cold-restore-gate-timeout` |
+| Attach | `IWaTransport.AttachBrokerSocketAsync` → `AttachExistingBrokerSocketAsync` (lease, journal replay through the receive path) |
+| Liveness | `ConnectionHandler.ResumeFromBrokerAsync`: imports the snapshot, attaches, sends one `w:p` ping (5 s). No connection update and no close reach the host until the pong; a failed attempt closes the socket quietly |
+| Login | `SocketBridge.TryResumeFromBrokerAsync` raises `connecting` → `connected` (after the pong) → `ConnectionLifecycle.CompleteResumedLoginAsync` emits `Open` and runs `Opened` (pre-keys, passive IQ, app state). No offline buffering: an open session gets no new `ib offline`, the host's synced watchdog releases instead |
+| Fallback | Any `false` → `Disconnect`, then the normal `ConnectWithTransportsAsync`. Journal `cold-restore-result` |
+
+Tests: `BrokerColdResumeTests` (pong required, quiet give-up, no ping without a socket, invalid state refused, `Open` only after a live resume).
+
+The rest of this section is the original design and measurement note.
 
 ### What it would buy
 

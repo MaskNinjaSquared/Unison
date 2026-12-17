@@ -24,7 +24,7 @@ Cursor project rules in `.cursor/rules/` repeat the must-not-break bits. The wik
 - Subscribe ViewModels to raw client / host-port events (façades only).
 - Add `Foo.Instance` services; use constructor DI in `App.ConfigureServices`.
 - Bring back the legacy `SocketClient.cs` (deleted; git history only). Live path: `SocketBridge` → `WhatsAppSession`.
-- Report a broker handoff that did not happen. `TransferSocketToBrokerAsync` answers true only when ownership moved; cold restore after process termination is not wired.
+- Report a broker handoff that did not happen. `TransferSocketToBrokerAsync` answers true only when ownership moved; cold restore (opt-in, `BrokerColdRestoreEnabled`) reports nothing before the server answers a ping.
 
 ## Layout
 

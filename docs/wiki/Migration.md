@@ -99,7 +99,7 @@ Still deferred: posting Status / receipts / reply; retiring leftover `MessageSto
 
 These match comments in `SocketBridge`, `WhatsAppSession`, and the v6.9 notes, updated for the socket stack:
 
-1. **Cold restore** of a broker socket after process termination (warm transfer and reclaim are wired). It needs `ConnectionHandler` to resume from a saved Noise state without a handshake.
+1. **Cold restore** of a broker socket after process termination: built behind `BrokerColdRestoreEnabled` (off by default; `ConnectionHandler.ResumeFromBrokerAsync`). Turning it on by default waits for a device run ([Background broker](Background-Broker)).
 2. **Drop leftover `MessageStore` JSON sidecars** (contact names, JID aliases) once `PersonStore` / `LidMappingStore` are the only readers.
 3. **Stop `TriggerBackgroundResolution` from living on the client** — Contact/Message façades only.
 4. **Prefer `IPersonStore` for identity** — `PersonSource` (Unknown → Observed → DirectChat → AddressBook) never downgrades; address book overwrites **name only**. Index `Person.Phone` for agenda match. `PersonGroup` (Person↔Group, with LID/PN aliases) feeds member “groups in common”. Group bubble avatars resolve via `ChatDetailViewModel` (roster / 1:1 / Person), not the bubble.
