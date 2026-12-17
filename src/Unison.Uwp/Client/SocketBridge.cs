@@ -486,25 +486,39 @@ namespace Unison.Uwp.Client
         }
 
         /// <summary>
-        /// Always false. Nodes are handled as they are decoded rather than through a queue, so
-        /// there is no backlog that could stall - the equivalent symptom shows up as silence,
-        /// which <see cref="HasFreshConnection"/> already reports.
+        /// True when the serial node-dispatch chain has held work longer than
+        /// <paramref name="maximumStall"/>. Distinct from inbound-frame silence.
         /// </summary>
         public bool HasStalledNodeProcessing(TimeSpan maximumStall)
         {
-            return false;
+            WhatsAppSession session = Current;
+            return session != null &&
+                session.Connection != null &&
+                session.Connection.HasStalledNodeProcessing(maximumStall);
         }
 
         // -- Diagnostics -----------------------------------------------------
 
         public int QueuedNodeProcessingCount
         {
-            get { return 0; }
+            get
+            {
+                WhatsAppSession session = Current;
+                return session != null && session.Connection != null
+                    ? session.Connection.QueuedNodeProcessingCount
+                    : 0;
+            }
         }
 
         public int PendingQueryCount
         {
-            get { return 0; }
+            get
+            {
+                WhatsAppSession session = Current;
+                return session != null && session.Connection != null
+                    ? session.Connection.PendingQueryCount
+                    : 0;
+            }
         }
 
         public long DecodedNodeCount

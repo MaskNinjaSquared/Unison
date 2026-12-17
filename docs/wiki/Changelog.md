@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Wire real node-dispatch stall metrics; unblock Signal decrypt persist
+
+ConnectionHandler exposes QueuedNodeProcessingCount, PendingQueryCount and HasStalledNodeProcessing from the serial dispatch chain; SocketBridge stops stubbing them so health can see stuck handlers. Signal decrypt session disk writes enqueue per-JID instead of .Wait() on the dispatch path.
+
 ## Park offline text sends and drain them on reconnect
 
 Text that exhausts the in-send retry on socket/transport miss stays pending (journal text-parked) instead of failed. On offline-replay release with a ready transport, OutgoingPendingResend drains pending from-me texts from SQLite (same message id). StaleOutgoingSweep no longer fails leftover pending on boot.

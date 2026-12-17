@@ -62,6 +62,8 @@ namespace Unison.Socket.Session
 
         private readonly object _dispatchGate = new object();
         private Task _dispatchChain = Task.FromResult(true);
+        private int _dispatchQueued;
+        private long _dispatchBusySinceTicks;
 
         private TaskCompletionSource<bool> _handshakeCompletion;
         private KeepAlive _keepAlive;
@@ -853,10 +855,48 @@ namespace Unison.Socket.Session
         /// Handlers still run one after another, in arrival order, on a chain of their own.
         /// Queries answer from the read loop above, which is what lets a handler wait for one.
         /// </summary>
+        /// <summary>Nodes waiting on or running in the serial dispatch chain.</summary>
+        public int QueuedNodeProcessingCount => Volatile.Read(ref _dispatchQueued);
+
+        /// <summary>Outstanding IQ waiters correlated by id.</summary>
+        public int PendingQueryCount => _waiters.Count;
+
+        /// <summary>
+        /// True when the dispatch chain has held work longer than
+        /// <paramref name="maximumStall"/> without draining to empty. Distinct from
+        /// inbound-frame silence: frames can still arrive while handlers are stuck.
+        /// </summary>
+        public bool HasStalledNodeProcessing(TimeSpan maximumStall)
+        {
+            if (maximumStall <= TimeSpan.Zero)
+            {
+                return QueuedNodeProcessingCount > 0;
+            }
+
+            if (QueuedNodeProcessingCount <= 0)
+            {
+                return false;
+            }
+
+            long busySince = Interlocked.Read(ref _dispatchBusySinceTicks);
+            if (busySince <= 0)
+            {
+                return false;
+            }
+
+            return (DateTime.UtcNow.Ticks - busySince) >= maximumStall.Ticks;
+        }
+
         private void QueueForDispatch(BinaryNode node, bool answeredAQuery)
         {
             lock (_dispatchGate)
             {
+                int depth = Interlocked.Increment(ref _dispatchQueued);
+                if (depth == 1)
+                {
+                    Interlocked.Exchange(ref _dispatchBusySinceTicks, DateTime.UtcNow.Ticks);
+                }
+
                 _dispatchChain = _dispatchChain
                     .ContinueWith(
                         _ => DispatchQueuedAsync(node, answeredAQuery),
@@ -884,6 +924,18 @@ namespace Unison.Socket.Session
             catch (Exception ex)
             {
                 _log.Error("Failed to handle node " + node.Tag, ex);
+            }
+            finally
+            {
+                int remaining = Interlocked.Decrement(ref _dispatchQueued);
+                if (remaining <= 0)
+                {
+                    Interlocked.Exchange(ref _dispatchBusySinceTicks, 0);
+                    if (remaining < 0)
+                    {
+                        Interlocked.Exchange(ref _dispatchQueued, 0);
+                    }
+                }
             }
         }
 

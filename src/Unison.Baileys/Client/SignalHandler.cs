@@ -27,6 +27,8 @@ namespace Unison.Baileys.Client
         private readonly AuthState _authState;
         private readonly IKeyStore _keyStore;
         private readonly object _sessionLock = new object();
+        private readonly object _sessionPersistQueueLock = new object();
+        private readonly Dictionary<string, Task> _sessionPersistTails = new Dictionary<string, Task>(StringComparer.Ordinal);
         private readonly object _senderKeyPersistQueueLock = new object();
         private readonly Dictionary<string, Task> _senderKeyPersistTails = new Dictionary<string, Task>(StringComparer.Ordinal);
 
@@ -1294,22 +1296,50 @@ namespace Unison.Baileys.Client
                 {
                     _authState.Sessions[senderJid] = updatedBytes;
                 }
-                if (_keyStore != null)
-                {
-                    try
-                    {
-                        _keyStore.SetSessionAsync(senderJid, updatedBytes).Wait();
-                        ProtocolRuntimeLog.Write($"[Signal] Persisted pkmsg-established session for {senderJid}");
-                    }
-                    catch (Exception ex)
-                    {
-                        ProtocolRuntimeLog.Write($"[Signal] Failed to persist pkmsg-established session for {senderJid}: {ex.Message}");
-                    }
-                }
+                EnqueueSessionPersist(senderJid, updatedBytes);
                 ProtocolRuntimeLog.Write($"[Signal] Session established and saved for {senderJid} (CanSend={session.CanSend})");
             }
             
             return plaintext;
+        }
+
+        /// <summary>
+        /// Persists a session without blocking the decrypt path (dispatch chain).
+        /// In-memory state under <see cref="_sessionLock"/> is already updated; disk writes
+        /// serialize per JID so a later ratchet does not overwrite a newer one out of order.
+        /// </summary>
+        private void EnqueueSessionPersist(string jid, byte[] sessionBytes)
+        {
+            if (_keyStore == null || string.IsNullOrWhiteSpace(jid) || sessionBytes == null)
+            {
+                return;
+            }
+
+            byte[] copy = (byte[])sessionBytes.Clone();
+            lock (_sessionPersistQueueLock)
+            {
+                Task previous;
+                if (!_sessionPersistTails.TryGetValue(jid, out previous) || previous == null)
+                {
+                    previous = Task.CompletedTask;
+                }
+
+                Task next = previous.ContinueWith(async _ =>
+                {
+                    try
+                    {
+                        await _keyStore.SetSessionAsync(jid, copy).ConfigureAwait(false);
+                        ProtocolRuntimeLog.Write("[Signal] Persisted session for " + jid);
+                    }
+                    catch (Exception ex)
+                    {
+                        ProtocolRuntimeLog.Write(
+                            "[Signal] Failed to persist session for " + jid + ": " + ex.Message);
+                    }
+                }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
+
+                _sessionPersistTails[jid] = next;
+            }
         }
 
 
@@ -1514,22 +1544,10 @@ namespace Unison.Baileys.Client
                     }
                 }
 
-                if (_keyStore != null)
+                EnqueueSessionPersist(candidate, updatedBytes);
+                if (!string.Equals(candidate, senderJid, StringComparison.OrdinalIgnoreCase))
                 {
-                    try
-                    {
-                        _keyStore.SetSessionAsync(candidate, updatedBytes).Wait();
-                        if (!string.Equals(candidate, senderJid, StringComparison.OrdinalIgnoreCase))
-                        {
-                            _keyStore.SetSessionAsync(senderJid, updatedBytes).Wait();
-                        }
-                        ProtocolRuntimeLog.Write($"[Signal] Persisted successful decrypt session for {candidate}" +
-                            (string.Equals(candidate, senderJid, StringComparison.OrdinalIgnoreCase) ? "" : $" (and memoized {senderJid})"));
-                    }
-                    catch (Exception ex)
-                    {
-                        ProtocolRuntimeLog.Write($"[Signal] Failed to persist decrypt session for {candidate}: {ex.Message}");
-                    }
+                    EnqueueSessionPersist(senderJid, updatedBytes);
                 }
 
                 return plaintext;
