@@ -1,7 +1,7 @@
 // =============================================================================
 // SocketEventArgs
 //
-// The shapes IWhatsAppSocket raises. Not protocol types - Unison.Socket has its
+// The shapes SocketBridge's legacy events raise. Not protocol types - Unison.Socket has its
 // own, richer ones - but the host still speaks in these.
 // =============================================================================
 using System;

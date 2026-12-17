@@ -956,8 +956,6 @@ namespace Unison.Uwp
                 sp => sp.GetRequiredService<BridgeSessionProvider>());
             services.AddSingleton<IAvatarSocketProvider>(
                 sp => sp.GetRequiredService<BridgeSessionProvider>());
-            services.AddSingleton<IWhatsAppSocketProvider>(
-                sp => sp.GetRequiredService<BridgeSessionProvider>());
             services.AddSingleton<Unison.Voip.Abstractions.ICallSignalingChannel>(sp =>
                 new Unison.WhatsAppClient.Calls.SocketCallSignalingChannel(
                     sp.GetRequiredService<AppSessionProvider>(),
@@ -1193,7 +1191,7 @@ namespace Unison.Uwp
                 sp.GetRequiredService<SyncWorkGate>(),
                 sp.GetRequiredService<InitialSyncProgressState>(),
                 sp.GetRequiredService<IAppVisibility>(),
-                () => sp.GetRequiredService<UwpSessionProvider>().Socket?.IsAwaitingInitialSync ?? false,
+                () => sp.GetRequiredService<UwpSessionProvider>().Bridge?.IsAwaitingInitialSync ?? false,
                 sp.GetRequiredService<IChatStore>(),
                 sp.GetService<IStringResources>(),
                 sp.GetRequiredService<ISystemInfoProvider>(),
@@ -1929,11 +1927,11 @@ namespace Unison.Uwp
             return () => slot.Current as SocketBridge;
         }
 
-        /// <summary>The live socket, read on every call: it is replaced on each reconnect.</summary>
-        private static Func<IWhatsAppSocket> LiveSocket(IServiceProvider sp)
+        /// <summary>The live bridge when its session is up, read on every call: it is replaced on each reconnect.</summary>
+        private static Func<SocketBridge> LiveSocket(IServiceProvider sp)
         {
-            var provider = sp.GetRequiredService<IWhatsAppSocketProvider>();
-            return () => provider.Socket;
+            var provider = sp.GetRequiredService<BridgeSessionProvider>();
+            return () => provider.Bridge;
         }
 
         /// <summary>

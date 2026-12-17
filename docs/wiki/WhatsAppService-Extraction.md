@@ -1746,6 +1746,8 @@ protocol log sink stay on UWP as `VerboseLog.Write` / `VerboseLog.InitializeLogg
 host logs through `ProtocolRuntimeLog`. `App.ConfigureServices` news `ConnectionHost` directly
 (no static `Create`). Log tags still read `[WhatsAppService]` so existing log greps keep working.
 
+**Done: `IWhatsAppSocket` dropped** ([Migration](Migration) item 9). The slot holds `IWireConnection`; every other reader names one slice (`IMessageWireSocket`, `IGroupWireSocket`, `IChatAccountSocket`, `IChannelWireSocket`, `IHistoryWireSocket`, `IContactWireSocket`, `IAvatarSocket`).
+
 ---
 
 ## Risks (do not skip)

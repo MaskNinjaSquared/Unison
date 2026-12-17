@@ -3,7 +3,7 @@
 //
 // Account-wide chat mutations (pin / read / delete) that today go through the
 // UWP bridge's app-state patch. Portable façades call this port; the adapter
-// forwards to IWhatsAppSocket / SocketBridge.
+// forwards to IChatAccountSocket (SocketBridge).
 // =============================================================================
 using System.Collections.Generic;
 using System.Threading.Tasks;

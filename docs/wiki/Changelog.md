@@ -2,6 +2,9 @@
 
 Newest first.
 
+## IWhatsAppSocket is gone
+ legacy god interface is split into slices. `IWireConnection` (state, health, diagnostics, lifecycle) is what the socket slot holds; `IMessageWireSocket`, `IGroupWireSocket`, `IChatAccountSocket`, `IChannelWireSocket`, `IHistoryWireSocket` and `IContactWireSocket` each cover one role, on top of `IWireSocket` (readiness + message id). `IAvatarSocket` now extends `IWireSocket`, and the group and channel slices extend it. The `Bridge*` adapters and the slot readers that only send take a `Func` of their slice; event wiring and the key-store capture use `SocketBridge` on the UWP side. `IWhatsAppSocketProvider` and the two events that were never raised are removed. No behaviour change.
+
 ## Connection host leaves UWP
 
 `WhatsAppService` is now `ConnectionHost` in `Unison.WhatsAppClient/Connection`, together with `ConnectionHostDependencies` and `CurrentSocketHealthHost`. The UWP pieces it used are ports: `IDispatcher` instead of `AttachedUiDispatcher`, a required `IAppMemoryInfo`, `IReconnectRequiredToast` and `IPairingTraceSink` (UWP adapters over the background toast presenter and `SessionLogger`). The verbose log switch and the protocol sink stay on UWP in `VerboseLog`. Move-only: timers, the incoming pump and broker transfer behave as before, and log tags are unchanged.

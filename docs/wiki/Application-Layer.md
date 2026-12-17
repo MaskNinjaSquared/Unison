@@ -79,9 +79,11 @@ Unison.WhatsAppClient/          (netstandard — portable façades)
   Abstractions/IMessageWireActions.cs
   Abstractions/IAvatarFetchActions.cs
   Abstractions/IChatAvatarFetch.cs
-  Abstractions/IAvatarSocket.cs    picture lookups; IWhatsAppSocket extends it
-  Abstractions/IWhatsAppSocket.cs  + SocketEventArgs; SocketBridge implements it
-  Abstractions/IWhatsAppSocketProvider.cs   live socket for the Bridge* adapters
+  Abstractions/IWireSocket.cs      readiness + message id shared by every slice
+  Abstractions/IWireConnection.cs  socket slot type: state, health, diagnostics, lifecycle
+  Abstractions/I*WireSocket.cs / IChatAccountSocket.cs   one slice per role (Bridge* adapters take a Func of theirs)
+  Abstractions/IAvatarSocket.cs    picture / metadata reads; group + channel slices extend it
+  Abstractions/SocketEventArgs.cs  shapes of SocketBridge's legacy events
   Messages/BridgeMessageWireActions.cs / Status/BridgeStatusWireActions.cs
   Chats/BridgeChatAccountActions.cs / Groups/BridgeGroupWireActions.cs
   Channels/BridgeChannelWireActions.cs / History/BridgeHistoryOnDemandSocket.cs
@@ -188,7 +190,7 @@ UI / ViewModels
     └── façades (connection, message, chat, contact, profile, history)
             ├── IWhatsAppSessionProvider → SocketBridge → WhatsAppSession
             └── IWhatsAppService (chats in RAM, send/history body, persist)
-                    └── IWhatsAppSocket (SocketBridge)
+                    └── IWireConnection + role slices (SocketBridge)
 ```
 
 The client is still large on purpose. How it shrinks (phase 0 done, phases 1–4): [WhatsAppService extraction](WhatsAppService-Extraction). SQLite history / broker / `SocketClient` leftovers: [Migration](Migration).

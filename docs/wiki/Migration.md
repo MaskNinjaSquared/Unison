@@ -12,7 +12,7 @@ Unison is mid-migration from a monolithic `WhatsAppService` + `SocketClient` to 
 | Use cases | ~38 covering messaging, receipts, retries, media, groups, profiles, USync, app-state, history, auth |
 | UWP façades | Connection, messages, contacts, chats, profiles, history — **registered in DI** |
 | ViewModels | Consume façades; login is façade-only |
-| UI compatibility | `SocketBridge` implements `IWhatsAppSocket` so `WhatsAppService` did not have to move in the same step |
+| UI compatibility | `SocketBridge` implements the socket slices (`IWireConnection` + one per role) the host and adapters name |
 | LID addressing | `LidMappingStore` (replaces the old JidAlias flow for protocol) |
 | History handshake | Buffered events + sequential offline nodes |
 | Pairing | QR refresh/timeout, phone-number code, server logout |
@@ -32,7 +32,7 @@ Still the in-memory client: chat list, message caches, outbox/send **transport**
 
 ### SocketClient
 
-The legacy `Unison.Uwp/Client/SocketClient.cs` (with `PairingHandler.cs`, `MediaUploader.cs`, `OggOpusToWavConverter.cs` and `Services/AppStateSyncService.cs`) was out of the csproj and has been **deleted**; it is only in git history. The live connection is `SocketBridge`. The `IWhatsAppSocket` event shapes moved to `Unison.WhatsAppClient/Abstractions`; `SocketContracts.cs` keeps only `Diag` and a dictionary helper.
+The legacy `Unison.Uwp/Client/SocketClient.cs` (with `PairingHandler.cs`, `MediaUploader.cs`, `OggOpusToWavConverter.cs` and `Services/AppStateSyncService.cs`) was out of the csproj and has been **deleted**; it is only in git history. The live connection is `SocketBridge`. The SocketBridge event shapes moved to `Unison.WhatsAppClient/Abstractions`; `SocketContracts.cs` keeps only `Diag` and a dictionary helper.
 
 ### Broker handoff
 
@@ -107,7 +107,7 @@ These match comments in `SocketBridge`, `WhatsAppSession`, and the v6.9 notes, u
 6. **Chat list `VisibleChats` mirror** — currently kept in the view for initial-sync safe mode.
 7. **Instantiate `ChatsModule`** from the bridge when presence/privacy/blocklist callers are ready.
 8. **Move remaining clusters off `WhatsAppService` into façades**, then delete the compatibility client once nothing needs it. Step-by-step (phase 0 done): [WhatsAppService extraction](WhatsAppService-Extraction). The connection-only remainder is now `ConnectionHost` in `Unison.WhatsAppClient` (no longer a UWP class).
-9. **Drop `IWhatsAppSocket`** when nothing talks that legacy shape.
+9. ~~**Drop `IWhatsAppSocket`**~~ **Done.** Split into `IWireConnection` and per-role slices; nothing names the legacy shape.
 
 ## Invariants to keep while migrating
 

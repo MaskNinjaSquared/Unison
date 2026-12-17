@@ -1,13 +1,13 @@
 // =============================================================================
 // SocketBridge
 //
-// The Unison.Socket stack wearing the legacy socket's interface.
+// The Unison.Socket stack behind the client's socket slices.
 //
-// WhatsAppService is a large class that talks to one connection through
-// IWhatsAppSocket. This implements that interface over WhatsAppSession, so the
-// new stack can carry a real account while the service above it stays exactly as
-// it is. That is the point: the connection is replaced first and on its own, and
-// the service is dismantled afterwards, rather than both at once.
+// The connection host and the wire adapters each name one slice - IWireConnection,
+// IMessageWireSocket, IGroupWireSocket, IChatAccountSocket, IChannelWireSocket,
+// IHistoryWireSocket, IContactWireSocket (and IAvatarSocket through the group and
+// channel slices). This class implements all of them over WhatsAppSession; the
+// legacy events below are wired by SocketEventHandlerWiring on the UWP side.
 //
 // The translation is mostly downhill - the new stack publishes richer events
 // than the old one had, so most of the work here is throwing detail away.
@@ -64,7 +64,14 @@ using Unison.Persistence;
 
 namespace Unison.Uwp.Client
 {
-    public sealed class SocketBridge : IWhatsAppSocket
+    public sealed class SocketBridge :
+        IWireConnection,
+        IMessageWireSocket,
+        IGroupWireSocket,
+        IChatAccountSocket,
+        IChannelWireSocket,
+        IHistoryWireSocket,
+        IContactWireSocket
     {
         private static readonly Task Done = Task.FromResult(true);
 
@@ -282,12 +289,6 @@ namespace Unison.Uwp.Client
 
         public event EventHandler OnSessionInitialized;
 
-        // Pairing companion-reg and app-state collection names are handled inside
-        // Unison.Socket (PairingFlow / app-state use cases). Kept for IWhatsAppSocket.
-#pragma warning disable CS0067
-        public event EventHandler<BinaryNode> OnLinkCodeCompanionReg;
-#pragma warning restore CS0067
-
         public event EventHandler<BinaryNode> OnMessage;
 
         public event EventHandler<BinaryNode> OnReceiptReceived;
@@ -313,11 +314,6 @@ namespace Unison.Uwp.Client
         public event Func<object, DirtyNotificationEventArgs, Task> OnDirtyNotificationReceived;
 
         public event Func<object, int, Task> OnReceivedPendingNotifications;
-
-        // App-state dirty notifications already go through OnDirtyNotificationReceived.
-#pragma warning disable CS0067
-        public event Func<object, string, Task> OnServerSyncCollectionReceived;
-#pragma warning restore CS0067
 
         // -- Host callbacks --------------------------------------------------
 
@@ -683,7 +679,7 @@ namespace Unison.Uwp.Client
         }
 
         /// <summary>
-        /// <see cref="IWhatsAppSocket"/> entry. The live host must call
+        /// <see cref="IWireConnection"/> entry. The live host must call
         /// <see cref="ConnectWithTransportsAsync"/> so WinRT construction stays outside the bridge.
         /// </summary>
         public Task ConnectAsync()

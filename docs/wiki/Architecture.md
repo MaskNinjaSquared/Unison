@@ -114,11 +114,11 @@ v6.9 already split **connection client vs policy**. The socket PR then split the
 
 ## SocketBridge
 
-`Unison.Uwp/Client/SocketBridge.cs` implements the legacy `IWhatsAppSocket` over `WhatsAppSession`.
+`Unison.Uwp/Client/SocketBridge.cs` implements the client's socket slices over `WhatsAppSession`: `IWireConnection` (state, health, diagnostics, lifecycle; what the socket slot holds) plus one slice per role (`IMessageWireSocket`, `IGroupWireSocket`, `IChatAccountSocket`, `IChannelWireSocket`, `IHistoryWireSocket`, `IContactWireSocket`, `IAvatarSocket`). Each consumer names only its slice. The old god interface `IWhatsAppSocket` is gone.
 
 That is intentional:
 
-- `WhatsAppService` already talked to one connection through `IWhatsAppSocket`.
+- `WhatsAppService` already talked to one connection through one interface (`IWhatsAppSocket`, since split into the slices above).
 - Replacing the connection first, without dismantling the 16k-line client in the same step, is how a real account could move onto rc14.
 - Facades that are ready (`ConnectionFacade`, `HistoryFacade`, `ProfileFacade`, parts of `ContactFacade`) reach `WhatsAppSession` directly via `IWhatsAppSessionProvider`.
 

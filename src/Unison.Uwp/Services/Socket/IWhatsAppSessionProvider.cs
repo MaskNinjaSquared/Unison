@@ -1,9 +1,9 @@
 // =============================================================================
 // IWhatsAppSessionProvider (UWP bridge extension)
 //
-// Extends the portable Application provider with the app-side IWhatsAppSocket
-// surface (legacy events / modules). Facades still in UWP take this type;
-// portable façades take Unison.WhatsAppClient.Abstractions.IWhatsAppSessionProvider.
+// Extends the portable Application provider with the live SocketBridge, for the
+// UWP composition that hands its socket slices to the wire adapters. Portable
+// façades take Unison.WhatsAppClient.Abstractions.IWhatsAppSessionProvider.
 // =============================================================================
 using System;
 using Unison.Socket.Session;
@@ -13,8 +13,10 @@ using AppSessionProvider = Unison.WhatsAppClient.Abstractions.IWhatsAppSessionPr
 
 namespace Unison.Uwp.Services.Socket
 {
-    internal interface IWhatsAppSessionProvider : AppSessionProvider, IWhatsAppSocketProvider
+    internal interface IWhatsAppSessionProvider : AppSessionProvider
     {
+        /// <summary>Null when no bridge session is connected.</summary>
+        SocketBridge Bridge { get; }
     }
 
     /// <summary>
@@ -46,17 +48,17 @@ namespace Unison.Uwp.Services.Socket
             }
         }
 
-        public IWhatsAppSocket Socket
+        public SocketBridge Bridge
         {
             get
             {
                 // Only when the bridge is the one connected: under the legacy stack the socket
                 // exists but none of what a new-stack facade asks of it does.
-                return Current != null ? _socket() as IWhatsAppSocket : null;
+                return Current != null ? _socket() as SocketBridge : null;
             }
         }
 
-        IAvatarSocket IAvatarSocketProvider.Socket => Socket;
+        IAvatarSocket IAvatarSocketProvider.Socket => Bridge;
 
         public bool IsReady
         {

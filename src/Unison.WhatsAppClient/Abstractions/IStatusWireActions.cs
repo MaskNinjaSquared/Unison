@@ -2,7 +2,7 @@
 // IStatusWireActions
 //
 // Status publishing that goes through the UWP bridge socket. The portable
-// StatusFacade calls this port; the adapter forwards to IWhatsAppSocket.
+// StatusFacade calls this port; the adapter forwards to IMessageWireSocket.
 // =============================================================================
 using System.Collections.Generic;
 using System.Threading.Tasks;

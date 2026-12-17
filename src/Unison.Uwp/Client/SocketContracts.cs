@@ -2,7 +2,7 @@
 // SocketContracts
 //
 // The diagnostic sink the connection code writes to, plus a dictionary helper.
-// The IWhatsAppSocket event shapes live in Unison.WhatsAppClient.Abstractions.
+// The SocketBridge event shapes live in Unison.WhatsAppClient.Abstractions.
 //
 // These lived at the top of the legacy SocketClient and outlived it.
 // =============================================================================

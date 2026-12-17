@@ -2,7 +2,7 @@
 // IMessageWireActions
 //
 // Presence subscribe and pin-in-chat that today go through the UWP bridge socket.
-// Portable MessageFacade calls this port; the adapter forwards to IWhatsAppSocket.
+// Portable MessageFacade calls this port; the adapter forwards to IMessageWireSocket.
 // =============================================================================
 using System.Threading.Tasks;
 using Proto;

@@ -188,7 +188,7 @@ Need a live `WhatsAppSession`? `IWhatsAppSessionProvider` — do not cache the s
 
 Do not grow the compatibility client for UI features. Add the member on the façade that owns the subject. The step-by-step move off the client is [WhatsAppService extraction](WhatsAppService-Extraction).
 
-`SocketBridge` implements `IWhatsAppSocket` so the client can keep working. New protocol features go on Socket use cases / modules, then a façade — not on `IWhatsAppSocket` unless the client still must see them.
+`SocketBridge` implements the client's socket slices (`IWireConnection` + one per role). New protocol features go on Socket use cases / modules, then a façade. Only add to a slice when a wire adapter still must reach the bridge, and put it on the slice of that role — never one interface for everything.
 
 Core rules lifted out of the client live in `Unison.Core/Helpers/<Domain>/`, with the same folder names as `Services/WhatsApp/` (`Chats`, `Contacts`, `Groups`, `Messages`, `History`, `Connection`, `Status`, plus `Diagnostics`). The namespace stays `Unison.Core.Helpers`: the folders are for finding a rule, not module boundaries, because the rules call across domains. Generic helpers (`RelayCommand`, `Observable`, `JidHelper`, `UnixTime`, …) stay at the root.
 
