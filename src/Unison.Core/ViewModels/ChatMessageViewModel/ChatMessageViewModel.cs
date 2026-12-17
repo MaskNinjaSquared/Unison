@@ -146,6 +146,10 @@ namespace Unison.Core.ViewModels
                 () => _ = MessageContactAddAsync(),
                 () => CanAddSharedContact);
 
+            OpenLocationCommand = new RelayCommand(
+                () => _ = OpenLocationAsync(),
+                () => CanOpenLocation);
+
             CopyCommand = new RelayCommand(CopyText, () => !string.IsNullOrWhiteSpace(CopyableText));
             ReplyCommand = new RelayCommand(() => ReplyRequested?.Invoke(this, EventArgs.Empty));
             CallBackCommand = new RelayCommand(() => CallBackRequested?.Invoke(this, EventArgs.Empty));
@@ -211,6 +215,9 @@ namespace Unison.Core.ViewModels
 
         /// <summary>Adds the shared contact to the device address book when not already saved.</summary>
         public ICommand MessageContactAddCommand { get; }
+
+        /// <summary>Opens the shared pin in Windows Maps (<c>bingmaps:</c>).</summary>
+        public ICommand OpenLocationCommand { get; }
 
         /// <summary>
         /// Drops the model subscription so cleared/trimmed timeline rows can be GC'd.
@@ -343,6 +350,11 @@ namespace Unison.Core.ViewModels
                 RaiseContactUiChanged();
             }
 
+            if (IsLocationProperty(name))
+            {
+                RaiseLocationUiChanged();
+            }
+
             if (IsGroupJoinProperty(name))
             {
                 Raise(nameof(IsGroupJoin));
@@ -452,6 +464,14 @@ namespace Unison.Core.ViewModels
             name == nameof(ChatMessage.Content) ||
             name == nameof(ChatMessage.IsDocument) ||
             name == nameof(ChatMessage.Kind);
+
+        private static bool IsLocationProperty(string name) =>
+            name == nameof(ChatMessage.IsLocation) ||
+            name == nameof(ChatMessage.LocationLatitude) ||
+            name == nameof(ChatMessage.LocationLongitude) ||
+            name == nameof(ChatMessage.HasLocationCoordinates) ||
+            name == nameof(ChatMessage.LocationAddress) ||
+            name == nameof(ChatMessage.HasLocationAddress);
 
         private static bool IsContactProperty(string name) =>
             name == nameof(ChatMessage.IsContact) ||
@@ -1510,6 +1530,8 @@ namespace Unison.Core.ViewModels
 
         public bool IsContact => Model.IsContact;
 
+        public bool IsLocation => Model.IsLocation;
+
         public bool IsGroupJoin => Model.IsGroupJoin;
 
         public bool IsCallEvent => Model.IsCallEvent;
@@ -1573,6 +1595,61 @@ namespace Unison.Core.ViewModels
 
         public bool ShowMessageContactAddButton => CanAddSharedContact;
 
+        /// <summary>Title under the map card (place name, else address, else generic label).</summary>
+        public string LocationTitle
+        {
+            get
+            {
+                if (!IsLocation)
+                {
+                    return string.Empty;
+                }
+
+                ChatPreviewNormalizer.Normalize(
+                    Model.Content,
+                    ChatPreviewKind.Location,
+                    out _,
+                    out string fromContent);
+                if (!string.IsNullOrWhiteSpace(fromContent) &&
+                    !string.Equals(fromContent, MediaPreviewTag.Location, StringComparison.Ordinal))
+                {
+                    return fromContent.Trim();
+                }
+
+                if (!string.IsNullOrWhiteSpace(Model.LocationAddress))
+                {
+                    return Model.LocationAddress.Trim();
+                }
+
+                return _strings?.Get("ChatDetail_LocationFallbackName", "Location") ?? "Location";
+            }
+        }
+
+        public string LocationAddress => Model.LocationAddress ?? string.Empty;
+
+        public bool HasLocationAddress =>
+            IsLocation &&
+            Model.HasLocationAddress &&
+            !string.Equals(
+                (Model.LocationAddress ?? string.Empty).Trim(),
+                LocationTitle,
+                StringComparison.OrdinalIgnoreCase);
+
+        public bool CanOpenLocation =>
+            IsLocation && Model.HasLocationCoordinates && _uriLauncher != null;
+
+        private void RaiseLocationUiChanged()
+        {
+            Raise(
+                nameof(IsLocation),
+                nameof(LocationTitle),
+                nameof(LocationAddress),
+                nameof(HasLocationAddress),
+                nameof(CanOpenLocation),
+                nameof(ShowTextContent));
+            (OpenLocationCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        }
+
         private void EnsureContactCardPhoto()
         {
             if (!IsContact || HasContactCardPhoto || _people == null)
@@ -1633,6 +1710,28 @@ namespace Unison.Core.ViewModels
                 nameof(CanAddSharedContact),
                 nameof(ShowMessageContactAddButton));
             (MessageContactAddCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        }
+
+        private async Task OpenLocationAsync()
+        {
+            if (!CanOpenLocation)
+            {
+                return;
+            }
+
+            string uri = LocationGeoCodec.ToBingMapsUri(
+                Model.LocationLatitude,
+                Model.LocationLongitude,
+                LocationTitle);
+            try
+            {
+                await _uriLauncher.LaunchAsync(uri);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine(
+                    "[ChatMessageViewModel] OpenLocation failed: " + ex.Message);
+            }
         }
 
         public string DocumentFileName => Model.DocumentFileName;

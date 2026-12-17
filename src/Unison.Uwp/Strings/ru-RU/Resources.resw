@@ -836,6 +836,9 @@
   <data name="Notification_IncomingVideoCallBody" xml:space="preserve">
     <value>Video call — answer on your phone</value>
   </data>
+  <data name="Notification_IncomingVideoCallBodyV2" xml:space="preserve">
+    <value>Video call</value>
+  </data>
   <data name="Notification_MissedCall" xml:space="preserve">
     <value>Missed call</value>
   </data>

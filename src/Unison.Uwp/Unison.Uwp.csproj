@@ -316,6 +316,7 @@
     <Compile Include="Services\Calls\CallScreenUiHop.cs" />
     <Compile Include="Services\Calls\UwpVoipSystemCallHost.cs" />
     <Compile Include="Services\Calls\UwpCallVideoRenderer.cs" />
+    <Compile Include="Services\Calls\UwpCallVideoCapture.cs" />
     <Compile Include="Services\LiveTilesService.cs" />
     <Compile Include="Services\ShortcutService.cs" />
     <Compile Include="Services\RuntimeDiagnosticsService.cs" />
@@ -526,6 +527,7 @@
     <Compile Include="Shell\WhatsAppLegacy\Controls\NewConversationView.xaml.cs">
       <DependentUpon>NewConversationView.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Shell\WhatsAppLegacy\Controls\CallVideoChromeOverlay.cs" />
     <Compile Include="Shell\WhatsAppLegacy\Controls\LegacyCallView.xaml.cs">
       <DependentUpon>LegacyCallView.xaml</DependentUpon>
     </Compile>
@@ -762,6 +764,7 @@
     <Content Include="Assets\Attach\inline-contact.png" />
     <Content Include="Assets\Attach\inline-doc.png" />
     <Content Include="Assets\Attach\inline-location.png" />
+    <Content Include="Assets\Maps\map_loading.png" />
     <Content Include="Assets\Attach\inline-picture.png" />
     <Content Include="Assets\Attach\inline-video.png" />
     <Content Include="Assets\Media\wallpaper-placeholder-white.png" />
@@ -787,6 +790,8 @@
     <Content Include="Assets\Sounds\voice_note_start.wav" />
     <Content Include="Assets\Sounds\voice_note_stop.wav" />
     <Content Include="Assets\Sounds\voice_note_error.wav" />
+    <Content Include="Assets\Sounds\call_ringtone.m4a" />
+    <Content Include="Assets\Sounds\call_hangup.wav" />
     <Content Include="Properties\Default.rd.xml" />
   </ItemGroup>
   <!-- libwebp for W10M (ARM): DllImport("libwebp.dll") needs package root.
@@ -1567,6 +1572,10 @@
     <ProjectReference Include="..\Unison.Voip\Unison.Voip.csproj">
       <Project>{C8A1F2E3-4B5D-6E7F-8091-A2B3C4D5E6F7}</Project>
       <Name>Unison.Voip</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\Unison.Uwp.Media\Unison.Uwp.Media.vcxproj">
+      <Project>{9F3A1C2B-7D4E-4A18-B6C0-1E8D9F0A2B3C}</Project>
+      <Name>Unison.Uwp.Media</Name>
     </ProjectReference>
   </ItemGroup>
   <ItemGroup>

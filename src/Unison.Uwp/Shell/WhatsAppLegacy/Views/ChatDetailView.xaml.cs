@@ -1894,6 +1894,7 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             bool archived = ViewModel.ActiveChat?.Status == ChatStatus.Archived;
             bool compactHeader = IsCompactHeaderCallLayout();
             bool canVoiceCall = ViewModel.CanCallPhone;
+            bool canVideoCall = ViewModel.CanCallVideo;
             foreach (var item in flyout.Items)
             {
                 var menuItem = item as MenuFlyoutItem;
@@ -1935,8 +1936,8 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
                 }
                 else if (string.Equals(tag, "headerVideoCall", StringComparison.Ordinal) && menuItem != null)
                 {
-                    // Same gate as voice — no call chrome on Notes to Self.
-                    menuItem.Visibility = compactHeader && canVoiceCall
+                    // VoIP only — no GSM fallback for video; no chrome on Notes to Self.
+                    menuItem.Visibility = compactHeader && canVideoCall
                         ? Visibility.Visible
                         : Visibility.Collapsed;
                 }

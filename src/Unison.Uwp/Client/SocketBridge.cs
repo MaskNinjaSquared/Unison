@@ -3595,9 +3595,9 @@ namespace Unison.Uwp.Client
                     chatJid = signalingTo;
                 }
 
-                DateTime stamp = call.Date > 0
-                    ? DateTimeOffset.FromUnixTimeSeconds(call.Date).UtcDateTime
-                    : DateTime.UtcNow;
+                DateTime stamp = Unison.Core.Helpers.Calls.CallWireMetrics.TimestampUtcFromUnix(
+                    call.Date,
+                    DateTime.UtcNow);
 
                 string callerJid = call.From;
                 if (string.IsNullOrWhiteSpace(callerJid) ||
@@ -3620,12 +3620,14 @@ namespace Unison.Uwp.Client
                     MuteState = call.MuteState,
                     TransportMessageType = call.TransportMessageType,
                     P2pCandRound = call.P2pCandRound,
-                    DurationSeconds = call.DurationSeconds,
+                    DurationSeconds = Unison.Core.Helpers.Calls.CallWireMetrics.NormalizeDurationSeconds(
+                        call.DurationSeconds),
                     IsSignalingControl = control,
                     CallCreatorJid = call.CallCreator,
                     MediaHints = Unison.WhatsAppClient.Calls.CallMediaHintsMapper.From(call),
                     VideoState = call.VideoState,
                     VideoOrientation = call.VideoOrientation,
+                    HasVideoOrientation = call.HasVideoOrientation,
                     VideoDec = call.VideoDec
                 });
             }

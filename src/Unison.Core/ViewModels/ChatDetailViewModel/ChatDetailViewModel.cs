@@ -434,6 +434,9 @@ namespace Unison.Core.ViewModels
             CallPhoneCommand = new RelayCommand(
                 () => _ = CallPhoneAsync(),
                 () => CanCallPhone);
+            CallVideoCommand = new RelayCommand(
+                () => _ = CallVideoAsync(),
+                () => CanCallVideo);
 
             InitializeSearch();
 
@@ -1272,8 +1275,11 @@ namespace Unison.Core.ViewModels
 
         public ICommand AddContactCommand { get; }
 
-        /// <summary>1:1 only: confirm, then open the system dialer for the contact phone.</summary>
+        /// <summary>1:1 only: VoIP audio (or GSM tel: fallback when no ICallService).</summary>
         public ICommand CallPhoneCommand { get; }
+
+        /// <summary>1:1 VoIP video offer — requires <see cref="ICallService"/>.</summary>
+        public ICommand CallVideoCommand { get; }
 
         /// <summary>Whether the Start tile for this chat is pinned (drives pin/unpin menu Visibility).</summary>
         public bool IsWidgetPinned => ActiveChat != null && ActiveChat.IsWidgetPinned;
@@ -1306,6 +1312,13 @@ namespace Unison.Core.ViewModels
             (_calls != null ||
              (_uriLauncher != null && !string.IsNullOrEmpty(ResolveActiveChatPhone())));
 
+        /// <summary>1:1 video — VoIP only (no GSM fallback).</summary>
+        public bool CanCallVideo =>
+            ActiveChat != null &&
+            !ActiveChat.IsGroup &&
+            !ActiveChat.IsPersonal &&
+            _calls != null;
+
         private string ResolveActiveChatPhone()
         {
             ChatItem chat = ActiveChat;
@@ -1326,9 +1339,20 @@ namespace Unison.Core.ViewModels
             return JidHelper.TryPhoneFromJid(chat.JID);
         }
 
-        private async Task CallPhoneAsync()
+        private Task CallPhoneAsync() => StartOutgoingCallAsync(isVideo: false);
+
+        private Task CallVideoAsync() => StartOutgoingCallAsync(isVideo: true);
+
+        private async Task StartOutgoingCallAsync(bool isVideo)
         {
-            if (!CanCallPhone)
+            if (isVideo)
+            {
+                if (!CanCallVideo)
+                {
+                    return;
+                }
+            }
+            else if (!CanCallPhone)
             {
                 return;
             }
@@ -1338,13 +1362,20 @@ namespace Unison.Core.ViewModels
             {
                 try
                 {
-                    await _calls.StartOutgoingAudioCallAsync(chat.JID).ConfigureAwait(false);
+                    if (isVideo)
+                    {
+                        await _calls.StartOutgoingVideoCallAsync(chat.JID).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await _calls.StartOutgoingAudioCallAsync(chat.JID).ConfigureAwait(false);
+                    }
                 }
                 catch (Exception ex)
                 {
                     _diagnostics?.Write(
                         "call",
-                        "outgoing-failed",
+                        isVideo ? "outgoing-video-failed" : "outgoing-failed",
                         "peer=" + chat.JID + "; " + ex.Message);
                     if (_dialogs != null)
                     {
@@ -1355,6 +1386,11 @@ namespace Unison.Core.ViewModels
                     }
                 }
 
+                return;
+            }
+
+            if (isVideo)
+            {
                 return;
             }
 
@@ -1467,8 +1503,10 @@ namespace Unison.Core.ViewModels
         {
             OnPropertyChanged(nameof(CanAddToAddressBook));
             OnPropertyChanged(nameof(CanCallPhone));
+            OnPropertyChanged(nameof(CanCallVideo));
             (AddContactCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (CallPhoneCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (CallVideoCommand as RelayCommand)?.RaiseCanExecuteChanged();
         }
 
         private async Task AddContactAsync()

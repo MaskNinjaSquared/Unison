@@ -168,24 +168,16 @@ namespace Unison.Socket.Notifications
 
             // Log every action (preaccept/relaylatency included) — otherwise outbound
             // dialing looks "stuck" when the peer actually rang and we dropped the tags.
-            _log.Info(
-                "[Call] status " + (info.Tag ?? "-") +
-                " callId=" + (call.Id ?? "-") +
-                " statusEnum=" + status +
-                " reason=" + (call.Reason ?? "-") +
-                " from=" + (call.ChatId ?? call.From ?? "-") +
-                " creator=" + (call.CallCreator ?? "-") +
-                (info.Tag == "transport"
-                    ? " type=" + (call.TransportMessageType ?? "-") +
-                      " round=" + (call.P2pCandRound ?? "-") +
-                      " kids=" + call.OpaqueChildCount +
-                      " teBytes=" + TeContentLength(info)
-                    : string.Empty));
-
             if (string.Equals(info.Tag, "video", StringComparison.OrdinalIgnoreCase))
             {
                 call.VideoState = ParseInt(info.GetAttribute("state"));
-                call.VideoOrientation = ParseInt(info.GetAttribute("device_orientation"));
+                string orientation = info.GetAttribute("device_orientation");
+                if (orientation != null)
+                {
+                    call.VideoOrientation = ParseInt(orientation);
+                    call.HasVideoOrientation = true;
+                }
+
                 call.VideoDec = info.GetAttribute("dec");
             }
 
@@ -200,8 +192,29 @@ namespace Unison.Socket.Notifications
                     _offers.Set(call.Id, call);
                 }
 
+                _log.Info(
+                    "[Call] status " + (info.Tag ?? "-") +
+                    " callId=" + (call.Id ?? "-") +
+                    " statusEnum=" + status +
+                    " video=" + call.IsVideo +
+                    " from=" + (call.ChatId ?? call.From ?? "-") +
+                    " creator=" + (call.CallCreator ?? "-"));
                 return call;
             }
+
+            _log.Info(
+                "[Call] status " + (info.Tag ?? "-") +
+                " callId=" + (call.Id ?? "-") +
+                " statusEnum=" + status +
+                " reason=" + (call.Reason ?? "-") +
+                " from=" + (call.ChatId ?? call.From ?? "-") +
+                " creator=" + (call.CallCreator ?? "-") +
+                (info.Tag == "transport"
+                    ? " type=" + (call.TransportMessageType ?? "-") +
+                      " round=" + (call.P2pCandRound ?? "-") +
+                      " kids=" + call.OpaqueChildCount +
+                      " teBytes=" + TeContentLength(info)
+                    : string.Empty));
 
             // Carry the media type forward from the offer, which is the only stanza that stated it.
             CallOffer offer;
@@ -296,7 +309,8 @@ namespace Unison.Socket.Notifications
         }
 
         /// <summary>
-        /// Best-effort duration from terminate/accept attrs (Baileys call log uses seconds).
+        /// Best-effort duration from terminate/accept attrs (WACRG SIG-14: seconds).
+        /// Upper layers normalize millisecond lookalikes via CallWireMetrics.
         /// </summary>
         private static int ReadDurationSeconds(BinaryNode info)
         {
@@ -306,6 +320,11 @@ namespace Unison.Socket.Notifications
             }
 
             string raw = info.GetAttribute("duration");
+            if (string.IsNullOrEmpty(raw))
+            {
+                raw = info.GetAttribute("audio_duration");
+            }
+
             if (string.IsNullOrEmpty(raw))
             {
                 raw = info.GetAttribute("secs");

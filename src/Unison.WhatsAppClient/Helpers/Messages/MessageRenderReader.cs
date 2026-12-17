@@ -35,6 +35,16 @@ namespace Unison.WhatsAppClient.Helpers
         /// <summary>A pinned point or a live location share.</summary>
         public bool IsLocation { get; set; }
 
+        public double LocationLatitude { get; set; }
+
+        public double LocationLongitude { get; set; }
+
+        public bool HasLocationCoordinates { get; set; }
+
+        public string LocationName { get; set; }
+
+        public string LocationAddress { get; set; }
+
         // Filled in by the caller from the envelope's context info, which needs name resolution.
         public string QuotedText { get; set; }
         public string QuotedSenderName { get; set; }
@@ -230,12 +240,16 @@ namespace Unison.WhatsAppClient.Helpers
 
             if (unwrapped.LocationMessage != null)
             {
+                var loc = unwrapped.LocationMessage;
                 return new MessageRenderInfo
                 {
-                    Content = MediaPreviewTag.ForLocation(
-                        unwrapped.LocationMessage.Name,
-                        unwrapped.LocationMessage.Address),
-                    IsLocation = true
+                    Content = MediaPreviewTag.ForLocation(loc.Name, loc.Address),
+                    IsLocation = true,
+                    LocationLatitude = loc.DegreesLatitude,
+                    LocationLongitude = loc.DegreesLongitude,
+                    HasLocationCoordinates = loc.HasDegreesLatitude || loc.HasDegreesLongitude,
+                    LocationName = loc.Name,
+                    LocationAddress = loc.Address
                 };
             }
 
@@ -243,10 +257,15 @@ namespace Unison.WhatsAppClient.Helpers
             // no name or address; the sender's caption is the only label it carries.
             if (unwrapped.LiveLocationMessage != null)
             {
+                var live = unwrapped.LiveLocationMessage;
                 return new MessageRenderInfo
                 {
-                    Content = MediaPreviewTag.ForLocation(unwrapped.LiveLocationMessage.Caption, null),
-                    IsLocation = true
+                    Content = MediaPreviewTag.ForLocation(live.Caption, null),
+                    IsLocation = true,
+                    LocationLatitude = live.DegreesLatitude,
+                    LocationLongitude = live.DegreesLongitude,
+                    HasLocationCoordinates = live.HasDegreesLatitude || live.HasDegreesLongitude,
+                    LocationName = live.Caption
                 };
             }
 

@@ -333,7 +333,7 @@
                                 Visibility="Collapsed">
                         <Button x:Name="ContactVideoCallButton"
                                 Style="{StaticResource WhatsAppIconButtonStyle}"
-                                IsEnabled="False"
+                                Command="{Binding CallVideoCommand}"
                                 Width="40" Height="40" Margin="0,0,2,0"
                                 Foreground="{ThemeResource ChatDetailHeaderTitleBrush}"
                                 ToolTipService.ToolTip="Video call">
@@ -379,7 +379,7 @@
                                     <MenuFlyoutItem Tag="headerVideoCall"
                                                     x:Uid="ChatDetail_VideoCall"
                                                     Text="Video call"
-                                                    IsEnabled="False"
+                                                    Command="{Binding CallVideoCommand}"
                                                     Visibility="Collapsed"
                                                     Style="{StaticResource ModernMenuFlyoutItemStyle}">
                                         <MenuFlyoutItem.Icon>

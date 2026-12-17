@@ -271,6 +271,21 @@ namespace Unison.Core.Mappers
                     row.MediaFileName = NullIfEmpty(message.ContactCardDisplayName);
                     row.MediaLocalUri = NullIfEmpty(message.ContactCardPhotoUri);
                     break;
+                case ChatPreviewKind.Location:
+                    // Url=lat,lng; DirectPath=address; FileName=place name (Body already holds the label).
+                    if (message.HasLocationCoordinates)
+                    {
+                        row.MediaUrl = LocationGeoCodec.Encode(
+                            message.LocationLatitude,
+                            message.LocationLongitude);
+                    }
+
+                    row.MediaDirectPath = NullIfEmpty(message.LocationAddress);
+                    row.MediaFileName = NullIfEmpty(
+                        string.Equals(message.Content, MediaPreviewTag.Location, StringComparison.Ordinal)
+                            ? null
+                            : message.Content);
+                    break;
                 case ChatPreviewKind.GroupJoin:
                     // Url=joiner JID, DirectPath=phone when present; Body holds the system line.
                     row.MediaUrl = NullIfEmpty(message.GroupJoinJid);

@@ -36,4 +36,10 @@
   <Project Path="src/Unison.WhatsAppClient/Unison.WhatsAppClient.csproj" Id="b7e4c291-5a8f-4d3e-9c16-0f2a8e7d4b51" />
   <Project Path="src/Unison.Voip/Unison.Voip.csproj" Id="c8a1f2e3-4b5d-6e7f-8091-a2b3c4d5e6f7" />
   <Project Path="src/Unison.Persistence/Unison.Persistence.csproj" Id="5d2e8a41-7c3b-4f69-9e10-b4a6c8d2f731" />
+  <Project Path="src/Unison.Uwp.Media/Unison.Uwp.Media.vcxproj" Id="9f3a1c2b-7d4e-4a18-b6c0-1e8d9f0a2b3c">
+    <Platform Solution="*|ARM" Project="ARM" />
+    <Platform Solution="*|x64" Project="x64" />
+    <Platform Solution="*|x86" Project="Win32" />
+    <Platform Solution="*|Any CPU" Project="Win32" />
+  </Project>
 </Solution>

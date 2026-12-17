@@ -19,6 +19,13 @@ namespace Unison.Core.Contracts.WhatsApp
             string peerJid,
             CancellationToken cancellationToken = default(CancellationToken));
 
+        /// <summary>
+        /// Places a 1:1 video call (offer with <c>&lt;video&gt;</c>). Opens Dialing as video.
+        /// </summary>
+        Task StartOutgoingVideoCallAsync(
+            string peerJid,
+            CancellationToken cancellationToken = default(CancellationToken));
+
         /// <summary>Reject an inbound ringing offer.</summary>
         Task RejectAsync(
             string callId,
@@ -75,6 +82,12 @@ namespace Unison.Core.Contracts.WhatsApp
         /// </summary>
         Task AnswerActiveCallAsync(CancellationToken cancellationToken = default(CancellationToken));
 
+        /// <summary>
+        /// While a video offer is ringing: whether Accept starts our camera (default true).
+        /// No-op when not ringing or the offer is audio-only.
+        /// </summary>
+        void SetAnswerWithVideo(bool enabled);
+
         /// <summary>Mute applies once dialing or connected.</summary>
         void SetMuted(bool muted);
 
@@ -106,5 +119,11 @@ namespace Unison.Core.Contracts.WhatsApp
         Task SetVideoEnabledAsync(
             bool enabled,
             CancellationToken cancellationToken = default(CancellationToken));
+
+        /// <summary>
+        /// Push one local H.264 Annex-B access unit to the peer (meowcaller SendVideo).
+        /// Host capture (UWP MediaCapture sink) calls this; no-op when media is down.
+        /// </summary>
+        bool TrySendVideoFrame(byte[] annexBAccessUnit, TimeSpan frameDuration);
     }
 }

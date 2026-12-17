@@ -273,7 +273,7 @@ Schakel uit na diagnostiseren: het ingeschakeld laten vertraagd de app.</value>
     <value>Dit bericht is verwijderd</value>
   </data>
   <data name="ChatList_Loading.Text" xml:space="preserve">
-    <value>Chats voorbereiedenï¿½</value>
+    <value>Chats voorbereieden?</value>
   </data>
   <data name="ChatList_RefreshingNames" xml:space="preserve">
     <value>Contacten verversen...</value>
@@ -288,31 +288,31 @@ Schakel uit na diagnostiseren: het ingeschakeld laten vertraagd de app.</value>
     <value>Bijwerken...</value>
   </data>
   <data name="ChatList_SyncProgress" xml:space="preserve">
-    <value>Chats synchroniserenï¿½ {0} van {1}</value>
+    <value>Chats synchroniseren? {0} van {1}</value>
   </data>
   <data name="ChatList_SyncProgressCount" xml:space="preserve">
-    <value>Chats synchroniserenï¿½ {0} geladen</value>
+    <value>Chats synchroniseren? {0} geladen</value>
   </data>
   <data name="ChatList_SyncDone" xml:space="preserve">
     <value>Synchronisatie voltooid</value>
   </data>
   <data name="ChatList_Settling" xml:space="preserve">
-    <value>Opstarten afrondenï¿½</value>
+    <value>Opstarten afronden?</value>
   </data>
   <data name="ChatList_ResolvingNames" xml:space="preserve">
-    <value>Namen ophalenï¿½ {0} van {1}</value>
+    <value>Namen ophalen? {0} van {1}</value>
   </data>
   <data name="ChatList_FetchingAvatars" xml:space="preserve">
-    <value>Foto's ladenï¿½ {0} van {1}</value>
+    <value>Foto's laden? {0} van {1}</value>
   </data>
   <data name="ChatList_FetchingGroups" xml:space="preserve">
-    <value>Groepsinfo ladenï¿½ {0} van {1}</value>
+    <value>Groepsinfo laden? {0} van {1}</value>
   </data>
   <data name="ChatList_PausedLowMemory" xml:space="preserve">
-    <value>Gepauzeerd ï¿½ weinig geheugen</value>
+    <value>Gepauzeerd ? weinig geheugen</value>
   </data>
   <data name="ChatList_Organizing" xml:space="preserve">
-    <value>Chats organiserenï¿½</value>
+    <value>Chats organiseren?</value>
   </data>
   <data name="ChatDetail_SelectChat.Text" xml:space="preserve">
     <value>Selecteer een chat</value>
@@ -429,7 +429,7 @@ Schakel uit na diagnostiseren: het ingeschakeld laten vertraagd de app.</value>
     <value>Bericht losmaken</value>
   </data>
   <data name="ChatDetail_CopyMessage" xml:space="preserve">
-    <value>Kopiï¿½ren</value>
+    <value>Kopi?ren</value>
   </data>
   <data name="ChatDetail_ReplyMessage" xml:space="preserve">
     <value>Beantwoorden</value>
@@ -465,7 +465,7 @@ Schakel uit na diagnostiseren: het ingeschakeld laten vertraagd de app.</value>
     <value>Aankondigingen</value>
   </data>
   <data name="Chat_CommunityHubSubtitle" xml:space="preserve">
-    <value>Community ï¿½ {0} groepen</value>
+    <value>Community ? {0} groepen</value>
   </data>
   <data name="Chat_CommunityFallbackName" xml:space="preserve">
     <value>Community</value>
@@ -746,7 +746,7 @@ Schakel uit na diagnostiseren: het ingeschakeld laten vertraagd de app.</value>
     <value>Spraak- en videogesprekken</value>
   </data>
   <data name="Calls_EmptyBody.Text" xml:space="preserve">
-    <value>Deel je scherm, reageer met emoji's en nog veel meer met maximaal 32 personenâ€¦</value>
+    <value>Deel je scherm, reageer met emoji's en nog veel meer met maximaal 32 personen…</value>
   </data>
   <data name="Calls_FavoritesSection.Text" xml:space="preserve">
     <value>FAVORITES</value>
@@ -893,7 +893,10 @@ Schakel uit na diagnostiseren: het ingeschakeld laten vertraagd de app.</value>
     <value>Voice call</value>
   </data>
   <data name="Notification_IncomingVideoCallBody" xml:space="preserve">
-    <value>Video call â€” answer on your phone</value>
+    <value>Video call — answer on your phone</value>
+  </data>
+  <data name="Notification_IncomingVideoCallBodyV2" xml:space="preserve">
+    <value>Video call</value>
   </data>
   <data name="Notification_MissedCall" xml:space="preserve">
     <value>Missed call</value>
@@ -1095,7 +1098,7 @@ Schakel uit na diagnostiseren: het ingeschakeld laten vertraagd de app.</value>
     <value>Welkom bij Unison</value>
   </data>
   <data name="Start_Description.Text" xml:space="preserve">
-    <value>Een simpele, betrouwbare en privï¿½ manier om WhatsApp te gebruiken op je computer</value>
+    <value>Een simpele, betrouwbare en priv? manier om WhatsApp te gebruiken op je computer</value>
   </data>
   <data name="Start_GetStarted.Content" xml:space="preserve">
     <value>Beginnen</value>
@@ -1471,7 +1474,7 @@ Schakel uit na diagnostiseren: het ingeschakeld laten vertraagd de app.</value>
     <value>Sluiten</value>
   </data>
   <data name="ChatList_SyncingHistory" xml:space="preserve">
-    <value>Geschiedenis synchroniserenï¿½</value>
+    <value>Geschiedenis synchroniseren?</value>
   </data>
   <data name="Debug_RuntimeDialogHint.Text" xml:space="preserve">
     <value>Houd vast / rechtsklik op Chats (of QR) om te openen. Geen berichttekst.</value>
@@ -1489,7 +1492,7 @@ Schakel uit na diagnostiseren: het ingeschakeld laten vertraagd de app.</value>
     <value>Request Full History On-demand</value>
   </data>
   <data name="Debug_FullHistoryRequesting" xml:space="preserve">
-    <value>Requesting full historyï¿½</value>
+    <value>Requesting full history?</value>
   </data>
   <data name="Debug_FullHistoryRequested" xml:space="preserve">
     <value>Full history on-demand requested.</value>
@@ -1588,7 +1591,7 @@ Schakel uit na diagnostiseren: het ingeschakeld laten vertraagd de app.</value>
     <value>Audio afspelen</value>
   </data>
 <data name="ChatDetail_DocumentSaveAs.Label" xml:space="preserve">
-    <value>Opslaan alsï¿½</value>
+    <value>Opslaan als?</value>
   </data>
   <data name="ChatDetail_Back.ToolTip" xml:space="preserve">
     <value>Terug</value>
@@ -1706,7 +1709,7 @@ Schakel uit na diagnostiseren: het ingeschakeld laten vertraagd de app.</value>
     <value>Add people or groups</value>
   </data>
   <data name="Share_PickChat.Text" xml:space="preserve">
-    <value>Send toï¿½</value>
+    <value>Send to?</value>
   </data>
   <data name="Favorites_SortAlphabetical.Text" xml:space="preserve">
     <value>A-Z</value>

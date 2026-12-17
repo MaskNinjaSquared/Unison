@@ -1414,6 +1414,7 @@ private readonly IStringResources _strings;
             bool archived = ViewModel.ActiveChat?.Status == ChatStatus.Archived;
             bool compactHeader = IsCompactHeaderCallLayout();
             bool canVoiceCall = ViewModel.CanCallPhone;
+            bool canVideoCall = ViewModel.CanCallVideo;
             foreach (var item in flyout.Items)
             {
                 var menuItem = item as MenuFlyoutItem;
@@ -1455,8 +1456,7 @@ private readonly IStringResources _strings;
                 }
                 else if (string.Equals(tag, "headerVideoCall", StringComparison.Ordinal) && menuItem != null)
                 {
-                    // Same gate as voice — no call chrome on Notes to Self.
-                    menuItem.Visibility = compactHeader && canVoiceCall
+                    menuItem.Visibility = compactHeader && canVideoCall
                         ? Visibility.Visible
                         : Visibility.Collapsed;
                 }

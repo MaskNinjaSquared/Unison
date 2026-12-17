@@ -261,6 +261,33 @@ public class LocationMessageMappingTests
         Assert.Equal("Eiffel Tower", back.Content);
     }
 
+    [Fact]
+    public void Coordinates_survive_the_history_round_trip()
+    {
+        var live = new ChatMessage
+        {
+            Id = "3EB0LOC",
+            RemoteJid = "5511999999999@s.whatsapp.net",
+            Kind = ChatMessageKind.Location,
+            Content = "Eiffel Tower",
+            LocationLatitude = 48.8584,
+            LocationLongitude = 2.2945,
+            HasLocationCoordinates = true,
+            LocationAddress = "Champ de Mars, Paris",
+            Timestamp = new DateTime(2024, 1, 2, 15, 30, 0, DateTimeKind.Utc)
+        };
+
+        HistoryMessage row = HistoryLiveMessageMapper.ToHistoryMessage(live.RemoteJid, live);
+        ChatMessage back = HistoryMessageMapper.ToChatMessage(row);
+
+        Assert.True(LocationGeoCodec.TryParse(row.MediaUrl, out _, out _));
+        Assert.Equal("Champ de Mars, Paris", row.MediaDirectPath);
+        Assert.True(back.HasLocationCoordinates);
+        Assert.Equal(48.8584, back.LocationLatitude, 5);
+        Assert.Equal(2.2945, back.LocationLongitude, 5);
+        Assert.Equal("Champ de Mars, Paris", back.LocationAddress);
+    }
+
     // --- Chat-list fallback bubble ----------------------------------------------
 
     [Fact]

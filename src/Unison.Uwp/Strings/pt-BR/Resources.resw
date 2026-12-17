@@ -1201,6 +1201,21 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   <data name="Message_CallMissedVideo" xml:space="preserve">
     <value>Ligação de vídeo perdida</value>
   </data>
+  <data name="Message_CallUnanswered" xml:space="preserve">
+    <value>Ligação de voz não atendida</value>
+  </data>
+  <data name="Message_CallUnansweredVideo" xml:space="preserve">
+    <value>Ligação de vídeo não atendida</value>
+  </data>
+  <data name="Calls_Unanswered" xml:space="preserve">
+    <value>Não atendida</value>
+  </data>
+  <data name="Calls_VideoFilter.AutomationProperties.Name" xml:space="preserve">
+    <value>Ligações de vídeo</value>
+  </data>
+  <data name="Calls_VideoFilter.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Ligações de vídeo</value>
+  </data>
   <data name="Message_CallCompleted" xml:space="preserve">
     <value>Ligação de voz</value>
   </data>
@@ -1338,6 +1353,9 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   </data>
   <data name="Notification_IncomingVideoCallBody" xml:space="preserve">
     <value>Chamada de vídeo — atenda no telefone</value>
+  </data>
+  <data name="Notification_IncomingVideoCallBodyV2" xml:space="preserve">
+    <value>Chamada de vídeo</value>
   </data>
   <data name="Notification_MissedCall" xml:space="preserve">
     <value>Chamada perdida</value>
@@ -2433,6 +2451,12 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   </data>
   <data name="CallScreen_Pip" xml:space="preserve">
     <value>Picture-in-picture</value>
+  </data>
+  <data name="CallScreen_EnableVideo" xml:space="preserve">
+    <value>Ativar vídeo</value>
+  </data>
+  <data name="CallScreen_DisableVideo" xml:space="preserve">
+    <value>Desativar vídeo</value>
   </data>
   <data name="StickerBox_StickerHint.Text" xml:space="preserve">
     <value>Escolha uma imagem WebP, JPG ou PNG para enviar como figurinha.</value>

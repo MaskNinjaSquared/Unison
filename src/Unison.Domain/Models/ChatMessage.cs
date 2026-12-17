@@ -431,7 +431,7 @@ namespace Unison.Core.Models
         [JsonIgnore]
         public bool ShowTextContent =>
             !IsRevoked && !IsAudio && !IsImage && !IsVideo && !IsGif && !IsSticker && !IsDocument &&
-            !IsContact && !IsGroupJoin;
+            !IsContact && !IsLocation && !IsGroupJoin;
 
         /// <summary>Protocol video message (local file may still be pending download).</summary>
         [JsonIgnore]
@@ -501,6 +501,10 @@ namespace Unison.Core.Models
         /// <summary>Shared contact card (<c>ContactMessage</c>).</summary>
         [JsonIgnore]
         public bool IsContact => _kind == ChatMessageKind.Contact;
+
+        /// <summary>Shared map pin (<c>LocationMessage</c> / live location).</summary>
+        [JsonIgnore]
+        public bool IsLocation => _kind == ChatMessageKind.Location;
 
         /// <summary>Group join system line (<c>w:gp2</c> add).</summary>
         [JsonIgnore]
@@ -709,6 +713,64 @@ namespace Unison.Core.Models
 
         [JsonIgnore]
         public bool HasContactCardPhoto => !string.IsNullOrWhiteSpace(ContactCardPhotoUri);
+
+        private double _locationLatitude;
+        /// <summary>Map pin latitude (degrees). 0 with <see cref="HasLocationCoordinates"/> false means unknown.</summary>
+        public double LocationLatitude
+        {
+            get => _locationLatitude;
+            set
+            {
+                if (_locationLatitude.Equals(value)) return;
+                _locationLatitude = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(HasLocationCoordinates));
+            }
+        }
+
+        private double _locationLongitude;
+        /// <summary>Map pin longitude (degrees).</summary>
+        public double LocationLongitude
+        {
+            get => _locationLongitude;
+            set
+            {
+                if (_locationLongitude.Equals(value)) return;
+                _locationLongitude = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(HasLocationCoordinates));
+            }
+        }
+
+        private bool _hasLocationCoordinates;
+        /// <summary>True when lat/lng were set from the wire or a geo MediaUrl.</summary>
+        public bool HasLocationCoordinates
+        {
+            get => _hasLocationCoordinates;
+            set
+            {
+                if (_hasLocationCoordinates == value) return;
+                _hasLocationCoordinates = value;
+                OnPropertyChanged();
+            }
+        }
+
+        private string _locationAddress;
+        /// <summary>Optional street / place address under the map card title.</summary>
+        public string LocationAddress
+        {
+            get => _locationAddress;
+            set
+            {
+                if (string.Equals(_locationAddress, value, StringComparison.Ordinal)) return;
+                _locationAddress = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(HasLocationAddress));
+            }
+        }
+
+        [JsonIgnore]
+        public bool HasLocationAddress => !string.IsNullOrWhiteSpace(LocationAddress);
 
         private bool _isStickerFailed;
         /// <summary>Sticker media could not be loaded — bubble shows "!Sticker Error".</summary>
@@ -1575,6 +1637,7 @@ namespace Unison.Core.Models
                 nameof(IsSticker),
                 nameof(IsDocument),
                 nameof(IsContact),
+                nameof(IsLocation),
                 nameof(IsGroupJoin),
                 nameof(ShowTextContent),
                 nameof(ShowStickerError),

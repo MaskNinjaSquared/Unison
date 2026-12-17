@@ -45,10 +45,28 @@ namespace Unison.Core.Tests.ViewModels
 
             Assert.True(vm.IsOpen);
             Assert.Equal("RECEIVING CALL...", vm.StatusText);
+            Assert.Equal("WHATSAPP CALL", vm.BrandText);
+            Assert.False(vm.IsVideo);
             Assert.Equal("Maria", vm.DisplayName);
             Assert.Equal("+5511988887777", vm.PhoneNumber);
             Assert.Equal("ms-appdata:///local/a.jpg", vm.AvatarUrl);
             Assert.True(vm.HasAvatar);
+        }
+
+        [Fact]
+        public void Ringing_video_call_shows_video_brand_and_status()
+        {
+            var (vm, calls, _) = Create();
+
+            calls.Publish(new ActiveCallSnapshot(
+                "c1", Peer, Peer, isInbound: true, isVideo: true, ActiveCallPhase.Ringing));
+
+            Assert.True(vm.IsOpen);
+            Assert.True(vm.IsVideo);
+            Assert.Equal("RECEIVING VIDEO CALL...", vm.StatusText);
+            Assert.Equal("WHATSAPP VIDEO CALL", vm.BrandText);
+            // Surface stays off until answer sets IsPeerVideoActive (avatar remains).
+            Assert.False(vm.ShowsRemoteVideo);
         }
 
         [Fact]
@@ -336,6 +354,11 @@ namespace Unison.Core.Tests.ViewModels
                 CancellationToken cancellationToken = default(CancellationToken)) =>
                 Task.CompletedTask;
 
+            public Task StartOutgoingVideoCallAsync(
+                string peerJid,
+                CancellationToken cancellationToken = default(CancellationToken)) =>
+                Task.CompletedTask;
+
             public Task EndActiveCallAsync(CancellationToken cancellationToken = default(CancellationToken))
             {
                 EndCount++;
@@ -376,6 +399,17 @@ namespace Unison.Core.Tests.ViewModels
             {
             }
 
+            public void SetAnswerWithVideo(bool enabled)
+            {
+                if (ActiveCall == null || !ActiveCall.IsVideo)
+                {
+                    return;
+                }
+
+                ActiveCall = ActiveCall.With(isSendingVideo: enabled);
+                ActiveCallChanged?.Invoke(this, EventArgs.Empty);
+            }
+
             public void NotifyCallEvents(IReadOnlyList<CallEventNotifyRequest> events)
             {
             }
@@ -400,6 +434,8 @@ namespace Unison.Core.Tests.ViewModels
 
             public Task SetVideoEnabledAsync(bool enabled, CancellationToken cancellationToken = default(CancellationToken)) =>
                 Task.CompletedTask;
+
+            public bool TrySendVideoFrame(byte[] annexBAccessUnit, TimeSpan frameDuration) => false;
         }
 
         private sealed class InlineDispatcher : IDispatcher

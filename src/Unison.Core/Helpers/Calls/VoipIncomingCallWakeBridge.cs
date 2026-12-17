@@ -74,7 +74,8 @@ namespace Unison.Core.Helpers.Calls
                 return;
             }
 
-            if (action == VoipSystemCallSyncAction.Ring && call != null && !call.IsVideo)
+            // Audio and video — system UI was gated to audio-only and skipped video rings.
+            if (action == VoipSystemCallSyncAction.Ring && call != null)
             {
                 // Unigram RS2: Location ExtendedExecution keeps the process (and socket) alive
                 // while a call update is handled. Re-apply config so a mid-ring revoke is rare.
@@ -107,7 +108,6 @@ namespace Unison.Core.Helpers.Calls
             // Dialing / Connecting / Active: VoipPhoneCall must stay Active so Mobile
             // AudioRoutingManager.SetAudioEndpoint sticks (earpiece / viva-voz / proximity).
             if (call != null &&
-                !call.IsVideo &&
                 !string.IsNullOrWhiteSpace(call.CallId) &&
                 VoipSystemCallWakePolicy.IsLiveMediaPhase(call.Phase))
             {

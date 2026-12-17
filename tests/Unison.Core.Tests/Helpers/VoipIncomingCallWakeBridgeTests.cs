@@ -70,6 +70,55 @@ namespace Unison.Core.Tests.Helpers
             Assert.Equal("c-live", system.CurrentCallId);
         }
 
+        [Fact]
+        public void Video_ring_when_window_hidden_requests_system_incoming_ui()
+        {
+            var calls = new FakeCalls();
+            var system = new FakeSystemCalls();
+            var bridge = new VoipIncomingCallWakeBridge(
+                calls,
+                system,
+                new FakeVisibility { IsWindowVisible = false },
+                call => "Video Peer",
+                _ => Task.CompletedTask);
+            bridge.Start();
+
+            calls.Publish(new ActiveCallSnapshot(
+                "c-video",
+                "5511@s.whatsapp.net",
+                "5511@s.whatsapp.net",
+                isInbound: true,
+                isVideo: true,
+                ActiveCallPhase.Ringing));
+
+            Assert.Equal("c-video", system.CurrentCallId);
+            Assert.True(system.LastRingWasVideo);
+        }
+
+        [Fact]
+        public void Video_live_media_phase_notifies_system_call_active()
+        {
+            var calls = new FakeCalls();
+            var system = new FakeSystemCalls();
+            var bridge = new VoipIncomingCallWakeBridge(
+                calls,
+                system,
+                new FakeVisibility { IsWindowVisible = true },
+                call => "Video Peer",
+                _ => Task.CompletedTask);
+            bridge.Start();
+
+            calls.Publish(new ActiveCallSnapshot(
+                "c-video-live",
+                "5511@s.whatsapp.net",
+                "5511@s.whatsapp.net",
+                isInbound: true,
+                isVideo: true,
+                ActiveCallPhase.Active));
+
+            Assert.Equal("c-video-live", system.MediaActiveCallId);
+        }
+
         private sealed class FakeCalls : ICallService
         {
             public ActiveCallSnapshot ActiveCall { get; private set; }
@@ -100,6 +149,11 @@ namespace Unison.Core.Tests.Helpers
                 CancellationToken cancellationToken = default(CancellationToken)) =>
                 Task.CompletedTask;
 
+            public Task StartOutgoingVideoCallAsync(
+                string peerJid,
+                CancellationToken cancellationToken = default(CancellationToken)) =>
+                Task.CompletedTask;
+
             public Task AnswerActiveCallAsync(CancellationToken cancellationToken = default(CancellationToken))
             {
                 AnswerCount++;
@@ -124,6 +178,10 @@ namespace Unison.Core.Tests.Helpers
             }
 
             public void SetBluetoothOn(bool on)
+            {
+            }
+
+            public void SetAnswerWithVideo(bool enabled)
             {
             }
 
@@ -160,6 +218,8 @@ namespace Unison.Core.Tests.Helpers
 
             public Task SetVideoEnabledAsync(bool enabled, CancellationToken cancellationToken = default(CancellationToken)) =>
                 Task.CompletedTask;
+
+            public bool TrySendVideoFrame(byte[] annexBAccessUnit, TimeSpan frameDuration) => false;
         }
 
         private sealed class FakeSystemCalls : IVoipSystemCallHost
@@ -174,9 +234,12 @@ namespace Unison.Core.Tests.Helpers
 
             public Task EnsureResourcesReservedAsync() => Task.CompletedTask;
 
+            public bool LastRingWasVideo { get; private set; }
+
             public void RingIncoming(VoipSystemIncomingRequest request)
             {
                 CurrentCallId = request?.CallId;
+                LastRingWasVideo = request != null && request.IsVideo;
             }
 
             public void NotifyEnded(string callId)

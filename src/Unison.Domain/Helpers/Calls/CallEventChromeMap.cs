@@ -57,12 +57,42 @@ namespace Unison.Core.Helpers.Calls
             return kind;
         }
 
-        public static string ResolveTitle(bool isVideo, IStringResources strings)
+        /// <summary>
+        /// Bubble title: missed vs unanswered vs completed, voice vs video.
+        /// <paramref name="isOutgoing"/> is true when we placed the call (não atendida).
+        /// </summary>
+        public static string ResolveTitle(
+            CallEventChromeKind kind,
+            bool isVideo,
+            bool isOutgoing,
+            IStringResources strings)
         {
+            if (kind == CallEventChromeKind.Missed)
+            {
+                if (isOutgoing)
+                {
+                    return isVideo
+                        ? strings?.Get("Message_CallUnansweredVideo", "Unanswered video call")
+                            ?? "Unanswered video call"
+                        : strings?.Get("Message_CallUnanswered", "Unanswered voice call")
+                            ?? "Unanswered voice call";
+                }
+
+                return isVideo
+                    ? strings?.Get("Message_CallMissedVideo", "Missed video call")
+                        ?? "Missed video call"
+                    : strings?.Get("Message_CallMissed", "Missed voice call")
+                        ?? "Missed voice call";
+            }
+
             return isVideo
                 ? strings?.Get("Message_CallTitleVideo", "Video call") ?? "Video call"
                 : strings?.Get("Message_CallTitleVoice", "Voice call") ?? "Voice call";
         }
+
+        /// <summary>Backward-compatible title without missed/unanswered split.</summary>
+        public static string ResolveTitle(bool isVideo, IStringResources strings) =>
+            ResolveTitle(CallEventChromeKind.Completed, isVideo, isOutgoing: false, strings);
 
         public static string ResolveSubtitle(
             CallEventChromeKind kind,
@@ -94,16 +124,17 @@ namespace Unison.Core.Helpers.Calls
         public static string ResolveContent(
             CallEventChromeKind kind,
             bool isVideo,
+            bool isOutgoing,
             IStringResources strings)
         {
-            if (kind == CallEventChromeKind.Missed)
-            {
-                return isVideo
-                    ? strings?.Get("Message_CallMissedVideo", "Missed video call") ?? "Missed video call"
-                    : strings?.Get("Message_CallMissed", "Missed voice call") ?? "Missed voice call";
-            }
-
-            return ResolveTitle(isVideo, strings);
+            return ResolveTitle(kind, isVideo, isOutgoing, strings);
         }
+
+        /// <summary>Backward-compatible content (incoming missed).</summary>
+        public static string ResolveContent(
+            CallEventChromeKind kind,
+            bool isVideo,
+            IStringResources strings) =>
+            ResolveContent(kind, isVideo, isOutgoing: false, strings);
     }
 }

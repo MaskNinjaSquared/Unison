@@ -55,10 +55,17 @@ namespace Unison.Socket.UseCases.Calls
         }
 
         /// <summary>
-        /// Sends an audio offer to <paramref name="peerJid"/> (PN or LID).
+        /// Sends an offer to <paramref name="peerJid"/> (PN or LID).
         /// meowcaller placeCall: resolve to peer LID, then device-fanout encrypt.
         /// </summary>
-        public async Task<OfferCallResult> ExecuteAsync(string peerJid)
+        public Task<OfferCallResult> ExecuteAsync(string peerJid) =>
+            ExecuteAsync(peerJid, isVideo: false);
+
+        /// <summary>
+        /// Sends an offer to <paramref name="peerJid"/>. When <paramref name="isVideo"/>,
+        /// BuildOffer includes the 1:1 <c>&lt;video&gt;</c> child (meowcaller opts.Video).
+        /// </summary>
+        public async Task<OfferCallResult> ExecuteAsync(string peerJid, bool isVideo)
         {
             if (string.IsNullOrWhiteSpace(peerJid))
             {
@@ -77,7 +84,10 @@ namespace Unison.Socket.UseCases.Calls
             // Modern offers address the peer LID — a PN to= is accepted on the wire then
             // dropped silently (screen dials, peer never rings).
             string peerLid = await ResolvePeerLidAsync(peerJid.Trim()).ConfigureAwait(false);
-            _log.Info("[Call] offer resolve peer=" + peerJid.Trim() + " → lid=" + peerLid);
+            _log.Info(
+                "[Call] offer resolve peer=" + peerJid.Trim() +
+                " → lid=" + peerLid +
+                " video=" + isVideo);
 
             // Fresh usync: a stale cache with devices=1 while the peer has companions causes
             // companions to reject with reason=enc (ciphertext not for their session).
@@ -188,7 +198,7 @@ namespace Unison.Socket.UseCases.Calls
                 privacyToken: privacyToken,
                 capability: CallStanzaBuilders.CapabilityOfferBlob,
                 deviceIdentity: deviceIdentity,
-                isVideo: false);
+                isVideo: isVideo);
 
             string encSummary = string.Empty;
             for (int i = 0; i < keys.Count; i++)

@@ -41,6 +41,7 @@ namespace Unison.Uwp.UI.Controls
             _hooked = true;
             FavoritesList.ItemsSource = _viewModel.FavoritePreview;
             RecentsList.ItemsSource = _viewModel.Recents;
+            SyncVideoFilterToggle();
             UpdateSections();
         }
 
@@ -61,6 +62,12 @@ namespace Unison.Uwp.UI.Controls
                 RecentsList.ItemsSource = _viewModel.Recents;
             }
 
+            if (string.Equals(e.PropertyName, nameof(CallsViewModel.VideoFilterActive), StringComparison.Ordinal) ||
+                string.IsNullOrEmpty(e.PropertyName))
+            {
+                SyncVideoFilterToggle();
+            }
+
             if (string.Equals(e.PropertyName, nameof(CallsViewModel.ShowEmptyState), StringComparison.Ordinal) ||
                 string.Equals(e.PropertyName, nameof(CallsViewModel.ShowFavoritesSection), StringComparison.Ordinal) ||
                 string.Equals(e.PropertyName, nameof(CallsViewModel.ShowRecentsSection), StringComparison.Ordinal) ||
@@ -70,6 +77,29 @@ namespace Unison.Uwp.UI.Controls
             {
                 UpdateSections();
             }
+        }
+
+        private void SyncVideoFilterToggle()
+        {
+            if (VideoFilterIcon == null || _viewModel == null)
+            {
+                return;
+            }
+
+            string key = _viewModel.VideoFilterActive
+                ? "WhatsAppGreenFocusBrush"
+                : "WhatsAppTextMediumBrush";
+            if (Application.Current.Resources.ContainsKey(key))
+            {
+                VideoFilterIcon.Foreground =
+                    Application.Current.Resources[key] as Windows.UI.Xaml.Media.Brush;
+            }
+        }
+
+        private void VideoFilterButton_Click(object sender, RoutedEventArgs e)
+        {
+            _viewModel?.ToggleVideoFilterCommand?.Execute(null);
+            SyncVideoFilterToggle();
         }
 
         private void UpdateSections()

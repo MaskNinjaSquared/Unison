@@ -171,13 +171,32 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <TextBlock x:Uid="Calls_RecentsSection"
-                           Text="RECENT"
-                           Margin="16,8,16,4"
-                           FontSize="12"
-                           FontWeight="SemiBold"
-                           CharacterSpacing="40"
-                           Foreground="{ThemeResource WhatsAppTextMediumBrush}"/>
+                <Grid Margin="16,8,8,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Uid="Calls_RecentsSection"
+                               Text="RECENT"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               CharacterSpacing="40"
+                               VerticalAlignment="Center"
+                               Foreground="{ThemeResource WhatsAppTextMediumBrush}"/>
+                    <Button x:Name="VideoFilterButton"
+                            Grid.Column="1"
+                            x:Uid="Calls_VideoFilter"
+                            Style="{StaticResource ModernIconButtonStyle}"
+                            Click="VideoFilterButton_Click"
+                            AutomationProperties.Name="Video calls"
+                            ToolTipService.ToolTip="Video calls">
+                        <FontIcon x:Name="VideoFilterIcon"
+                                  Glyph="&#xE714;"
+                                  FontFamily="{StaticResource IconFont}"
+                                  FontSize="18"
+                                  Foreground="{ThemeResource WhatsAppTextMediumBrush}"/>
+                    </Button>
+                </Grid>
 
                 <ListView x:Name="RecentsList"
                           Grid.Row="1"

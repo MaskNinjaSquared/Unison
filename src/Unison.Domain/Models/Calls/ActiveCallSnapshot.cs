@@ -37,7 +37,8 @@ namespace Unison.Core.Models
             bool isUpgradePending = false,
             bool isUpgradeRequested = false,
             int peerVideoOrientation = 0,
-            int localVideoOrientation = 0)
+            int localVideoOrientation = 0,
+            bool hasExplicitPeerVideoOrientation = false)
         {
             CallId = callId;
             PeerJid = peerJid;
@@ -57,6 +58,7 @@ namespace Unison.Core.Models
             IsUpgradeRequested = isUpgradeRequested;
             PeerVideoOrientation = ClampOrientation(peerVideoOrientation);
             LocalVideoOrientation = ClampOrientation(localVideoOrientation);
+            HasExplicitPeerVideoOrientation = hasExplicitPeerVideoOrientation;
         }
 
         public string CallId { get; }
@@ -101,11 +103,22 @@ namespace Unison.Core.Models
         /// <summary>Peer frame orientation in quarter turns (0..3).</summary>
         public int PeerVideoOrientation { get; }
 
+        /// <summary>
+        /// True when RTP CVO or a video stanza <c>device_orientation</c> set
+        /// <see cref="PeerVideoOrientation"/>. False → UI may apply a landscape-buffer fallback.
+        /// </summary>
+        public bool HasExplicitPeerVideoOrientation { get; }
+
         /// <summary>Local camera orientation announced to the peer (0..3).</summary>
         public int LocalVideoOrientation { get; }
 
-        /// <summary>Show the remote video surface (native video call or peer camera).</summary>
-        public bool ShowsRemoteVideo => IsVideo || IsPeerVideoActive;
+        /// <summary>
+        /// Show the remote MediaElement. Driven by peer camera only — a native video
+        /// offer sets <see cref="IsVideo"/> for chrome, but the surface stays hidden
+        /// until we expect peer frames (<see cref="IsPeerVideoActive"/>), so ring still
+        /// shows the avatar instead of an empty decoder.
+        /// </summary>
+        public bool ShowsRemoteVideo => IsPeerVideoActive;
 
         public ActiveCallSnapshot With(
             ActiveCallPhase? phase = null,
@@ -120,7 +133,8 @@ namespace Unison.Core.Models
             bool? isUpgradePending = null,
             bool? isUpgradeRequested = null,
             int? peerVideoOrientation = null,
-            int? localVideoOrientation = null) =>
+            int? localVideoOrientation = null,
+            bool? hasExplicitPeerVideoOrientation = null) =>
             new ActiveCallSnapshot(
                 CallId,
                 PeerJid,
@@ -139,7 +153,8 @@ namespace Unison.Core.Models
                 isUpgradePending ?? IsUpgradePending,
                 isUpgradeRequested ?? IsUpgradeRequested,
                 peerVideoOrientation ?? PeerVideoOrientation,
-                localVideoOrientation ?? LocalVideoOrientation);
+                localVideoOrientation ?? LocalVideoOrientation,
+                hasExplicitPeerVideoOrientation ?? HasExplicitPeerVideoOrientation);
 
         private static int ClampOrientation(int value) =>
             value < 0 || value > 3 ? 0 : value;

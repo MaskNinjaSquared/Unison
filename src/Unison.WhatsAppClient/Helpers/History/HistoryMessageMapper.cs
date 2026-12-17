@@ -239,6 +239,18 @@ namespace Unison.WhatsAppClient.Helpers
                         : body;
                     break;
 
+                case ChatPreviewKind.Location:
+                    // MediaUrl = "lat,lng"; DirectPath = address; FileName = place name.
+                    if (LocationGeoCodec.TryParse(row.MediaUrl, out double lat, out double lng))
+                    {
+                        message.LocationLatitude = lat;
+                        message.LocationLongitude = lng;
+                        message.HasLocationCoordinates = true;
+                    }
+
+                    message.LocationAddress = row.MediaDirectPath;
+                    break;
+
                 case ChatPreviewKind.GroupJoin:
                     message.GroupJoinJid = row.MediaUrl;
                     message.GroupJoinPhone = row.MediaDirectPath;

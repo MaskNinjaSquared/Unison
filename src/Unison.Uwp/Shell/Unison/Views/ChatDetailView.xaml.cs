@@ -1825,6 +1825,7 @@ namespace Unison.Uwp.Shell.Unison.Views
             bool archived = ViewModel.ActiveChat?.Status == global::Unison.Core.Models.ChatStatus.Archived;
             bool compactHeader = IsCompactHeaderCallLayout();
             bool canVoiceCall = ViewModel.CanCallPhone;
+            bool canVideoCall = ViewModel.CanCallVideo;
             foreach (var item in flyout.Items)
             {
                 var menuItem = item as MenuFlyoutItem;
@@ -1866,7 +1867,7 @@ namespace Unison.Uwp.Shell.Unison.Views
                 }
                 else if (string.Equals(tag, "headerVideoCall", StringComparison.Ordinal) && menuItem != null)
                 {
-                    menuItem.Visibility = compactHeader && canVoiceCall
+                    menuItem.Visibility = compactHeader && canVideoCall
                         ? Visibility.Visible
                         : Visibility.Collapsed;
                 }

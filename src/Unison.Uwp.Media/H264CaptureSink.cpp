@@ -6,9 +6,28 @@ using namespace Unison::Uwp::Media;
 
 HRESULT H264StreamSink::RuntimeClassInitialize(IMFMediaSink* parent, IMFMediaType* type, SampleFn fn) {
   _parent = parent;
-  _type = type;
   _fn = std::move(fn);
-  return MFCreateEventQueue(&_queue);
+  HRESULT hr = MFCreateEventQueue(&_queue);
+  if (FAILED(hr)) return hr;
+  if (type) {
+    _type = type;
+    return S_OK;
+  }
+
+  // Default H.264 type so GetMediaTypeByIndex / negotiation works before SetCurrentMediaType.
+  ComPtr<IMFMediaType> def;
+  hr = MFCreateMediaType(&def);
+  if (FAILED(hr)) return hr;
+  hr = def->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
+  if (FAILED(hr)) return hr;
+  hr = def->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_H264);
+  if (FAILED(hr)) return hr;
+  hr = MFSetAttributeSize(def.Get(), MF_MT_FRAME_SIZE, 320, 240);
+  if (FAILED(hr)) return hr;
+  hr = MFSetAttributeRatio(def.Get(), MF_MT_FRAME_RATE, 30, 1);
+  if (FAILED(hr)) return hr;
+  _type = def;
+  return S_OK;
 }
 
 ComPtr<IMFMediaEventQueue> H264StreamSink::Queue() {
@@ -100,7 +119,14 @@ IFACEMETHODIMP H264StreamSink::IsMediaTypeSupported(IMFMediaType* type, IMFMedia
   GUID major = GUID_NULL, sub = GUID_NULL;
   type->GetGUID(MF_MT_MAJOR_TYPE, &major);
   type->GetGUID(MF_MT_SUBTYPE, &sub);
-  return (major == MFMediaType_Video && sub == MFVideoFormat_H264) ? S_OK : MF_E_INVALIDMEDIATYPE;
+  // FCC('AVC1') — MediaCapture may negotiate H264 or AVC1.
+  static const GUID kAvc1 = {
+      0x31435641, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
+  if (major == MFMediaType_Video &&
+      (sub == MFVideoFormat_H264 || sub == kAvc1)) {
+    return S_OK;
+  }
+  return MF_E_INVALIDMEDIATYPE;
 }
 IFACEMETHODIMP H264StreamSink::GetMediaTypeCount(DWORD* count) {
   if (!count) return E_POINTER;
@@ -132,7 +158,9 @@ IFACEMETHODIMP H264StreamSink::GetMajorType(GUID* major) {
 
 HRESULT H264MediaSink::RuntimeClassInitialize(SampleFn fn) {
   _fn = std::move(fn);
-  return S_OK;
+  // FIXED_STREAMS: MediaCapture queries GetStreamSinkCount / GetMajorType before
+  // recording — stream must already exist (otherwise 0xC00D36B2 MajorType).
+  return MakeAndInitialize<H264StreamSink>(&_stream, this, nullptr, _fn);
 }
 
 IFACEMETHODIMP H264MediaSink::SetProperties(ABI::Windows::Foundation::Collections::IPropertySet*) {
@@ -148,20 +176,25 @@ IFACEMETHODIMP H264MediaSink::GetCharacteristics(DWORD* pdwCharacteristics) {
 IFACEMETHODIMP H264MediaSink::AddStreamSink(DWORD, IMFMediaType* type, IMFStreamSink** sink) {
   std::lock_guard<std::mutex> lock(_mutex);
   if (_shutdown) return MF_E_SHUTDOWN;
-  if (_stream) return MF_E_STREAMSINK_EXISTS;
-  HRESULT hr = MakeAndInitialize<H264StreamSink>(&_stream, this, type, _fn);
-  if (FAILED(hr)) return hr;
+  if (!sink) return E_POINTER;
+  if (!_stream) return MF_E_STREAMSINKS_FIXED;
+  if (type) {
+    HRESULT hr = _stream->SetCurrentMediaType(type);
+    if (FAILED(hr)) return hr;
+  }
   return _stream.CopyTo(sink);
 }
 
 IFACEMETHODIMP H264MediaSink::RemoveStreamSink(DWORD) {
-  return MF_E_STREAMSINK_REMOVED;
+  std::lock_guard<std::mutex> lock(_mutex);
+  _stream = nullptr;
+  return S_OK;
 }
 
 IFACEMETHODIMP H264MediaSink::GetStreamSinkCount(DWORD* count) {
   if (!count) return E_POINTER;
   std::lock_guard<std::mutex> lock(_mutex);
-  *count = _stream ? 1u : 0u;
+  *count = (!_shutdown && _stream) ? 1u : 0u;
   return S_OK;
 }
 

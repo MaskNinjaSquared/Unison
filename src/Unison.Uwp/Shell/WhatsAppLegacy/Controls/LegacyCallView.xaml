@@ -189,6 +189,26 @@
                         <Setter Target="DockRow.Height" Value="Auto"/>
                         <Setter Target="SpareRow.Height" Value="*"/>
                         <Setter Target="KeyDock.Visibility" Value="Visible"/>
+                        <Setter Target="KeyDock.(Grid.Row)" Value="1"/>
+                        <Setter Target="KeyDock.(Grid.RowSpan)" Value="1"/>
+                        <Setter Target="KeyDock.VerticalAlignment" Value="Stretch"/>
+                        <Setter Target="BrandBar.Visibility" Value="Visible"/>
+                        <Setter Target="PipChrome.Visibility" Value="Collapsed"/>
+                        <Setter Target="RootLayout.ManipulationMode" Value="System"/>
+                    </VisualState.Setters>
+                </VisualState>
+                <!-- Connected video: photo/video fills the window; dock overlays the bottom. -->
+                <VisualState x:Name="FullCallVideo">
+                    <VisualState.Setters>
+                        <Setter Target="PhotoRow.Height" Value="*"/>
+                        <Setter Target="DockRow.Height" Value="0"/>
+                        <Setter Target="SpareRow.Height" Value="0"/>
+                        <Setter Target="KeyDock.Visibility" Value="Visible"/>
+                        <Setter Target="KeyDock.(Grid.Row)" Value="0"/>
+                        <Setter Target="KeyDock.(Grid.RowSpan)" Value="3"/>
+                        <Setter Target="KeyDock.VerticalAlignment" Value="Bottom"/>
+                        <Setter Target="PhotoArea.VerticalAlignment" Value="Stretch"/>
+                        <Setter Target="PhotoArea.HorizontalAlignment" Value="Stretch"/>
                         <Setter Target="BrandBar.Visibility" Value="Visible"/>
                         <Setter Target="PipChrome.Visibility" Value="Collapsed"/>
                         <Setter Target="RootLayout.ManipulationMode" Value="System"/>
@@ -202,8 +222,8 @@
                         <Setter Target="KeyDock.Visibility" Value="Collapsed"/>
                         <Setter Target="BrandBar.Visibility" Value="Collapsed"/>
                         <Setter Target="PipChrome.Visibility" Value="Visible"/>
-                        <Setter Target="PhotoArea.Height" Value="Auto"/>
                         <Setter Target="PhotoArea.VerticalAlignment" Value="Stretch"/>
+                        <Setter Target="PhotoArea.HorizontalAlignment" Value="Stretch"/>
                         <Setter Target="RootLayout.ManipulationMode" Value="TranslateX,TranslateY"/>
                     </VisualState.Setters>
                 </VisualState>
@@ -260,15 +280,26 @@
             <Image Source="{Binding AvatarUrl, Converter={StaticResource StringToImageSourceConverter}, ConverterParameter=480|fresh}"
                    Stretch="UniformToFill"
                    Visibility="{Binding HasAvatar, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-            <!-- Peer H.264 (MediaStreamSource) — host sets Source when frames arrive. -->
-            <MediaElement x:Name="RemoteVideo"
-                          Stretch="UniformToFill"
-                          RealTimePlayback="True"
-                          AreTransportControlsEnabled="False"
-                          AutoPlay="True"
-                          IsHitTestVisible="False"
-                          Visibility="{Binding ShowsRemoteVideo, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-            <!-- Local camera preview — host assigns CaptureElement.Source. -->
+            <!-- Peer H.264 — fill PhotoArea (PiP needs Stretch; natural size is often 0). -->
+            <Grid x:Name="RemoteVideoHost"
+                  HorizontalAlignment="Stretch"
+                  VerticalAlignment="Stretch"
+                  Visibility="{Binding ShowsRemoteVideo, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <MediaElement x:Name="RemoteVideo"
+                              Stretch="UniformToFill"
+                              HorizontalAlignment="Stretch"
+                              VerticalAlignment="Stretch"
+                              RealTimePlayback="True"
+                              AreTransportControlsEnabled="False"
+                              AutoPlay="True"
+                              IsHitTestVisible="False"
+                              RenderTransformOrigin="0.5,0.5">
+                    <MediaElement.RenderTransform>
+                        <RotateTransform x:Name="RemoteVideoRotate" Angle="0"/>
+                    </MediaElement.RenderTransform>
+                </MediaElement>
+            </Grid>
+            <!-- Local camera: fills when alone; PiP corner when peer video is up. -->
             <CaptureElement x:Name="LocalPreview"
                             Width="96"
                             Height="128"
@@ -276,6 +307,8 @@
                             HorizontalAlignment="Right"
                             VerticalAlignment="Bottom"
                             Stretch="UniformToFill"
+                            RenderTransformOrigin="0.5,0.5"
+                            IsHitTestVisible="False"
                             Visibility="{Binding IsSendingVideo, Converter={StaticResource BooleanToVisibilityConverter}}"/>
             <!-- Peer asked for video -->
             <Border Background="#99000000"
@@ -341,8 +374,7 @@
                                     ShowAsMonochrome="True"
                                     Foreground="White"/>
                     </Viewbox>
-                    <TextBlock x:Uid="CallScreen_Brand"
-                               Text="WHATSAPP CALL"
+                    <TextBlock Text="{Binding BrandText}"
                                VerticalAlignment="Center"
                                FontSize="14"
                                FontWeight="SemiBold"
@@ -478,14 +510,49 @@
                                Text="decline"
                                Style="{StaticResource CallKeyTextOnlyStyle}"/>
                 </Button>
-                <Button Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2"
+                <Button x:Name="RingReplyButton"
+                        Grid.Row="1" Grid.Column="1"
                         Style="{StaticResource CallKeyStyle}"
+                        Padding="8,4"
                         Command="{Binding ReplyWithMessageCommand}">
                     <TextBlock x:Uid="CallScreen_ReplyWithMessage"
                                Text="reply with message"
-                               Style="{StaticResource CallKeyTextOnlyStyle}"
-                               FontWeight="Normal"/>
+                               FontFamily="{StaticResource MainFont}"
+                               FontSize="14"
+                               FontWeight="Normal"
+                               Foreground="White"
+                               TextAlignment="Center"
+                               TextWrapping="WrapWholeWords"
+                               MaxLines="3"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"/>
                 </Button>
+                <!-- Beside reply, before it (column 0): icon + label on one row. -->
+                <ToggleButton x:Name="RingVideoToggle"
+                              Grid.Row="1" Grid.Column="0"
+                              Style="{StaticResource CallSpeakerToggleStyle}"
+                              IsChecked="{Binding IsVideoToggleOn, Mode=OneWay}"
+                              Command="{Binding ToggleVideoCommand}"
+                              Visibility="{Binding ShowRingVideoToggle, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <StackPanel Orientation="Horizontal"
+                                VerticalAlignment="Center"
+                                HorizontalAlignment="Center">
+                        <FontIcon Glyph="&#xE714;"
+                                  FontFamily="{StaticResource IconFont}"
+                                  FontSize="14"
+                                  Foreground="White"
+                                  VerticalAlignment="Center"
+                                  Margin="0,0,8,0"/>
+                        <TextBlock Text="{Binding VideoToggleLabel}"
+                                   FontFamily="{StaticResource MainFont}"
+                                   FontSize="14"
+                                   FontWeight="Normal"
+                                   Foreground="White"
+                                   TextWrapping="WrapWholeWords"
+                                   MaxLines="2"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                </ToggleButton>
             </Grid>
 
             <!-- Connected / dialing / connecting pad -->

@@ -26,13 +26,19 @@ namespace Unison.WhatsAppClient.Calls
             _messages = messages;
         }
 
-        public async Task<CallOfferWireResult> OfferAudioAsync(
+        public Task<CallOfferWireResult> OfferAudioAsync(
             string peerJid,
+            CancellationToken cancellationToken) =>
+            OfferCallAsync(peerJid, isVideo: false, cancellationToken);
+
+        public async Task<CallOfferWireResult> OfferCallAsync(
+            string peerJid,
+            bool isVideo,
             CancellationToken cancellationToken)
         {
             MessageModule module = RequireMessages();
             OfferCallResult result = await module.OfferCall
-                .ExecuteAsync(peerJid)
+                .ExecuteAsync(peerJid, isVideo)
                 .ConfigureAwait(false);
             return new CallOfferWireResult
             {

@@ -1244,6 +1244,21 @@ Disable after diagnosing: keeping it on slows the app.</value>
   <data name="Message_CallMissedVideo" xml:space="preserve">
     <value>Missed video call</value>
   </data>
+  <data name="Message_CallUnanswered" xml:space="preserve">
+    <value>Unanswered voice call</value>
+  </data>
+  <data name="Message_CallUnansweredVideo" xml:space="preserve">
+    <value>Unanswered video call</value>
+  </data>
+  <data name="Calls_Unanswered" xml:space="preserve">
+    <value>Unanswered</value>
+  </data>
+  <data name="Calls_VideoFilter.AutomationProperties.Name" xml:space="preserve">
+    <value>Video calls</value>
+  </data>
+  <data name="Calls_VideoFilter.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Video calls</value>
+  </data>
   <data name="Message_CallCompleted" xml:space="preserve">
     <value>Voice call</value>
   </data>
@@ -1381,6 +1396,9 @@ Disable after diagnosing: keeping it on slows the app.</value>
   </data>
   <data name="Notification_IncomingVideoCallBody" xml:space="preserve">
     <value>Video call — answer on your phone</value>
+  </data>
+  <data name="Notification_IncomingVideoCallBodyV2" xml:space="preserve">
+    <value>Video call</value>
   </data>
   <data name="Notification_MissedCall" xml:space="preserve">
     <value>Missed call</value>
@@ -2398,11 +2416,20 @@ Disable after diagnosing: keeping it on slows the app.</value>
   <data name="CallScreen_Brand.Text" xml:space="preserve">
     <value>WHATSAPP CALL</value>
   </data>
+  <data name="CallScreen_BrandVideo" xml:space="preserve">
+    <value>WHATSAPP VIDEO CALL</value>
+  </data>
   <data name="CallScreen_Dialing" xml:space="preserve">
     <value>DIALING...</value>
   </data>
+  <data name="CallScreen_DialingVideo" xml:space="preserve">
+    <value>DIALING VIDEO...</value>
+  </data>
   <data name="CallScreen_Receiving" xml:space="preserve">
     <value>RECEIVING CALL...</value>
+  </data>
+  <data name="CallScreen_ReceivingVideo" xml:space="preserve">
+    <value>RECEIVING VIDEO CALL...</value>
   </data>
   <data name="CallScreen_Ended" xml:space="preserve">
     <value>CALL ENDED</value>
@@ -2442,6 +2469,12 @@ Disable after diagnosing: keeping it on slows the app.</value>
   </data>
   <data name="CallScreen_StopVideo.Text" xml:space="preserve">
     <value>stop video</value>
+  </data>
+  <data name="CallScreen_EnableVideo" xml:space="preserve">
+    <value>Enable video</value>
+  </data>
+  <data name="CallScreen_DisableVideo" xml:space="preserve">
+    <value>Disable video</value>
   </data>
   <data name="CallScreen_VideoUpgradeRequest.Text" xml:space="preserve">
     <value>Switch to video call?</value>

@@ -19,7 +19,9 @@ namespace Unison.WhatsAppClient.Helpers
             }
 
             bool isVideo = callLog.IsVideo;
-            int duration = callLog.HasDurationSecs ? (int)callLog.DurationSecs : 0;
+            int duration = callLog.HasDurationSecs
+                ? CallWireMetrics.NormalizeDurationSeconds(callLog.DurationSecs)
+                : 0;
             switch (callLog.CallOutcome)
             {
                 case Message.Types.CallLogMessage.Types.CallOutcome.Missed:

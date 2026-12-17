@@ -60,6 +60,8 @@ namespace Unison.WhatsAppClient.Calls
         /// <summary>Last callId shown on the call screen + whether it was inbound (survives hangup).</summary>
         private string _localCallId;
         private bool _localCallIsInbound;
+        /// <summary>Ringing video offer: Accept starts our camera when true (default).</summary>
+        private bool _answerWithVideo = true;
 
         public CallFacade(
             ICallSignalingChannel signaling,
@@ -240,9 +242,20 @@ namespace Unison.WhatsAppClient.Calls
             }
         }
 
-        public async Task StartOutgoingAudioCallAsync(
+        public Task StartOutgoingAudioCallAsync(
             string peerJid,
-            CancellationToken cancellationToken = default(CancellationToken))
+            CancellationToken cancellationToken = default(CancellationToken)) =>
+            StartOutgoingCallAsync(peerJid, isVideo: false, cancellationToken);
+
+        public Task StartOutgoingVideoCallAsync(
+            string peerJid,
+            CancellationToken cancellationToken = default(CancellationToken)) =>
+            StartOutgoingCallAsync(peerJid, isVideo: true, cancellationToken);
+
+        private async Task StartOutgoingCallAsync(
+            string peerJid,
+            bool isVideo,
+            CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(peerJid))
             {
@@ -257,9 +270,9 @@ namespace Unison.WhatsAppClient.Calls
                 }
             }
 
-            Note("offer begin peer=" + peerJid.Trim());
+            Note("offer begin peer=" + peerJid.Trim() + " video=" + isVideo);
             CallOfferWireResult offer = await _signaling
-                .OfferAudioAsync(peerJid.Trim(), cancellationToken)
+                .OfferCallAsync(peerJid.Trim(), isVideo, cancellationToken)
                 .ConfigureAwait(false);
             if (offer == null || string.IsNullOrWhiteSpace(offer.CallId))
             {
@@ -280,13 +293,16 @@ namespace Unison.WhatsAppClient.Calls
                     throw new InvalidOperationException("A call is already active.");
                 }
 
+                // meowcaller video offer: both directions armed from placeCall.
                 _active = new ActiveCallSnapshot(
                     offer.CallId.Trim(),
                     peer,
                     creator ?? peer,
                     isInbound: false,
-                    isVideo: false,
-                    ActiveCallPhase.Dialing);
+                    isVideo: isVideo,
+                    ActiveCallPhase.Dialing,
+                    isSendingVideo: isVideo,
+                    isPeerVideoActive: isVideo);
                 NoteLocalOriginLocked(_active);
                 _activeHints = offer.CallKey != null
                     ? new CallMediaHints { CallKey = offer.CallKey }
@@ -301,7 +317,10 @@ namespace Unison.WhatsAppClient.Calls
             }
 
             TearDownEngine(stop);
-            Note("offer dialing callId=" + dialing.CallId + " peer=" + peer);
+            Note(
+                "offer dialing callId=" + dialing.CallId +
+                " peer=" + peer +
+                " video=" + isVideo);
             RaiseChanged();
             // Inbound only uses DropUnansweredRingAsync (silent clear). Outbound must
             // hang up on the wire when nobody answers — otherwise the screen dies with
@@ -401,6 +420,16 @@ namespace Unison.WhatsAppClient.Calls
                 // outbound OnPeerAccepted so we do not stick on Connecting with no clock.
                 mediaAlreadyReady = _engine != null && _engine.IsMediaReady;
                 _active = ActiveCallMediaPhase.OnLocalAnswered(ringing, mediaAlreadyReady, _utcNow());
+                // meowcaller onOffer video: peer camera on; ours follows the ring toggle.
+                if (_active.IsVideo)
+                {
+                    _active = _active.With(
+                        isSendingVideo: _answerWithVideo,
+                        isPeerVideoActive: true,
+                        localVideoOrientation: 0);
+                    SyncLocalVideoSendLocked();
+                }
+
                 NoteJoinedLocked();
                 pending = _active;
             }
@@ -410,7 +439,9 @@ namespace Unison.WhatsAppClient.Calls
                 Note("answer + media already ready → Active callId=" + pending.CallId);
             }
 
-            Note("answer → accept now callId=" + pending.CallId);
+            Note(
+                "answer → accept now callId=" + pending.CallId +
+                " video=" + pending.IsVideo);
             RaiseChanged();
             KickRelayMedia();
             _ = SendAcceptAsync(pending);
@@ -451,8 +482,42 @@ namespace Unison.WhatsAppClient.Calls
         public void SetBluetoothOn(bool on) =>
             UpdateAudio(call => call.With(isBluetoothOn: on), mediaControlsOnly: true);
 
+        public void SetAnswerWithVideo(bool enabled)
+        {
+            lock (_gate)
+            {
+                if (_active == null ||
+                    _active.Phase != ActiveCallPhase.Ringing ||
+                    !_active.IsVideo)
+                {
+                    return;
+                }
+
+                _answerWithVideo = enabled;
+                // Mirror onto the snapshot so the ring toggle binds IsSendingVideo.
+                _active = _active.With(isSendingVideo: enabled);
+            }
+
+            Note("answer-with-video set=" + enabled);
+            RaiseChanged();
+        }
+
         public Task RequestVideoUpgradeAsync(
-            CancellationToken cancellationToken = default(CancellationToken)) =>
+            CancellationToken cancellationToken = default(CancellationToken))
+        {
+            bool alreadyVideo;
+            lock (_gate)
+            {
+                alreadyVideo = _active != null && _active.IsVideo;
+            }
+
+            // Video call: camera back on is state 1; state 11 would gate send until an accept.
+            return alreadyVideo
+                ? SetVideoEnabledAsync(true, cancellationToken)
+                : RequestUpgradeAsync(cancellationToken);
+        }
+
+        private Task RequestUpgradeAsync(CancellationToken cancellationToken) =>
             TransitionVideoAsync(
                 CallVideoStates.UpgradeRequestV2,
                 CallVideoStates.DecRequest,
@@ -508,6 +573,17 @@ namespace Unison.WhatsAppClient.Calls
                     isVideo: call.IsVideo || enabled,
                     isUpgradePending: false),
                 cancellationToken);
+
+        public bool TrySendVideoFrame(byte[] annexBAccessUnit, TimeSpan frameDuration)
+        {
+            CallEngine engine;
+            lock (_gate)
+            {
+                engine = _engine;
+            }
+
+            return engine != null && engine.TrySendVideo(annexBAccessUnit, frameDuration);
+        }
 
         public Task RejectAsync(
             string callId,
@@ -621,6 +697,7 @@ namespace Unison.WhatsAppClient.Calls
                             ? peer
                             : callEvent.SignalingToJid;
 
+                        _answerWithVideo = callEvent.IsVideo;
                         _active = new ActiveCallSnapshot(
                             callEvent.CallId.Trim(),
                             peer,
@@ -629,6 +706,11 @@ namespace Unison.WhatsAppClient.Calls
                             isVideo: callEvent.IsVideo,
                             ActiveCallPhase.Ringing,
                             signalingToJid: wireTo);
+                        if (callEvent.IsVideo)
+                        {
+                            _active = _active.With(isSendingVideo: true);
+                        }
+
                         NoteLocalOriginLocked(_active);
                         _activeHints = null;
                         ResetOutboundMuteGate();
@@ -637,6 +719,9 @@ namespace Unison.WhatsAppClient.Calls
                         MergeHints(callEvent.MediaHints);
                         rang = _active;
                         changed = true;
+                        Note(
+                            "ring video=" + callEvent.IsVideo +
+                            " callId=" + callEvent.CallId);
                         break;
                     case ActiveCallEventAction.Connect:
                         // meowcaller onAccept: Connecting; Active waits for first inbound RTP.
@@ -1171,8 +1256,13 @@ namespace Unison.WhatsAppClient.Calls
                     return;
                 }
 
+                bool upgradeRefused = _active.IsUpgradePending &&
+                                      (state == CallVideoStates.UpgradeReject ||
+                                       state == CallVideoStates.UpgradeCancel);
                 ActiveCallSnapshot next = _active.With(
-                    isVideo: _active.IsVideo || upgrade || peerOn,
+                    isVideo: upgradeRefused
+                        ? _active.IsPeerVideoActive
+                        : _active.IsVideo || upgrade || peerOn,
                     isPeerVideoActive: peerOff ? false : (peerOn || _active.IsPeerVideoActive),
                     isUpgradeRequested: upgrade,
                     isUpgradePending: state == CallVideoStates.UpgradeAccept ||
@@ -1184,9 +1274,15 @@ namespace Unison.WhatsAppClient.Calls
                                     state == CallVideoStates.UpgradeCancel
                         ? false
                         : _active.IsSendingVideo,
-                    peerVideoOrientation: callEvent.VideoOrientation);
+                    peerVideoOrientation: callEvent.HasVideoOrientation
+                        ? (int?)callEvent.VideoOrientation
+                        : null,
+                    hasExplicitPeerVideoOrientation: callEvent.HasVideoOrientation
+                        ? true
+                        : (bool?)null);
                 changed = !ReferenceEquals(next, _active);
                 _active = next;
+                SyncLocalVideoSendLocked();
             }
 
             Note(
@@ -1194,6 +1290,46 @@ namespace Unison.WhatsAppClient.Calls
                 " callId=" + (callEvent.CallId ?? "-") +
                 " upgrade=" + upgrade +
                 " peerOn=" + peerOn);
+            if (changed)
+            {
+                RaiseChanged();
+            }
+        }
+
+        /// <summary>
+        /// RTP frame-info low bits are counter-clockwise (zapo/iPhone); map to clockwise
+        /// quarter turns for the call-screen <c>RotateTransform</c>. Prefer over stanza.
+        /// </summary>
+        private void ApplyPeerVideoOrientationFromRtp(int turns)
+        {
+            if (turns < 0 || turns > 3)
+            {
+                turns = 0;
+            }
+
+            // CCW → CW so Angle = turns * 90 matches XAML.
+            int cwTurns = (4 - turns) % 4;
+
+            bool changed;
+            lock (_gate)
+            {
+                if (_active == null)
+                {
+                    return;
+                }
+
+                if (_active.HasExplicitPeerVideoOrientation &&
+                    _active.PeerVideoOrientation == cwTurns)
+                {
+                    return;
+                }
+
+                _active = _active.With(
+                    peerVideoOrientation: cwTurns,
+                    hasExplicitPeerVideoOrientation: true);
+                changed = true;
+            }
+
             if (changed)
             {
                 RaiseChanged();
@@ -1248,9 +1384,26 @@ namespace Unison.WhatsAppClient.Calls
                 }
 
                 _active = after(_active);
+                SyncLocalVideoSendLocked();
             }
 
             RaiseChanged();
+        }
+
+        /// <summary>
+        /// Outbound H.264 is gated while an upgrade is still pending (meowcaller sendGated).
+        /// </summary>
+        private void SyncLocalVideoSendLocked()
+        {
+            bool enable = _active != null && _active.IsSendingVideo && !_active.IsUpgradePending;
+            try
+            {
+                _engine?.SetLocalVideoSendEnabled(enable);
+            }
+            catch (Exception ex)
+            {
+                Note("video send enable failed — " + ex.Message);
+            }
         }
 
         /// <summary>meowcaller onMuteStateFn — peer mute-state from any inbound mute_v2.</summary>
@@ -1664,18 +1817,35 @@ namespace Unison.WhatsAppClient.Calls
                             " capture=" + (source != null) +
                             " playback=" + (sink != null) +
                             " micMuted=" + micMuted);
+                        ICallVideoSink videoSink = null;
+                        try
+                        {
+                            videoSink = _io?.CreateVideoSink();
+                        }
+                        catch (Exception ex)
+                        {
+                            Note("video sink create failed — " + ex.Message);
+                        }
+
+                        bool sendVideo = active.IsSendingVideo && !active.IsUpgradePending;
                         started = engine.StartRelayMedia(channel, config, new RelayMediaOptions
                         {
                             Encoder = new MlowEncoder(),
                             Decoder = sink != null ? new MlowDecoder() : null,
                             Source = source,
                             Sink = sink,
+                            VideoSink = videoSink,
                             NextFrame = () => IsActiveMuted()
                                 ? null
                                 : (capture != null ? capture.TryReadFrame() : null),
                             Log = line => Note("relay loop " + line),
-                            OnFirstDecodedAudio = () => OnMediaReady(active.CallId)
+                            OnFirstDecodedAudio = () => OnMediaReady(active.CallId),
+                            OnPeerVideoOrientation = ApplyPeerVideoOrientationFromRtp
                         });
+                        if (started && sendVideo)
+                        {
+                            engine.SetLocalVideoSendEnabled(true);
+                        }
                     }
                     catch (InvalidOperationException)
                     {

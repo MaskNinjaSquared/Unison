@@ -30,6 +30,7 @@ namespace Unison.Core.ViewModels
         private readonly IContactService _contacts;
         private readonly IJidResolver _jids;
         private readonly IVoicePlaybackRoutingService _routing;
+        private readonly IUiSoundService _sounds;
         private readonly Func<DateTime> _utcNow;
 
         private ActiveCallSnapshot _call;
@@ -40,6 +41,7 @@ namespace Unison.Core.ViewModels
         private bool _ending;
         private bool _isPip;
         private bool? _routedSpeakerOn;
+        private bool _ringtoneArmed;
 
         public CallScreenViewModel(
             ICallService calls,
@@ -49,7 +51,8 @@ namespace Unison.Core.ViewModels
             IContactService contacts = null,
             IVoicePlaybackRoutingService routing = null,
             Func<DateTime> utcNow = null,
-            IJidResolver jids = null)
+            IJidResolver jids = null,
+            IUiSoundService sounds = null)
         {
             _calls = calls ?? throw new ArgumentNullException(nameof(calls));
             _chatState = chatState ?? throw new ArgumentNullException(nameof(chatState));
@@ -58,6 +61,7 @@ namespace Unison.Core.ViewModels
             _contacts = contacts;
             _routing = routing;
             _jids = jids;
+            _sounds = sounds;
             _utcNow = utcNow ?? (() => DateTime.UtcNow);
 
             AnswerCommand = new RelayCommand(() => _ = _calls.AnswerActiveCallAsync());
@@ -78,6 +82,9 @@ namespace Unison.Core.ViewModels
             StopVideoCommand = new RelayCommand(
                 () => _ = _calls.StopVideoAsync(),
                 () => CanStopVideo);
+            ToggleVideoCommand = new RelayCommand(
+                ToggleVideo,
+                () => CanToggleVideo);
             AcceptVideoUpgradeCommand = new RelayCommand(
                 () => _ = _calls.AcceptVideoUpgradeAsync(),
                 () => IsUpgradeRequested);
@@ -123,6 +130,11 @@ namespace Unison.Core.ViewModels
 
         /// <summary>Stop our outbound camera while keeping the call.</summary>
         public ICommand StopVideoCommand { get; }
+
+        /// <summary>
+        /// Ring: answer-with-camera toggle. Live call: upgrade / stop / enable camera.
+        /// </summary>
+        public ICommand ToggleVideoCommand { get; }
 
         public ICommand AcceptVideoUpgradeCommand { get; }
 
@@ -170,6 +182,12 @@ namespace Unison.Core.ViewModels
 
         public bool IsVideo => _call != null && _call.IsVideo;
 
+        /// <summary>Top brand line — voice vs video (WhatsApp Legacy chrome).</summary>
+        public string BrandText =>
+            IsVideo
+                ? Label("CallScreen_BrandVideo", "WHATSAPP VIDEO CALL")
+                : Label("CallScreen_Brand", "WHATSAPP CALL");
+
         public bool ShowsRemoteVideo => _call != null && _call.ShowsRemoteVideo;
 
         public bool IsSendingVideo => _call != null && _call.IsSendingVideo;
@@ -179,6 +197,13 @@ namespace Unison.Core.ViewModels
         public bool IsUpgradeRequested => _call != null && _call.IsUpgradeRequested;
 
         public int PeerVideoOrientation => _call != null ? _call.PeerVideoOrientation : 0;
+
+        /// <summary>
+        /// True when RTP or a video stanza set <see cref="PeerVideoOrientation"/>.
+        /// False → remote surface may apply the landscape-buffer −90° fallback.
+        /// </summary>
+        public bool HasExplicitPeerVideoOrientation =>
+            _call != null && _call.HasExplicitPeerVideoOrientation;
 
         /// <summary>Upgrade button: live audio call without our camera / pending request.</summary>
         public bool CanUpgradeToVideo =>
@@ -190,6 +215,31 @@ namespace Unison.Core.ViewModels
 
         public bool CanStopVideo =>
             CanUseMediaControls && _call != null && _call.IsSendingVideo;
+
+        /// <summary>Ringing video offer — camera toggle beside reply-with-message.</summary>
+        public bool ShowRingVideoToggle => IsRinging && IsVideo;
+
+        /// <summary>
+        /// Connected video with our camera and/or peer frames — fullscreen stage +
+        /// auto-hiding chrome (brand + dock overlay).
+        /// </summary>
+        public bool UsesFullscreenVideoChrome =>
+            !IsRinging && (IsSendingVideo || ShowsRemoteVideo);
+
+        /// <summary>One-way for the ring / dock video <c>ToggleButton</c>.</summary>
+        public bool IsVideoToggleOn => IsSendingVideo;
+
+        /// <summary>Ativar vídeo / Desativar vídeo on the ring toggle.</summary>
+        public string VideoToggleLabel =>
+            IsVideoToggleOn
+                ? Label("CallScreen_DisableVideo", "Disable video")
+                : Label("CallScreen_EnableVideo", "Enable video");
+
+        public bool CanToggleVideo =>
+            ShowRingVideoToggle ||
+            CanUpgradeToVideo ||
+            CanStopVideo ||
+            (CanUseMediaControls && IsVideo && !IsUpgradePending && !IsUpgradeRequested);
 
         public string StatusText
         {
@@ -232,12 +282,17 @@ namespace Unison.Core.ViewModels
                 return;
             }
 
+            bool video = call.IsVideo;
             StatusText = CallScreenStatusText.For(
                 call.Phase,
                 call.ConnectedAtUtc,
                 _utcNow(),
-                Label("CallScreen_Dialing", "DIALING..."),
-                Label("CallScreen_Receiving", "RECEIVING CALL..."),
+                video
+                    ? Label("CallScreen_DialingVideo", "DIALING VIDEO...")
+                    : Label("CallScreen_Dialing", "DIALING..."),
+                video
+                    ? Label("CallScreen_ReceivingVideo", "RECEIVING VIDEO CALL...")
+                    : Label("CallScreen_Receiving", "RECEIVING CALL..."),
                 Label("CallScreen_Ended", "CALL ENDED"),
                 Label("CallScreen_Connecting", "CONNECTING..."));
         }
@@ -288,6 +343,7 @@ namespace Unison.Core.ViewModels
 
         private void Apply(ActiveCallSnapshot call)
         {
+            ActiveCallPhase? previousPhase = _call?.Phase;
             bool peerChanged = call == null || _call == null ||
                                !string.Equals(call.PeerJid, _call.PeerJid, StringComparison.Ordinal);
             _call = call;
@@ -308,6 +364,7 @@ namespace Unison.Core.ViewModels
                 SyncPreferredCallRoute(call.IsSpeakerOn);
             }
 
+            SyncCallSounds(previousPhase, call);
             RefreshClock();
             OnPropertyChanged(nameof(IsOpen));
             OnPropertyChanged(nameof(IsRinging));
@@ -319,18 +376,55 @@ namespace Unison.Core.ViewModels
             OnPropertyChanged(nameof(IsSpeakerOn));
             OnPropertyChanged(nameof(IsBluetoothOn));
             OnPropertyChanged(nameof(IsVideo));
+            OnPropertyChanged(nameof(BrandText));
             OnPropertyChanged(nameof(ShowsRemoteVideo));
             OnPropertyChanged(nameof(IsSendingVideo));
             OnPropertyChanged(nameof(IsUpgradePending));
             OnPropertyChanged(nameof(IsUpgradeRequested));
             OnPropertyChanged(nameof(PeerVideoOrientation));
+            OnPropertyChanged(nameof(HasExplicitPeerVideoOrientation));
             OnPropertyChanged(nameof(CanUpgradeToVideo));
             OnPropertyChanged(nameof(CanStopVideo));
+            OnPropertyChanged(nameof(ShowRingVideoToggle));
+            OnPropertyChanged(nameof(UsesFullscreenVideoChrome));
+            OnPropertyChanged(nameof(IsVideoToggleOn));
+            OnPropertyChanged(nameof(VideoToggleLabel));
+            OnPropertyChanged(nameof(CanToggleVideo));
             (PipCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (UpgradeToVideoCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (StopVideoCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (ToggleVideoCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (AcceptVideoUpgradeCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (RejectVideoUpgradeCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        }
+
+        private void ToggleVideo()
+        {
+            if (ShowRingVideoToggle)
+            {
+                _calls.SetAnswerWithVideo(!IsSendingVideo);
+                _call = _calls.ActiveCall;
+                OnPropertyChanged(nameof(IsSendingVideo));
+                OnPropertyChanged(nameof(IsVideoToggleOn));
+                return;
+            }
+
+            if (CanStopVideo)
+            {
+                _ = _calls.StopVideoAsync();
+                return;
+            }
+
+            if (CanUpgradeToVideo)
+            {
+                _ = _calls.RequestVideoUpgradeAsync();
+                return;
+            }
+
+            if (CanUseMediaControls && IsVideo)
+            {
+                _ = _calls.SetVideoEnabledAsync(!IsSendingVideo);
+            }
         }
 
         private void SyncPreferredCallRoute(bool speakerOn)
@@ -371,21 +465,55 @@ namespace Unison.Core.ViewModels
                 return;
             }
 
-            string digits = _contacts?.TryResolvePhone(peerJid);
+            // Calls often arrive as @lid — resolve to the PN side before reading a phone.
+            string phoneLookup = ResolvePhoneLookupJid(peerJid);
+            string digits = _contacts?.TryResolvePhone(phoneLookup);
+            if (string.IsNullOrWhiteSpace(digits) &&
+                !string.Equals(phoneLookup, peerJid, StringComparison.OrdinalIgnoreCase))
+            {
+                digits = _contacts?.TryResolvePhone(peerJid);
+            }
+
+            if (string.IsNullOrWhiteSpace(digits))
+            {
+                digits = JidHelper.TryPhoneFromJid(phoneLookup);
+            }
+
             if (string.IsNullOrWhiteSpace(digits))
             {
                 digits = JidHelper.TryPhoneFromJid(peerJid);
             }
 
-            string phone = string.IsNullOrWhiteSpace(digits) ? string.Empty : "+" + digits;
-            ChatItem chat = FindChatFlexible(peerJid);
+            // Never show a LID address (or LID local-part) as the phone line.
+            string phone = string.Empty;
+            if (!string.IsNullOrWhiteSpace(digits) &&
+                digits.IndexOf('@') < 0 &&
+                !JidHelper.IsLidJid(digits))
+            {
+                phone = "+" + digits;
+            }
+
+            ChatItem chat = FindChatFlexible(peerJid) ?? FindChatFlexible(phoneLookup);
             string name = chat?.Name;
             if (string.IsNullOrWhiteSpace(name) && _contacts != null)
             {
                 name = _contacts.ResolveDisplayName(peerJid, DisplayNameContext);
+                if (string.IsNullOrWhiteSpace(name) &&
+                    !string.Equals(phoneLookup, peerJid, StringComparison.OrdinalIgnoreCase))
+                {
+                    name = _contacts.ResolveDisplayName(phoneLookup, DisplayNameContext);
+                }
             }
 
-            DisplayName = !string.IsNullOrWhiteSpace(name) ? name : (phone.Length > 0 ? phone : peerJid);
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                name = phone.Length > 0 ? phone : null;
+            }
+
+            // Prefer empty over flashing xxx@lid under the title.
+            DisplayName = !string.IsNullOrWhiteSpace(name)
+                ? name
+                : (JidHelper.IsLidJid(peerJid) ? string.Empty : peerJid);
             PhoneNumber = phone;
             // Prefer high for the full-bleed call photo; GetAvatarUrl falls back either way.
             // Same peer on a later ring keeps the same URL — null first so the Image rebinds
@@ -399,6 +527,82 @@ namespace Unison.Core.ViewModels
             }
 
             AvatarUrl = nextAvatar;
+        }
+
+        /// <summary>
+        /// Ringtone while Dialing/Ringing; hangup cue when the call leaves the screen.
+        /// </summary>
+        private void SyncCallSounds(ActiveCallPhase? previousPhase, ActiveCallSnapshot call)
+        {
+            if (_sounds == null)
+            {
+                return;
+            }
+
+            bool shouldRing = call != null &&
+                (call.Phase == ActiveCallPhase.Dialing || call.Phase == ActiveCallPhase.Ringing);
+
+            if (shouldRing)
+            {
+                if (!_ringtoneArmed)
+                {
+                    _sounds.StartCallRingtone();
+                    _ringtoneArmed = true;
+                }
+
+                return;
+            }
+
+            if (_ringtoneArmed)
+            {
+                _sounds.StopCallRingtone();
+                _ringtoneArmed = false;
+            }
+
+            bool wasLive = previousPhase == ActiveCallPhase.Dialing ||
+                previousPhase == ActiveCallPhase.Ringing ||
+                previousPhase == ActiveCallPhase.Connecting ||
+                previousPhase == ActiveCallPhase.Active;
+            bool ended = call == null || call.Phase == ActiveCallPhase.Ended;
+            if (wasLive && ended)
+            {
+                _sounds.PlayCallHangup();
+            }
+        }
+
+        /// <summary>
+        /// Prefer the phone-number JID when the peer arrives as @lid (alias / canonical).
+        /// </summary>
+        private string ResolvePhoneLookupJid(string peerJid)
+        {
+            if (_jids == null || string.IsNullOrWhiteSpace(peerJid))
+            {
+                return peerJid;
+            }
+
+            string canonical = _jids.GetCanonicalJid(peerJid);
+            string lookup = !string.IsNullOrWhiteSpace(canonical) ? canonical : peerJid;
+            if (JidHelper.IsPhoneJid(lookup))
+            {
+                return lookup;
+            }
+
+            string alias;
+            if (_jids.TryGetAlias(lookup, out alias) &&
+                !string.IsNullOrWhiteSpace(alias) &&
+                JidHelper.IsPhoneJid(alias))
+            {
+                return alias;
+            }
+
+            if (_jids.TryGetAlias(peerJid, out alias) &&
+                !string.IsNullOrWhiteSpace(alias) &&
+                JidHelper.IsPhoneJid(alias))
+            {
+                return alias;
+            }
+
+            return lookup;
         }
 
         private ChatItem FindChatFlexible(string jid)

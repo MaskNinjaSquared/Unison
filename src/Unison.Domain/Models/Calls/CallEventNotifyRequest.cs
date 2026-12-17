@@ -71,6 +71,9 @@ namespace Unison.Core.Models
         /// <summary>Peer orientation from a video stanza (0..3).</summary>
         public int VideoOrientation { get; set; }
 
+        /// <summary>True when the video stanza carried <c>device_orientation</c>.</summary>
+        public bool HasVideoOrientation { get; set; }
+
         /// <summary><c>dec</c> on a mid-call video stanza.</summary>
         public string VideoDec { get; set; }
     }

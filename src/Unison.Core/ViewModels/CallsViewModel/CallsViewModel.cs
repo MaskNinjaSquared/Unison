@@ -49,6 +49,7 @@ namespace Unison.Core.ViewModels
         private bool _hasFavorites;
         private bool _hasRecents;
         private bool _isCallDetailsOpen;
+        private bool _videoFilterActive;
         private CallDetailsSubject _selectedSubject;
 
         public CallsViewModel(
@@ -88,6 +89,7 @@ namespace Unison.Core.ViewModels
             OpenChatCommand = new RelayCommand(OpenSelectedChat, CanOpenSelectedChat);
             CallFavoriteVoiceCommand = new RelayCommand<CallFavoriteItem>(
                 item => _ = CallFavoriteVoiceAsync(item));
+            ToggleVideoFilterCommand = new RelayCommand(ToggleVideoFilter);
 
             _chatState.Chats.CollectionChanged += OnChatsCollectionChanged;
             _chats.FavoritesMembershipChanged += OnFavoritesMembershipChanged;
@@ -324,6 +326,25 @@ namespace Unison.Core.ViewModels
         /// <summary>Favourites voice button → call-back confirm dialog (hide only).</summary>
         public ICommand CallFavoriteVoiceCommand { get; }
 
+        /// <summary>Recents filter: only rows with <see cref="CallRecentItem.IsVideo"/>.</summary>
+        public ICommand ToggleVideoFilterCommand { get; }
+
+        /// <summary>When true, Recents shows video calls only.</summary>
+        public bool VideoFilterActive
+        {
+            get => _videoFilterActive;
+            private set
+            {
+                if (_videoFilterActive == value)
+                {
+                    return;
+                }
+
+                _videoFilterActive = value;
+                OnPropertyChanged(nameof(VideoFilterActive));
+            }
+        }
+
         public string DirectionLabel(CallDirection direction)
         {
             switch (direction)
@@ -507,10 +528,21 @@ namespace Unison.Core.ViewModels
                     row.DirectionGlyph = CallDirectionGlyphs.For(row.Direction, row.IsVideo);
                 }
 
+                if (_videoFilterActive && !row.IsVideo)
+                {
+                    continue;
+                }
+
                 enriched.Add(row);
             }
 
             Recents = new ObservableCollection<CallRecentItem>(enriched);
+        }
+
+        private void ToggleVideoFilter()
+        {
+            VideoFilterActive = !VideoFilterActive;
+            RebuildRecents();
         }
 
         private void EnrichRecentIdentity(CallRecentItem row)

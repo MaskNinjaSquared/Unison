@@ -28,12 +28,21 @@ namespace Unison.Voip.Null
 
         public CallOfferWireResult LastOffer { get; private set; }
 
+        public bool LastOfferWasVideo { get; private set; }
+
         public Task<CallOfferWireResult> OfferAudioAsync(
             string peerJid,
+            CancellationToken cancellationToken) =>
+            OfferCallAsync(peerJid, isVideo: false, cancellationToken);
+
+        public Task<CallOfferWireResult> OfferCallAsync(
+            string peerJid,
+            bool isVideo,
             CancellationToken cancellationToken)
         {
             OfferCount++;
             LastToJid = peerJid;
+            LastOfferWasVideo = isVideo;
             LastOffer = new CallOfferWireResult
             {
                 CallId = "test-call",

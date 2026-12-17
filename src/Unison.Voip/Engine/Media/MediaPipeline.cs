@@ -94,21 +94,47 @@ namespace Unison.Voip.Engine.Media
             lock (_sendGate)
             {
                 RtpHeader header = _stream.NextPacket(payload, false);
-                uint roc = _sendRoc.Advance(header.SequenceNumber);
-                byte[] head = RtpPacket.EncodeRtpHeader(header);
-                byte[] encrypted = E2eSrtp.CryptPayload(_sendKeys, header.Ssrc, header.SequenceNumber, roc, payload);
-                var packet = new byte[head.Length + encrypted.Length];
-                Buffer.BlockCopy(head, 0, packet, 0, head.Length);
-                Buffer.BlockCopy(encrypted, 0, packet, head.Length, encrypted.Length);
-                PacketsSent++;
-                unchecked
-                {
-                    _octetsSent += (uint)payload.Length;
-                }
-
-                _lastRtpTimestamp = header.Timestamp;
-                return Warp.AppendWarpMiTag(_sendKeys.AuthKey, packet, roc, Warp.WarpMiTagLen);
+                return ProtectRtpLocked(header, payload);
             }
+        }
+
+        /// <summary>
+        /// meowcaller ProtectRTP — E2E-SRTP + WARP for a caller-built header (video PT-97).
+        /// </summary>
+        public byte[] ProtectRtp(RtpHeader header, byte[] payload)
+        {
+            if (header == null)
+            {
+                throw new ArgumentNullException(nameof(header));
+            }
+
+            if (payload == null)
+            {
+                throw new ArgumentNullException(nameof(payload));
+            }
+
+            lock (_sendGate)
+            {
+                return ProtectRtpLocked(header, payload);
+            }
+        }
+
+        private byte[] ProtectRtpLocked(RtpHeader header, byte[] payload)
+        {
+            uint roc = _sendRoc.Advance(header.SequenceNumber);
+            byte[] head = RtpPacket.EncodeRtpHeader(header);
+            byte[] encrypted = E2eSrtp.CryptPayload(_sendKeys, header.Ssrc, header.SequenceNumber, roc, payload);
+            var packet = new byte[head.Length + encrypted.Length];
+            Buffer.BlockCopy(head, 0, packet, 0, head.Length);
+            Buffer.BlockCopy(encrypted, 0, packet, head.Length, encrypted.Length);
+            PacketsSent++;
+            unchecked
+            {
+                _octetsSent += (uint)payload.Length;
+            }
+
+            _lastRtpTimestamp = header.Timestamp;
+            return Warp.AppendWarpMiTag(_sendKeys.AuthKey, packet, roc, Warp.WarpMiTagLen);
         }
 
         /// <summary>

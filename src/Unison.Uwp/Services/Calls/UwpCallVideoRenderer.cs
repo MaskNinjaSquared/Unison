@@ -11,9 +11,12 @@ using Windows.Media.Core;
 using Windows.Media.MediaProperties;
 using Windows.UI.Xaml.Controls;
 
+using Unison.Voip.Abstractions;
+
 namespace Unison.Uwp.Services.Calls
 {
-    public sealed class UwpCallVideoRenderer : IDisposable
+    /// <summary>Host video sink — peer Annex-B → MediaStreamSource → MediaElement.</summary>
+    public sealed class UwpCallVideoRenderer : ICallVideoSink
     {
         private readonly object _gate = new object();
         private readonly Queue<VideoFrame> _queue = new Queue<VideoFrame>();
@@ -26,7 +29,17 @@ namespace Unison.Uwp.Services.Calls
         private int _width;
         private int _height;
         private bool _opened;
+        private bool _opening;
         private bool _disposed;
+        private long _firstFrameTicks = -1;
+        private Action<string> _log;
+
+        /// <summary>Optional diagnostics sink (call journal).</summary>
+        public Action<string> Log
+        {
+            get => _log;
+            set => _log = value;
+        }
 
         private sealed class VideoFrame
         {
@@ -48,19 +61,29 @@ namespace Unison.Uwp.Services.Calls
             }
         }
 
+        /// <summary>Call on the element's UI thread (presenter host detach).</summary>
         public void Detach()
         {
             lock (_gate)
             {
                 if (_element != null)
                 {
-                    _element.Source = null;
+                    try
+                    {
+                        _element.Source = null;
+                    }
+                    catch
+                    {
+                    }
                 }
 
                 _element = null;
                 TeardownSourceLocked();
             }
         }
+
+        public void WriteAccessUnit(byte[] annexB, int? rotationTurns = null) =>
+            PushAccessUnit(annexB, 640, 480, TimeSpan.FromMilliseconds(66));
 
         /// <summary>
         /// Enqueue one Annex-B access unit. Opens the MediaStreamSource on the
@@ -83,11 +106,19 @@ namespace Unison.Uwp.Services.Calls
                 height = 480;
             }
 
+            MediaElement openOn = null;
             lock (_gate)
             {
-                if (!_opened)
+                if (!_opened && !_opening)
                 {
-                    OpenLocked(width, height);
+                    // Wait for an IDR so the decoder gets SPS/PPS first.
+                    if (!IsIdr(annexB) || _element == null)
+                    {
+                        return;
+                    }
+
+                    _opening = true;
+                    openOn = _element;
                 }
 
                 if (_queue.Count >= MaxQueuedFrames)
@@ -95,13 +126,66 @@ namespace Unison.Uwp.Services.Calls
                     _queue.Clear();
                 }
 
+                long now = DateTime.UtcNow.Ticks;
+                if (_firstFrameTicks < 0)
+                {
+                    _firstFrameTicks = now;
+                }
+
                 _queue.Enqueue(new VideoFrame
                 {
                     AnnexB = annexB,
-                    Timestamp = TimeSpan.FromTicks(Environment.TickCount * 10000L),
+                    Timestamp = TimeSpan.FromTicks(now - _firstFrameTicks),
                     Duration = duration.Ticks > 0 ? duration : TimeSpan.FromMilliseconds(66)
                 });
-                TryFulfillLocked();
+
+                if (_opened)
+                {
+                    TryFulfillLocked();
+                }
+            }
+
+            if (openOn != null)
+            {
+                // SetMediaStreamSource is UI-affine (RPC_E_WRONG_THREAD from the relay thread).
+                _ = openOn.Dispatcher.RunAsync(
+                    Windows.UI.Core.CoreDispatcherPriority.Normal,
+                    () => OpenOnUi(openOn, width, height));
+            }
+        }
+
+        private void OpenOnUi(MediaElement element, int width, int height)
+        {
+            lock (_gate)
+            {
+                _opening = false;
+                if (_disposed || !ReferenceEquals(element, _element) || _opened)
+                {
+                    return;
+                }
+
+                try
+                {
+                    OpenLocked(width, height);
+                    Note("renderer opened " + width + "x" + height);
+                    TryFulfillLocked();
+                }
+                catch (Exception ex)
+                {
+                    Note("renderer open failed — " + ex.GetType().Name + ": " + ex.Message);
+                    TeardownSourceLocked();
+                }
+            }
+        }
+
+        private void Note(string line)
+        {
+            try
+            {
+                _log?.Invoke(line);
+            }
+            catch
+            {
             }
         }
 
@@ -151,6 +235,8 @@ namespace Unison.Uwp.Services.Calls
             CompleteDeferralLocked();
             _queue.Clear();
             _opened = false;
+            _opening = false;
+            _firstFrameTicks = -1;
         }
 
         private void OnStarting(MediaStreamSource sender, MediaStreamSourceStartingEventArgs args)

@@ -2176,7 +2176,13 @@ namespace Unison.WhatsAppClient.Messages
                 Kind = ChatMessageKind.Location,
                 Timestamp = DateTime.UtcNow,
                 Status = ChatMessage.StatusPending,
-                Content = MediaPreviewTag.ForLocation(location.Name, location.Address)
+                Content = MediaPreviewTag.ForLocation(location.Name, location.Address),
+                LocationLatitude = location.Latitude,
+                LocationLongitude = location.Longitude,
+                HasLocationCoordinates = true,
+                LocationAddress = string.IsNullOrWhiteSpace(location.Address)
+                    ? null
+                    : location.Address.Trim()
             };
 
             AcceptOutgoingTimeline(canonical, bubble);
@@ -5440,11 +5446,20 @@ namespace Unison.WhatsAppClient.Messages
                     answeredHere);
                 callEvent.Kind = kind;
 
+                // Local join clock is ground truth when we answered here — wire duration
+                // is sometimes milliseconds and would render as hours for a short call.
                 int durationSeconds = callEvent.DurationSeconds;
-                if (durationSeconds <= 0 && answeredHere && calls != null)
+                if (answeredHere && calls != null)
                 {
-                    durationSeconds = calls.GetJoinedDurationSeconds(callEvent.CallId);
+                    int localSeconds = calls.GetJoinedDurationSeconds(callEvent.CallId);
+                    if (localSeconds > 0)
+                    {
+                        durationSeconds = localSeconds;
+                    }
                 }
+
+                durationSeconds = Unison.Core.Helpers.Calls.CallWireMetrics.NormalizeDurationSeconds(
+                    durationSeconds);
 
                 ChatItem existingChat = FindExistingDirectChat(chatJid);
                 RaiseCallAlertIfNeeded(callEvent, chatJid, effectiveCallerIsSelf, existingChat);
@@ -5459,7 +5474,11 @@ namespace Unison.WhatsAppClient.Messages
                     effectiveCallerIsSelf,
                     localIsInbound);
 
-                string category = ResolveCallHistoryCategoryLabel(kind, direction, durationSeconds);
+                string category = ResolveCallHistoryCategoryLabel(
+                    kind,
+                    direction,
+                    durationSeconds,
+                    effectiveCallerIsSelf);
                 string timeLabel = FormatCallTimestampLabel(stamp);
 
                 if (_callLog != null)
@@ -5496,9 +5515,12 @@ namespace Unison.WhatsAppClient.Messages
                 string content = Unison.Core.Helpers.Calls.CallEventChromeMap.ResolveContent(
                     kind,
                     callEvent.IsVideo,
+                    effectiveCallerIsSelf,
                     _strings);
                 string title = Unison.Core.Helpers.Calls.CallEventChromeMap.ResolveTitle(
+                    kind,
                     callEvent.IsVideo,
+                    effectiveCallerIsSelf,
                     _strings);
                 string subtitle = Unison.Core.Helpers.Calls.CallEventChromeMap.ResolveSubtitle(
                     kind,
@@ -5645,10 +5667,11 @@ namespace Unison.WhatsAppClient.Messages
             {
                 if (isVideo)
                 {
+                    // V2: answer in-app (old Notification_IncomingVideoCallBody kept for rollback).
                     return _strings?.Get(
-                               "Notification_IncomingVideoCallBody",
-                               "Video call — answer on your phone")
-                           ?? "Video call — answer on your phone";
+                               "Notification_IncomingVideoCallBodyV2",
+                               "Video call")
+                           ?? "Video call";
                 }
 
                 return _strings?.Get(
@@ -5713,7 +5736,8 @@ namespace Unison.WhatsAppClient.Messages
         private string ResolveCallHistoryCategoryLabel(
             CallEventChromeKind kind,
             CallDirection direction,
-            int durationSeconds)
+            int durationSeconds,
+            bool isOutgoing)
         {
             if (kind == CallEventChromeKind.AnsweredElsewhere)
             {
@@ -5721,6 +5745,13 @@ namespace Unison.WhatsAppClient.Messages
                            "Message_CallAnsweredElsewhere",
                            "Answered on another device")
                        ?? "Answered on another device";
+            }
+
+            if (kind == CallEventChromeKind.Missed)
+            {
+                return isOutgoing
+                    ? (_strings?.Get("Calls_Unanswered", "Unanswered") ?? "Unanswered")
+                    : (_strings?.Get("Calls_Missed", "Missed") ?? "Missed");
             }
 
             if (kind == CallEventChromeKind.Completed && durationSeconds > 0)
@@ -5741,7 +5772,7 @@ namespace Unison.WhatsAppClient.Messages
         {
             try
             {
-                return utc.ToLocalTime().ToString("t");
+                return Unison.Core.Mappers.WhatsAppMapper.FormatLocalTime(utc);
             }
             catch
             {
