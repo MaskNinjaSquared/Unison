@@ -848,6 +848,7 @@
                     <controls:ChatComposerInput Grid.Column="2" x:Name="MessageInput" x:Uid="ChatDetail_MessageInput"
                              PlaceholderText="Type a message"
                              BoundText="{Binding MessageText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             BoundWireText="{Binding MessageWireText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                              Margin="8,0"
                              MinHeight="40"
                              MaxHeight="192"

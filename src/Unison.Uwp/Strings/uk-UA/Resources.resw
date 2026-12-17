@@ -431,6 +431,27 @@
   <data name="ChatDetail_CopyMessage" xml:space="preserve">
     <value>Копіювати</value>
   </data>
+  <data name="Composer_Cut" xml:space="preserve">
+    <value>Вирізати</value>
+  </data>
+  <data name="Composer_Copy" xml:space="preserve">
+    <value>Копіювати</value>
+  </data>
+  <data name="Composer_Paste" xml:space="preserve">
+    <value>Вставити</value>
+  </data>
+  <data name="Composer_Bold" xml:space="preserve">
+    <value>Жирний</value>
+  </data>
+  <data name="Composer_Italic" xml:space="preserve">
+    <value>Курсив</value>
+  </data>
+  <data name="Composer_Strike" xml:space="preserve">
+    <value>Закреслений</value>
+  </data>
+  <data name="Composer_Mono" xml:space="preserve">
+    <value>Моноширинний</value>
+  </data>
   <data name="ChatDetail_ReplyMessage" xml:space="preserve">
     <value>Відповісти</value>
   </data>

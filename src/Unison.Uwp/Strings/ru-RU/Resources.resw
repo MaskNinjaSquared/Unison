@@ -372,6 +372,27 @@
   <data name="ChatDetail_CopyMessage" xml:space="preserve">
     <value>Копировать</value>
   </data>
+  <data name="Composer_Cut" xml:space="preserve">
+    <value>Вырезать</value>
+  </data>
+  <data name="Composer_Copy" xml:space="preserve">
+    <value>Копировать</value>
+  </data>
+  <data name="Composer_Paste" xml:space="preserve">
+    <value>Вставить</value>
+  </data>
+  <data name="Composer_Bold" xml:space="preserve">
+    <value>Полужирный</value>
+  </data>
+  <data name="Composer_Italic" xml:space="preserve">
+    <value>Курсив</value>
+  </data>
+  <data name="Composer_Strike" xml:space="preserve">
+    <value>Зачёркнутый</value>
+  </data>
+  <data name="Composer_Mono" xml:space="preserve">
+    <value>Моноширинный</value>
+  </data>
   <data name="ChatDetail_ReplyMessage" xml:space="preserve">
     <value>Ответить</value>
   </data>

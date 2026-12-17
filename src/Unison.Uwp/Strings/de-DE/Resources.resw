@@ -431,6 +431,27 @@ Nach der Diagnose deaktivieren: Wenn es aktiviert bleibt, wird die App langsamer
   <data name="ChatDetail_CopyMessage" xml:space="preserve">
     <value>Kopieren</value>
   </data>
+  <data name="Composer_Cut" xml:space="preserve">
+    <value>Ausschneiden</value>
+  </data>
+  <data name="Composer_Copy" xml:space="preserve">
+    <value>Kopieren</value>
+  </data>
+  <data name="Composer_Paste" xml:space="preserve">
+    <value>Einfügen</value>
+  </data>
+  <data name="Composer_Bold" xml:space="preserve">
+    <value>Fett</value>
+  </data>
+  <data name="Composer_Italic" xml:space="preserve">
+    <value>Kursiv</value>
+  </data>
+  <data name="Composer_Strike" xml:space="preserve">
+    <value>Durchgestrichen</value>
+  </data>
+  <data name="Composer_Mono" xml:space="preserve">
+    <value>Monospace</value>
+  </data>
   <data name="ChatDetail_ReplyMessage" xml:space="preserve">
     <value>Antworten</value>
   </data>

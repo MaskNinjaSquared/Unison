@@ -372,6 +372,27 @@ Desactívalo tras el diagnóstico: mantenerlo activo ralentiza la aplicación.</
   <data name="ChatDetail_CopyMessage" xml:space="preserve">
     <value>Copiar</value>
   </data>
+  <data name="Composer_Cut" xml:space="preserve">
+    <value>Cortar</value>
+  </data>
+  <data name="Composer_Copy" xml:space="preserve">
+    <value>Copiar</value>
+  </data>
+  <data name="Composer_Paste" xml:space="preserve">
+    <value>Pegar</value>
+  </data>
+  <data name="Composer_Bold" xml:space="preserve">
+    <value>Negrita</value>
+  </data>
+  <data name="Composer_Italic" xml:space="preserve">
+    <value>Cursiva</value>
+  </data>
+  <data name="Composer_Strike" xml:space="preserve">
+    <value>Tachado</value>
+  </data>
+  <data name="Composer_Mono" xml:space="preserve">
+    <value>Monoespaciado</value>
+  </data>
   <data name="ChatDetail_ReplyMessage" xml:space="preserve">
     <value>Responder</value>
   </data>

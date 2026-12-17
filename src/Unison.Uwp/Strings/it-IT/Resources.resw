@@ -413,6 +413,27 @@ Disabilita dopo la diagnosi: lasciarlo attivo rallenta l'app.</value>
   <data name="ChatDetail_CopyMessage" xml:space="preserve">
     <value>Copia</value>
   </data>
+  <data name="Composer_Cut" xml:space="preserve">
+    <value>Taglia</value>
+  </data>
+  <data name="Composer_Copy" xml:space="preserve">
+    <value>Copia</value>
+  </data>
+  <data name="Composer_Paste" xml:space="preserve">
+    <value>Incolla</value>
+  </data>
+  <data name="Composer_Bold" xml:space="preserve">
+    <value>Grassetto</value>
+  </data>
+  <data name="Composer_Italic" xml:space="preserve">
+    <value>Corsivo</value>
+  </data>
+  <data name="Composer_Strike" xml:space="preserve">
+    <value>Barrato</value>
+  </data>
+  <data name="Composer_Mono" xml:space="preserve">
+    <value>Monospazio</value>
+  </data>
   <data name="ChatDetail_ReplyMessage" xml:space="preserve">
     <value>Rispondi</value>
   </data>

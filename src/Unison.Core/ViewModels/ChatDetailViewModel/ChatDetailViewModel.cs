@@ -122,6 +122,7 @@ namespace Unison.Core.ViewModels
 
         private ChatItem _activeChat;
         private string _messageText;
+        private string _messageWireText = string.Empty;
         private bool _isSending;
         private VoiceRecordingState _voiceRecordingState = VoiceRecordingState.Pristine;
         private bool _isViewOnceVoice;
@@ -595,7 +596,24 @@ namespace Unison.Core.ViewModels
                     return;
                 }
 
-                string shown = _mentions.SetText(value);
+                string incoming = value ?? string.Empty;
+                string display = WhatsAppInlineMarkup.ToPlain(incoming);
+                // Edit / draft restore may push markup; keep it for send while the field shows plain.
+                if (string.IsNullOrEmpty(incoming))
+                {
+                    if (!string.IsNullOrEmpty(_messageWireText))
+                    {
+                        _messageWireText = string.Empty;
+                        OnPropertyChanged(nameof(MessageWireText));
+                    }
+                }
+                else if (!string.Equals(display, incoming, StringComparison.Ordinal))
+                {
+                    _messageWireText = incoming;
+                    OnPropertyChanged(nameof(MessageWireText));
+                }
+
+                string shown = _mentions.SetText(display);
                 Set(ref _messageText, shown);
                 if (!string.Equals(shown, value, StringComparison.Ordinal))
                 {
@@ -604,6 +622,16 @@ namespace Unison.Core.ViewModels
 
                 RaiseSendMessageCanExecuteChanged();
             }
+        }
+
+        /// <summary>
+        /// Composer text with WhatsApp markers (<c>*bold*</c>…). The RichEdit shows styles only;
+        /// this string is what <see cref="SendMessageAsync"/> puts on the wire.
+        /// </summary>
+        public string MessageWireText
+        {
+            get => _messageWireText ?? string.Empty;
+            set => Set(ref _messageWireText, value ?? string.Empty);
         }
 
         private readonly ComposerMentionDraft _mentions = new ComposerMentionDraft();

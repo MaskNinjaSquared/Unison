@@ -19,7 +19,9 @@ namespace Unison.Core.Helpers
         Bold = 1,
         Italic = 2,
         Strike = 4,
-        Mono = 8
+        Mono = 8,
+        /// <summary>A marker character itself (* _ ~ ```) — composer fades these.</summary>
+        Marker = 16
     }
 
     public sealed class WhatsAppInlineMarkupSpan
@@ -40,14 +42,28 @@ namespace Unison.Core.Helpers
 
     public sealed class WhatsAppInlineMarkupResult
     {
-        public WhatsAppInlineMarkupResult(string displayText, IReadOnlyList<WhatsAppInlineMarkupSpan> spans)
+        public WhatsAppInlineMarkupResult(
+            string displayText,
+            IReadOnlyList<WhatsAppInlineMarkupSpan> spans,
+            WhatsAppInlineMarkupFlags[] displayFlags = null,
+            int[] displayToSource = null)
         {
             DisplayText = displayText ?? string.Empty;
             Spans = spans ?? Array.Empty<WhatsAppInlineMarkupSpan>();
+            DisplayFlags = displayFlags ?? Array.Empty<WhatsAppInlineMarkupFlags>();
+            DisplayToSource = displayToSource ?? Array.Empty<int>();
         }
 
         public string DisplayText { get; }
         public IReadOnlyList<WhatsAppInlineMarkupSpan> Spans { get; }
+
+        /// <summary>Per display-character style flags (markers already stripped).</summary>
+        public WhatsAppInlineMarkupFlags[] DisplayFlags { get; }
+
+        /// <summary>
+        /// Source index for each display character — used to rewrite mentions inside markup.
+        /// </summary>
+        public int[] DisplayToSource { get; }
     }
 
     /// <summary>
@@ -72,6 +88,22 @@ namespace Unison.Core.Helpers
             return Parse(source).DisplayText;
         }
 
+        /// <summary>
+        /// Per-source-character style flags (composer preview). Content carries Bold/Italic/…
+        /// marker glyphs carry <see cref="WhatsAppInlineMarkupFlags.Marker"/>.
+        /// </summary>
+        public static WhatsAppInlineMarkupFlags[] GetSourceFlags(string source)
+        {
+            if (string.IsNullOrEmpty(source))
+            {
+                return Array.Empty<WhatsAppInlineMarkupFlags>();
+            }
+
+            var parser = new Parser(source, trackSource: true);
+            parser.Run();
+            return parser.SourceFlags;
+        }
+
         private sealed class Parser
         {
             private readonly string _source;
@@ -80,13 +112,16 @@ namespace Unison.Core.Helpers
             private readonly List<int>[] _closings;
             private readonly System.Text.StringBuilder _out = new System.Text.StringBuilder();
             private readonly List<WhatsAppInlineMarkupFlags> _formats = new List<WhatsAppInlineMarkupFlags>();
+            private readonly List<int> _displayToSource = new List<int>();
+            private readonly WhatsAppInlineMarkupFlags[] _sourceFlags;
 
-            public Parser(string source)
+            public Parser(string source, bool trackSource = false)
             {
                 _source = source;
                 _inLink = new bool[source.Length];
                 _line = new int[source.Length];
                 _closings = new[] { new List<int>(), new List<int>(), new List<int>() };
+                _sourceFlags = trackSource ? new WhatsAppInlineMarkupFlags[source.Length] : null;
 
                 MarkLinkRanges();
 
@@ -110,6 +145,9 @@ namespace Unison.Core.Helpers
                     }
                 }
             }
+
+            public WhatsAppInlineMarkupFlags[] SourceFlags =>
+                _sourceFlags ?? Array.Empty<WhatsAppInlineMarkupFlags>();
 
             public WhatsAppInlineMarkupResult Run()
             {
@@ -149,7 +187,11 @@ namespace Unison.Core.Helpers
                     }
                 }
 
-                return new WhatsAppInlineMarkupResult(display, styled);
+                return new WhatsAppInlineMarkupResult(
+                    display,
+                    styled,
+                    _formats.ToArray(),
+                    _displayToSource.ToArray());
             }
 
             private void MarkLinkRanges()
@@ -184,7 +226,7 @@ namespace Unison.Core.Helpers
                         int k = i;
                         while (k < end && _inLink[k])
                         {
-                            Put(_source[k], formats);
+                            Put(k, formats);
                             k++;
                         }
 
@@ -200,7 +242,9 @@ namespace Unison.Core.Helpers
                         int close = ClosingMono(i, end);
                         if (close > 0)
                         {
+                            MarkMarkerRange(i, 3);
                             Emit(i + 3, close, formats | WhatsAppInlineMarkupFlags.Mono, markers: false);
+                            MarkMarkerRange(close, 3);
                             i = close + 3;
                             continue;
                         }
@@ -216,13 +260,15 @@ namespace Unison.Core.Helpers
                         int close = Closing(i, end);
                         if (close > 0)
                         {
+                            MarkMarkerRange(i, 1);
                             Emit(i + 1, close, formats | format, markers: true);
+                            MarkMarkerRange(close, 1);
                             i = close + 1;
                             continue;
                         }
                     }
 
-                    Put(c, formats);
+                    Put(i, formats);
                     i++;
                 }
             }
@@ -268,10 +314,29 @@ namespace Unison.Core.Helpers
                 return j >= 0 && j + 3 <= end ? j : 0;
             }
 
-            private void Put(char c, WhatsAppInlineMarkupFlags formats)
+            private void Put(int sourceIndex, WhatsAppInlineMarkupFlags formats)
             {
-                _out.Append(c);
+                _out.Append(_source[sourceIndex]);
                 _formats.Add(formats);
+                _displayToSource.Add(sourceIndex);
+                if (_sourceFlags != null)
+                {
+                    _sourceFlags[sourceIndex] = formats;
+                }
+            }
+
+            private void MarkMarkerRange(int begin, int length)
+            {
+                if (_sourceFlags == null)
+                {
+                    return;
+                }
+
+                int end = Math.Min(_source.Length, begin + length);
+                for (int k = begin; k < end; k++)
+                {
+                    _sourceFlags[k] = WhatsAppInlineMarkupFlags.Marker;
+                }
             }
 
             private static WhatsAppInlineMarkupFlags MarkerFormat(char c)

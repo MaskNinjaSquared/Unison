@@ -63,5 +63,17 @@ namespace Unison.Core.Tests.Helpers
             Assert.Equal(string.Empty, WhatsAppInlineMarkup.Parse(null).DisplayText);
             Assert.Equal(string.Empty, WhatsAppInlineMarkup.Parse(string.Empty).DisplayText);
         }
+
+        [Fact]
+        public void Source_flags_mark_content_and_markers()
+        {
+            WhatsAppInlineMarkupFlags[] flags = WhatsAppInlineMarkup.GetSourceFlags("*bold*");
+
+            Assert.Equal(6, flags.Length);
+            Assert.Equal(WhatsAppInlineMarkupFlags.Marker, flags[0]);
+            Assert.Equal(WhatsAppInlineMarkupFlags.Bold, flags[1]);
+            Assert.Equal(WhatsAppInlineMarkupFlags.Bold, flags[4]);
+            Assert.Equal(WhatsAppInlineMarkupFlags.Marker, flags[5]);
+        }
     }
 }

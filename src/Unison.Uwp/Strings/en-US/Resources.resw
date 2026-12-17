@@ -443,6 +443,27 @@ Disable after diagnosing: keeping it on slows the app.</value>
   <data name="ChatDetail_CopyMessage" xml:space="preserve">
     <value>Copy</value>
   </data>
+  <data name="Composer_Cut" xml:space="preserve">
+    <value>Cut</value>
+  </data>
+  <data name="Composer_Copy" xml:space="preserve">
+    <value>Copy</value>
+  </data>
+  <data name="Composer_Paste" xml:space="preserve">
+    <value>Paste</value>
+  </data>
+  <data name="Composer_Bold" xml:space="preserve">
+    <value>Bold</value>
+  </data>
+  <data name="Composer_Italic" xml:space="preserve">
+    <value>Italic</value>
+  </data>
+  <data name="Composer_Strike" xml:space="preserve">
+    <value>Strikethrough</value>
+  </data>
+  <data name="Composer_Mono" xml:space="preserve">
+    <value>Monospace</value>
+  </data>
   <data name="ChatDetail_ReplyMessage" xml:space="preserve">
     <value>Reply</value>
   </data>

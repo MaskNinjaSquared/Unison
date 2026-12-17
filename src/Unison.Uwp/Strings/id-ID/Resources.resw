@@ -431,6 +431,27 @@ Matikan setelah diagnosa: menjaga aplikasi tetap lambat.</value>
   <data name="ChatDetail_CopyMessage" xml:space="preserve">
     <value>Salin</value>
   </data>
+  <data name="Composer_Cut" xml:space="preserve">
+    <value>Potong</value>
+  </data>
+  <data name="Composer_Copy" xml:space="preserve">
+    <value>Salin</value>
+  </data>
+  <data name="Composer_Paste" xml:space="preserve">
+    <value>Tempel</value>
+  </data>
+  <data name="Composer_Bold" xml:space="preserve">
+    <value>Tebal</value>
+  </data>
+  <data name="Composer_Italic" xml:space="preserve">
+    <value>Miring</value>
+  </data>
+  <data name="Composer_Strike" xml:space="preserve">
+    <value>Coret</value>
+  </data>
+  <data name="Composer_Mono" xml:space="preserve">
+    <value>Monospace</value>
+  </data>
   <data name="ChatDetail_ReplyMessage" xml:space="preserve">
     <value>Balas</value>
   </data>

@@ -429,7 +429,28 @@ Schakel uit na diagnostiseren: het ingeschakeld laten vertraagd de app.</value>
     <value>Bericht losmaken</value>
   </data>
   <data name="ChatDetail_CopyMessage" xml:space="preserve">
-    <value>Kopi?ren</value>
+    <value>Kopiëren</value>
+  </data>
+  <data name="Composer_Cut" xml:space="preserve">
+    <value>Knippen</value>
+  </data>
+  <data name="Composer_Copy" xml:space="preserve">
+    <value>Kopiëren</value>
+  </data>
+  <data name="Composer_Paste" xml:space="preserve">
+    <value>Plakken</value>
+  </data>
+  <data name="Composer_Bold" xml:space="preserve">
+    <value>Vet</value>
+  </data>
+  <data name="Composer_Italic" xml:space="preserve">
+    <value>Cursief</value>
+  </data>
+  <data name="Composer_Strike" xml:space="preserve">
+    <value>Doorhalen</value>
+  </data>
+  <data name="Composer_Mono" xml:space="preserve">
+    <value>Monospace</value>
   </data>
   <data name="ChatDetail_ReplyMessage" xml:space="preserve">
     <value>Beantwoorden</value>

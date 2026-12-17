@@ -64,16 +64,19 @@ namespace Unison.Core.ViewModels
             }
 
             string jid = _activeChat.JID;
-            OutgoingTextMentions wire = _mentions.GetMessage();
+            OutgoingTextMentions wire = _mentions.GetMessage(_messageWireText);
             if (ComposerReply != null)
             {
                 wire.Quote = OutgoingQuote.From(ComposerReply.Model, jid);
             }
             string text = _mentions.Text;
+            string restoreWire = _messageWireText;
             IsSending = true;
             _composerHeld = true;
             _messageText = string.Empty;
+            _messageWireText = string.Empty;
             OnPropertyChanged(nameof(MessageText));
+            OnPropertyChanged(nameof(MessageWireText));
             CloseMentionMenu();
             DismissReply();
             RaiseSendMessageCanExecuteChanged();
@@ -100,13 +103,17 @@ namespace Unison.Core.ViewModels
             catch (UnisonUserException ex)
             {
                 _composerHeld = false;
+                _messageWireText = restoreWire;
                 MessageText = text;
+                OnPropertyChanged(nameof(MessageWireText));
                 await PresentUserExceptionAsync(ex, "text-fail");
             }
             catch (Exception ex)
             {
                 _composerHeld = false;
+                _messageWireText = restoreWire;
                 MessageText = text;
+                OnPropertyChanged(nameof(MessageWireText));
                 await PresentUserExceptionAsync(
                     new TextSendException("SendText failed: " + ex.Message, ex),
                     "text-fail");
@@ -126,7 +133,7 @@ namespace Unison.Core.ViewModels
         {
             ChatMessageViewModel target = _composerEdit;
             string jid = _activeChat.JID;
-            string text = _mentions.GetMessage().Text ?? string.Empty;
+            string text = _mentions.GetMessage(_messageWireText).Text ?? string.Empty;
             if (string.Equals(text.Trim(), (target.Model.Content ?? string.Empty).Trim(), StringComparison.Ordinal))
             {
                 DismissEdit();

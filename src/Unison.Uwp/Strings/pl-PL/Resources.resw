@@ -413,6 +413,27 @@ Wyłącz po zakończeniu diagnozy: pozostawienie włączonego spowalnia aplikacj
   <data name="ChatDetail_CopyMessage" xml:space="preserve">
     <value>Kopiuj</value>
   </data>
+  <data name="Composer_Cut" xml:space="preserve">
+    <value>Wytnij</value>
+  </data>
+  <data name="Composer_Copy" xml:space="preserve">
+    <value>Kopiuj</value>
+  </data>
+  <data name="Composer_Paste" xml:space="preserve">
+    <value>Wklej</value>
+  </data>
+  <data name="Composer_Bold" xml:space="preserve">
+    <value>Pogrubienie</value>
+  </data>
+  <data name="Composer_Italic" xml:space="preserve">
+    <value>Kursywa</value>
+  </data>
+  <data name="Composer_Strike" xml:space="preserve">
+    <value>Przekreślenie</value>
+  </data>
+  <data name="Composer_Mono" xml:space="preserve">
+    <value>Monospace</value>
+  </data>
   <data name="ChatDetail_ReplyMessage" xml:space="preserve">
     <value>Odpowiedz</value>
   </data>
