@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Park offline text sends and drain them on reconnect
+
+Text that exhausts the in-send retry on socket/transport miss stays pending (journal text-parked) instead of failed. On offline-replay release with a ready transport, OutgoingPendingResend drains pending from-me texts from SQLite (same message id). StaleOutgoingSweep no longer fails leftover pending on boot.
+
 ## ReconnectLifecycleOwner owns the auto-reconnect port
 
 IReconnectLifecyclePort moves from WhatsAppService to Unison.WhatsAppClient ReconnectLifecycleOwner (DI). ReconnectHost resolves it lazily. Initialize, connect, pairing stage 2 and the pairing traces stay host entry points behind delegates.

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Unison.Core.Helpers;
-using Unison.Core.Models;
+using Unison.Core.Models;
 using Unison.Core.Contracts.WhatsApp;
 
 namespace Unison.WhatsAppClient.Abstractions
@@ -129,6 +129,12 @@ namespace Unison.WhatsAppClient.Abstractions
         void RecordSendSuccess(string messageId);
 
         void RecordSendFailure(string messageId, Exception error);
+
+        /// <summary>
+        /// Soft park: the in-send retry budget ran out on a socket/transport problem.
+        /// The bubble stays pending for the reconnect drain; not a hard failure.
+        /// </summary>
+        void RecordSendParked(string messageId, Exception error);
 
         /// <summary>Surfaces the failure to whoever listens for client errors.</summary>
         void ReportError(Exception error);

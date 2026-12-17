@@ -181,7 +181,7 @@ namespace Unison.Core.Tests.Helpers
         }
 
         [Fact]
-        public async Task Socket_never_ready_fails_with_the_last_error_and_drops_nothing()
+        public async Task Socket_never_ready_keeps_pending_for_reconnect_drain()
         {
             var notReady = new InvalidOperationException("WhatsApp socket is not ready");
             _host.Outcomes.Enqueue(new OutgoingSendAttempt { Outcome = OutgoingSendAttemptOutcome.SocketNotReady, Error = notReady });
@@ -189,10 +189,55 @@ namespace Unison.Core.Tests.Helpers
 
             ChatMessageDto sent = await Create().SendAsync(Text("555@s.whatsapp.net", "hello"));
 
-            Assert.Equal(ChatMessage.StatusFailed, sent.Status);
+            Assert.Equal(ChatMessage.StatusPending, sent.Status);
             Assert.Equal(2, _host.Requests.Count);
             Assert.Empty(_host.Invalidated);
-            Assert.Same(notReady, _host.Errors[0]);
+            Assert.Empty(_host.Errors);
+            Assert.Contains("parked:3EB0ID", _host.Log);
+            Assert.Contains("persist-live:555@s.whatsapp.net:pending", _host.Log);
+        }
+
+        [Fact]
+        public async Task Exhausted_transport_failure_also_stays_pending()
+        {
+            _host.Outcomes.Enqueue(new OutgoingSendAttempt
+            {
+                Outcome = OutgoingSendAttemptOutcome.TransportFailure,
+                Error = new IOException("pipe"),
+                TransportToken = new object()
+            });
+            _host.Outcomes.Enqueue(new OutgoingSendAttempt
+            {
+                Outcome = OutgoingSendAttemptOutcome.TransportFailure,
+                Error = new IOException("pipe"),
+                TransportToken = new object()
+            });
+
+            ChatMessageDto sent = await Create().SendAsync(Text("555@s.whatsapp.net", "hello"));
+
+            Assert.Equal(ChatMessage.StatusPending, sent.Status);
+            Assert.Empty(_host.Errors);
+            Assert.Contains("parked:3EB0ID", _host.Log);
+        }
+
+        [Fact]
+        public async Task RetryPending_resends_the_same_id_and_settles_sent()
+        {
+            var bubble = new ChatMessage
+            {
+                Id = "3EB0ID",
+                Content = "hello",
+                Status = ChatMessage.StatusPending,
+                IsFromMe = true,
+                Kind = ChatMessageKind.Text
+            };
+            _host.Outcomes.Enqueue(Accepted());
+
+            ChatMessageDto sent = await Create().RetryPendingAsync("555@s.whatsapp.net", bubble);
+
+            Assert.Equal(ChatMessage.StatusSent, sent.Status);
+            Assert.Equal("3EB0ID", _host.Requests[0].MessageId);
+            Assert.DoesNotContain(_host.Log, line => line.StartsWith("accept:", StringComparison.Ordinal));
         }
 
         [Fact]
@@ -276,6 +321,12 @@ namespace Unison.Core.Tests.Helpers
             {
                 Failures.Add(error);
                 Log.Add("failure:" + messageId);
+            }
+
+            public void RecordSendParked(string messageId, Exception error)
+            {
+                Failures.Add(error);
+                Log.Add("parked:" + messageId);
             }
 
             public void ReportError(Exception error)

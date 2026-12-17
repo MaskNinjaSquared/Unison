@@ -454,6 +454,8 @@ namespace Unison.Core.Tests.Helpers
 
             public void RecordSendFailure(string messageId, Exception error) => throw new NotSupportedException();
 
+            public void RecordSendParked(string messageId, Exception error) => throw new NotSupportedException();
+
             public void ReportError(Exception error) => ReportedError = error;
         }
 

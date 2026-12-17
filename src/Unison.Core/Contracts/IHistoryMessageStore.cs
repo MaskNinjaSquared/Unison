@@ -143,6 +143,12 @@ namespace Unison.Core.Contracts
         /// <returns>Rows changed.</returns>
         Task<int> PromoteOutgoingSendStatesAsync(IReadOnlyList<KeyValuePair<string, MessageSendState>> states);
 
+        /// <summary>
+        /// From-me text rows still on <see cref="MessageSendState.Pending"/>, oldest first.
+        /// Used by the reconnect outbox drain.
+        /// </summary>
+        Task<IReadOnlyList<PendingOutgoingText>> ListPendingOutgoingTextsAsync(int limit = 200);
+
         event EventHandler<HistoryMessageChunkEventArgs> ChunkPersisted;
     }
 }

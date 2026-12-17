@@ -1747,6 +1747,59 @@ namespace Unison.Persistence
             return changed;
         }
 
+        public async Task<IReadOnlyList<PendingOutgoingText>> ListPendingOutgoingTextsAsync(int limit = 200)
+        {
+            if (limit <= 0)
+            {
+                return Array.Empty<PendingOutgoingText>();
+            }
+
+            await EnsureInitializedAsync().ConfigureAwait(false);
+            try
+            {
+                List<HistoryMessageRow> rows = await _connection.QueryAsync<HistoryMessageRow>(
+                    "SELECT ChatJid, MessageId, Body, TimestampUtc, MentionedJids, " +
+                    "QuotedMessageId, QuotedParticipantJid, QuotedBody, IsForwarded " +
+                    "FROM history_message " +
+                    "WHERE IsFromMe = 1 AND SendState = ? AND Kind = ? " +
+                    "AND MessageId IS NOT NULL AND Body IS NOT NULL AND TRIM(Body) != '' " +
+                    "ORDER BY TimestampUtc ASC LIMIT ?",
+                    (int)MessageSendState.Pending,
+                    (int)ChatPreviewKind.Text,
+                    limit).ConfigureAwait(false);
+
+                if (rows == null || rows.Count == 0)
+                {
+                    return Array.Empty<PendingOutgoingText>();
+                }
+
+                var list = new List<PendingOutgoingText>(rows.Count);
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    HistoryMessageRow row = rows[i];
+                    list.Add(new PendingOutgoingText
+                    {
+                        ChatJid = row.ChatJid,
+                        MessageId = row.MessageId,
+                        Body = row.Body,
+                        TimestampUtc = row.TimestampUtc ?? DateTime.MinValue,
+                        MentionedJidsCsv = row.MentionedJids,
+                        QuotedMessageId = row.QuotedMessageId,
+                        QuotedParticipantJid = row.QuotedParticipantJid,
+                        QuotedBody = row.QuotedBody,
+                        IsForwarded = row.IsForwarded
+                    });
+                }
+
+                return list;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[HistoryMessageStore] ListPendingOutgoingTexts failed: " + ex.Message);
+                return Array.Empty<PendingOutgoingText>();
+            }
+        }
+
         private static HistoryMessageRow ToRow(HistoryMessage model)
         {
             return new HistoryMessageRow

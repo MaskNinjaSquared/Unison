@@ -60,6 +60,7 @@ namespace Unison.WhatsAppClient.Messages
         private const int MaxActiveChatMessagesInMemory = 300;
         private readonly IChatStore _chatStore;
         private readonly OutgoingTextSend _textSend;
+        private readonly OutgoingPendingResend _pendingResend;
         private readonly OutgoingMediaSend _mediaSend;
         private readonly IMediaAvailability _availability;
         private readonly IChatCatalogPersistence _catalog;
@@ -238,6 +239,12 @@ namespace Unison.WhatsAppClient.Messages
                 NotifyChatMessagesChanged,
                 AcceptOutgoingTimeline,
                 ShowOutgoingLocalPreviewAsync);
+            _pendingResend = new OutgoingPendingResend(
+                _chatState,
+                _historyMessageStore,
+                _textSend,
+                _jids,
+                _diagnostics);
             _mediaSend = new OutgoingMediaSend(
                 _outgoingHost,
                 _jids,
@@ -335,6 +342,11 @@ namespace Unison.WhatsAppClient.Messages
             {
                 _offlineReplay.CompleteFirstOfflineRelease(settleReason);
                 drainPlaceholders = true;
+            }
+
+            if (transportReady)
+            {
+                _pendingResend.Schedule("offline-release:" + offlineCount);
             }
 
             return NotifyOfflineReplaySettledAsync(

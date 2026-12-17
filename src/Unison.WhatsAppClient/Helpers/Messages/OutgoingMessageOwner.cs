@@ -184,6 +184,19 @@ namespace Unison.WhatsAppClient.Helpers
             Debug.WriteLine($"[WhatsAppService] Message {messageId} failed before/while leaving client: {error?.Message}");
         }
 
+        public void RecordSendParked(string messageId, Exception error)
+        {
+            _diagnostics.Write(
+                "send",
+                "text-parked",
+                "messageId=" + messageId +
+                "; connected=" + IsConnected +
+                "; error=" + (error != null ? error.Message : string.Empty));
+            Debug.WriteLine(
+                "[OutgoingMessageOwner] Message " + messageId +
+                " parked pending reconnect: " + (error != null ? error.Message : string.Empty));
+        }
+
         public void ReportError(Exception error) => _events.RaiseError(error);
     }
 }
