@@ -43,9 +43,6 @@ namespace Unison.WhatsAppClient.Connection
             CancellationToken token) =>
             _quietWaits.WaitForMemoryHeadroomAsync(reason, token);
 
-        void IStartupMaintenanceHostPort.NotifyCurrentUserPhoneChanged() =>
-            OnPropertyChanged(nameof(CurrentUserPhone));
-
         // --- IConnectionSessionHostPort --------------------------------------
 
         void IConnectionSessionHostPort.StopConnectionHealthMonitor(string reason) =>
@@ -407,20 +404,7 @@ namespace Unison.WhatsAppClient.Connection
 
         public Task ClearSessionAsync() => _clearSession.RunAsync();
 
-        /// <summary>
-        /// Orchestration lives in <see cref="ConnectionResume"/>. This entry is what
-        /// App / <c>ConnectionFacade</c> still call on the client for foreground resume.
-        /// </summary>
-        public Task ResumeAsync() => _resume.RunAsync();
-
         public bool HasSharedKeyStore => _sharedKeyStore != null;
-
-        /// <summary>
-        /// Orchestration lives in <see cref="ConnectionBrokerTransfer"/>. Answers true
-        /// only when ownership moved — never a fake handoff.
-        /// </summary>
-        public Task<bool> TransferActiveSocketToBrokerAsync(string reason) =>
-            _brokerTransfer.RunAsync(reason);
 
         /// <summary>
         /// Ensures that the socket is usable before an operation that requires the
@@ -654,19 +638,6 @@ namespace Unison.WhatsAppClient.Connection
             Debug.WriteLine("[WhatsAppService] Reconnect suppressed by ConnectionFacade policy: " + reason);
         }
 
-        public void Disconnect()
-        {
-            _sessionFlags.SuppressReconnect = true;
-            StopConnectionHealthMonitor("disconnect");
-            var socket = _socketSlot.Current;
-            _socketSlot.Current = null;
-            if (socket != null)
-            {
-                socket.Disconnect();
-                socket.Dispose();
-            }
-        }
-
         bool IConnectionConnectGateSource.HasHealthyRegisteredSocket
         {
             get
@@ -837,18 +808,5 @@ namespace Unison.WhatsAppClient.Connection
             _socketSlot.Current = null;
             _socketSessions.DisposeSession(socket);
         }
-
-        /// <summary>
-        /// Orchestration lives in <see cref="ConnectionLifecycle"/>.
-        /// </summary>
-        public Task PrepareForSuspendAsync() =>
-            _lifecycle.PrepareForSuspendAsync();
-
-        /// <summary>
-        /// Stops reconnect loops, disconnects socket traffic, and optionally persists state.
-        /// Orchestration lives in <see cref="ConnectionLifecycle"/>.
-        /// </summary>
-        public Task ShutdownAsync(bool persist = true) =>
-            _lifecycle.ShutdownAsync(persist);
     }
 }

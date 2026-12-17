@@ -89,9 +89,6 @@ namespace Unison.WhatsAppClient.Connection
             _reconnectHost = wire.Reconnect;
             _softReconnect = _reconnectHost.Coordinator;
             _health = wire.Health;
-            _resume = wire.Resume;
-            _brokerTransfer = wire.BrokerTransfer;
-            _lifecycle = wire.Lifecycle;
             _chatState = chatState;
             _messageStore = messageStore ?? throw new ArgumentNullException(nameof(messageStore));
             _appMemory = appMemory ?? throw new ArgumentNullException(nameof(appMemory));
@@ -164,7 +161,7 @@ namespace Unison.WhatsAppClient.Connection
                 },
                 () => _ui.RunAsync(() =>
                 {
-                    Chats.Clear();
+                    _chatState.Chats.Clear();
                     if (ChatFacade != null)
                     {
                         ChatFacade.ClearInMemoryTimelines();
@@ -174,8 +171,8 @@ namespace Unison.WhatsAppClient.Connection
                         _chatState.MessagesByChat.Clear();
                     }
                     _historyRequests.ClearRequests();
-                    ContactNames.Clear();
-                    PhoneContactNamesByJid.Clear();
+                    _chatState.PushNames.Clear();
+                    _chatState.AddressBookNames.Clear();
                     JidAlias.Clear();
                 }));
             _chatState.Chats.CollectionChanged += (s, e) => _chatRows.Invalidate();

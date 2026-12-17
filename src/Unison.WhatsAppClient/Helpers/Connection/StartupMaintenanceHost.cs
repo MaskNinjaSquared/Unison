@@ -178,7 +178,7 @@ namespace Unison.WhatsAppClient.Helpers
                 () => _authSlot.Current?.Me?.Id,
                 () => _authSlot.Current?.Me?.Phone,
                 phone => { _authSlot.Current.Me.Phone = phone; },
-                () => Host.NotifyCurrentUserPhoneChanged(),
+                () => { },
                 () => _selfProfile.NotifyChanged(),
                 () =>
                 {

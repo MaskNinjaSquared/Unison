@@ -595,9 +595,6 @@ namespace Unison.Uwp
                 sp.GetRequiredService<SelfIdentityAliases>(),
                 sp.GetRequiredService<ContactLabelDecisionLog>(),
                 sp.GetRequiredService<ConnectionHealthHost>(),
-                sp.GetRequiredService<ConnectionResumeHost>(),
-                sp.GetRequiredService<ConnectionBrokerTransferHost>(),
-                sp.GetRequiredService<ConnectionLifecycleHost>(),
                 new BackgroundReconnectRequiredToast(),
                 new SessionLoggerPairingTrace()));
             services.AddSingleton(sp => new ConnectionLifecycleHost(

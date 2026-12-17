@@ -1,7 +1,4 @@
 using System;
-using System.Collections.ObjectModel;
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Unison.Baileys.Diagnostics;
@@ -22,30 +19,8 @@ namespace Unison.WhatsAppClient.Connection
     /// points and the session latches. Platform bits (UI dispatcher, memory level,
     /// reconnect toast, pairing trace) arrive as ports, so the host itself is portable.
     /// </summary>
-    public partial class ConnectionHost : INotifyPropertyChanged, IConnectionSessionHost, IConnectionEnsureHost, IConnectionPairingStage2Host, IConnectionConnectGateSource, IConnectionConnectPrepareHost, IConnectionSocketAssignment, IConnectionAssignedSocketClearHost, IInitializeConnectionStateHost, IPublishConnectionUpdateHost, IDropCurrentSocketForFastResumeHost, IConnectAsyncHost, IStartupMaintenanceHostPort
+    public partial class ConnectionHost : IConnectionSessionHost, IConnectionEnsureHost, IConnectionPairingStage2Host, IConnectionConnectGateSource, IConnectionConnectPrepareHost, IConnectionSocketAssignment, IConnectionAssignedSocketClearHost, IInitializeConnectionStateHost, IPublishConnectionUpdateHost, IDropCurrentSocketForFastResumeHost, IConnectAsyncHost, IStartupMaintenanceHostPort
     {
-        public event PropertyChangedEventHandler PropertyChanged;
-        protected void OnPropertyChanged([CallerMemberName] string propertyName = null)
-        {
-            var handler = PropertyChanged;
-            if (handler == null)
-            {
-                return;
-            }
-
-            var args = new PropertyChangedEventArgs(propertyName);
-            try
-            {
-                _ui.RunAsync(() => handler(this, args)).ContinueWith(
-                    t => { _ = t.Exception; },
-                    TaskContinuationOptions.OnlyOnFaulted);
-            }
-            catch
-            {
-                // No dispatcher / teardown: drop the notification rather than crash a worker.
-            }
-        }
-
         private readonly IAppVisibility _appVisibility;
 
         private bool IsAppWindowVisible => _appVisibility.IsWindowVisible;
@@ -105,12 +80,7 @@ namespace Unison.WhatsAppClient.Connection
         /// </summary>
         private readonly SoftReconnectCoordinator _softReconnect;
         private readonly ReconnectHost _reconnectHost;
-        // Health, resume, broker transfer and suspend/shutdown ports are DI owners in
-        // Unison.WhatsAppClient; the host keeps only the public entry points.
         private readonly ConnectionHealthHost _health;
-        private readonly ConnectionResumeHost _resume;
-        private readonly ConnectionBrokerTransferHost _brokerTransfer;
-        private readonly ConnectionLifecycleHost _lifecycle;
         /// <summary>
         /// InitializeConnectionStateAsync SemaphoreSlim, owned by
         /// <see cref="InitGateOwner"/>.
@@ -163,19 +133,7 @@ namespace Unison.WhatsAppClient.Connection
             _socketSlot.Current.IsConnected &&
             _socketSlot.Current.IsHandshakeComplete;
 
-        public bool IsTransportReady =>
-            _socketSlot.Current != null &&
-            _socketSlot.Current.IsHandshakeComplete;
-
-        // The chat list lives in ChatStateStore. This property hands out the same instance so
-        // existing bindings keep working; message timelines are read through the store / façades
-        // (no MessagesByChat alias on the client).
-        public ObservableCollection<ChatItem> Chats => _chatState.Chats;
-
         private readonly ChatRowIndex _chatRows;
-
-        public DisplayNameTable ContactNames => _chatState.PushNames;
-        public DisplayNameTable PhoneContactNamesByJid => _chatState.AddressBookNames;
 
         public JidAliasTable JidAlias { get; }
 
@@ -187,8 +145,7 @@ namespace Unison.WhatsAppClient.Connection
 
         private string CurrentUserName => _selfProfile.Name;
 
-        /// <summary>Account phone digits: UI placeholder when the push name is unknown.</summary>
-        public string CurrentUserPhone => _selfAccount.Phone;
+        private string CurrentUserPhone => _selfAccount.Phone;
 
         public string CurrentConnectionStatus
         {

@@ -33,17 +33,11 @@ namespace Unison.WhatsAppClient.Connection
             SelfIdentityAliases selfAliases,
             ContactLabelDecisionLog contactLabelLog,
             ConnectionHealthHost health,
-            ConnectionResumeHost resume,
-            ConnectionBrokerTransferHost brokerTransfer,
-            ConnectionLifecycleHost lifecycle,
             IReconnectRequiredToast reconnectToast,
             IPairingTraceSink pairingTrace)
         {
             ReconnectToast = reconnectToast ?? throw new ArgumentNullException(nameof(reconnectToast));
             PairingTrace = pairingTrace ?? throw new ArgumentNullException(nameof(pairingTrace));
-            Lifecycle = lifecycle ?? throw new ArgumentNullException(nameof(lifecycle));
-            BrokerTransfer = brokerTransfer ?? throw new ArgumentNullException(nameof(brokerTransfer));
-            Resume = resume ?? throw new ArgumentNullException(nameof(resume));
             Health = health ?? throw new ArgumentNullException(nameof(health));
             SelfAliases = selfAliases ?? throw new ArgumentNullException(nameof(selfAliases));
             ContactLabelLog = contactLabelLog ?? throw new ArgumentNullException(nameof(contactLabelLog));
@@ -106,12 +100,6 @@ namespace Unison.WhatsAppClient.Connection
         public ContactLabelDecisionLog ContactLabelLog { get; }
 
         public ConnectionHealthHost Health { get; }
-
-        public ConnectionResumeHost Resume { get; }
-
-        public ConnectionBrokerTransferHost BrokerTransfer { get; }
-
-        public ConnectionLifecycleHost Lifecycle { get; }
 
         public IReconnectRequiredToast ReconnectToast { get; }
 
