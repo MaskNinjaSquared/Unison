@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Lock Signal sender-key encrypt/decrypt RMW; default async persist
+
+Group sender-key load→crypto→store now holds `_sessionLock` (parity with 1:1 session RMW). Local sender-key init and distribution writes share that lock; disk persist defaults to the per-key async queue instead of `.Wait()`.
+
 ## Defer force-reconnect while offline stanza drain progresses
 
 Offline handlers run off the serial dispatch chain, so a quiet inbound path during replay used to look like `socket-no-inbound-response`. Health now defers while `IsDrainingOffline` unless offline progress itself stalled (same 75 s budget as node-queue stall). SocketBridge exposes drain depth / stall; journal records offlinePending/offlineStalled on force-reconnect.
