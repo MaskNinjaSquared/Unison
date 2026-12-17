@@ -28,9 +28,9 @@ namespace Unison.Core.Tests.Helpers
         }
 
         [Fact]
-        public void Ready_session_applies_chunk()
+        public async Task Ready_session_applies_chunk()
         {
-            bool applied = false;
+            var applied = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var owner = new HistorySyncWireOwner(
                 fatalSessionEnded: () => false,
                 hasAuthState: () => true,
@@ -38,13 +38,14 @@ namespace Unison.Core.Tests.Helpers
                 writeEnd: (_, __) => { },
                 apply: _ =>
                 {
-                    applied = true;
+                    applied.TrySetResult(true);
                     return Task.CompletedTask;
                 });
 
             owner.Run(new HistorySync());
 
-            Assert.True(applied);
+            Task finished = await Task.WhenAny(applied.Task, Task.Delay(5000));
+            Assert.Same(applied.Task, finished);
         }
     }
 }

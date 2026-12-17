@@ -36,7 +36,7 @@ namespace Unison.Core.Tests.Helpers
         public void A_bare_id_is_completed_and_anything_else_is_dropped()
         {
             Assert.Equal("444@g.us", GroupAvatarFallbackJids.NormalizeGroupJid("  444  "));
-            Assert.Equal("555@G.US", GroupAvatarFallbackJids.NormalizeGroupJid("555@G.US"));
+            Assert.Equal("555@g.us", GroupAvatarFallbackJids.NormalizeGroupJid("555@G.US"));
             Assert.Null(GroupAvatarFallbackJids.NormalizeGroupJid("55119999@s.whatsapp.net"));
             Assert.Null(GroupAvatarFallbackJids.NormalizeGroupJid("community"));
             Assert.Null(GroupAvatarFallbackJids.NormalizeGroupJid("  "));
