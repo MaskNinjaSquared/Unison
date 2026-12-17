@@ -383,9 +383,8 @@ marked **Opus / human** stays out of that session unless the developer explicitl
 **Cheaper-model definition of done for a coordinator PR**
 
 1. Red-green tests for the decision in `Unison.Core.Tests` (no client).
-2. `dotnet build` / `dotnet test` on `tests/Unison.Core.Tests` (ignore the three known
-   pre-existing failures: `GroupAvatarFallbackJidsTests`, `HistorySyncWireOwnerTests`,
-   `MessageRevocationContentTests` unless the change touches them).
+2. `dotnet build` / `dotnet test` on `tests/Unison.Core.Tests` — the suite is fully green;
+   any failure is yours.
 3. UWP ARM Debug build when UWP files changed.
 4. No new `SyncWorkloadStrategy` / `DeviceCategory` / `SyncBudget` / `UseFrugalSyncBudget`
    reads under `src/Unison.WhatsAppClient`.

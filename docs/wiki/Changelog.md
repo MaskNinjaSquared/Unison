@@ -2,6 +2,15 @@
 
 Newest first.
 
+## Chat search, jump to day, location, photo/video Status, stickers
+
+- **Search in chat:** `IHistoryMessageStore.SearchMessagesInChatKeysAsync` (`Body LIKE`, escaped, revoked rows skipped, no FTS) behind `IMessageService.SearchMessagesInChatAsync`. `ChatDetailViewModel.Search` debounces 300 ms, steps hits newest-first and reaches them through `NavigateToQuotedMessageAsync`; the Search menu item is live in all four shells.
+- **Jump to day:** `ListMessageDayMarkersForChatKeysAsync` groups the newest 400 rows by local day; `ChatDayPickerDialog` (UWP) lists them and jumps to the first message of the day.
+- **Send location:** `ILocationPicker` (Core) / `LocationPickerService` (UWP, `Geolocator`, current position only) → `IMessageService.SendLocationAsync` → `LocationContent`. New `ChatMessageKind.Location` / `ChatPreviewKind.Location`; inbound, live and history `LocationMessage` map to it (content = name, else address, else `[Location]`). Lat/lng are not stored (no schema change); the bubble is a text bubble, no map card.
+- **Photo and video Status:** `IStatusService.PublishImageStatusAsync` / `PublishVideoStatusAsync` share the text publish flow (ack wait, refusal rollback, local persist with the media in `IMediaCache`). Audience is every contact; no caption screen. Video is not trimmed or transcoded: over 30 s or 16 MB is refused (`StatusVideoLimits`).
+- **Stickers:** `IStickerPicker` / `StickerPickerService` take a `.webp` or turn JPG/PNG into a 512 px WebP through `WebPEncodeRGBA` in the packaged `libwebp.dll` (JPG/PNG refused when the DLL has no encoder). `IMessageService.SendStickerAsync` → `MediaContent(Sticker)`. Entry is "Create sticker" on the Stickers tab.
+- Tests: the three long-standing failures were stale expectations (soft-delete tombstone keeps text, group JIDs normalise lower-case, history apply is queued) and now match the code; the suite is fully green.
+
 ## IWhatsAppSocket is gone
  legacy god interface is split into slices. `IWireConnection` (state, health, diagnostics, lifecycle) is what the socket slot holds; `IMessageWireSocket`, `IGroupWireSocket`, `IChatAccountSocket`, `IChannelWireSocket`, `IHistoryWireSocket` and `IContactWireSocket` each cover one role, on top of `IWireSocket` (readiness + message id). `IAvatarSocket` now extends `IWireSocket`, and the group and channel slices extend it. The `Bridge*` adapters and the slot readers that only send take a `Func` of their slice; event wiring and the key-store capture use `SocketBridge` on the UWP side. `IWhatsAppSocketProvider` and the two events that were never raised are removed. No behaviour change.
 
