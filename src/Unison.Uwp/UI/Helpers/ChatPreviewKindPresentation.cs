@@ -34,6 +34,8 @@ namespace Unison.Uwp.UI.Helpers
                     return LocalizedStrings.Get("ChatList_PreviewDocument");
                 case ChatPreviewKind.Contact:
                     return LocalizedStrings.Get("ChatList_PreviewContact");
+                case ChatPreviewKind.Location:
+                    return LocalizedStrings.Get("ChatList_PreviewLocation");
                 case ChatPreviewKind.Reaction:
                     return LocalizedStrings.Get("ChatList_PreviewReaction");
                 case ChatPreviewKind.Revoked:

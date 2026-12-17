@@ -472,7 +472,8 @@ namespace Unison.WhatsAppClient.Helpers
 
         /// <summary>
         /// Legacy: <c>if (string.IsNullOrEmpty(content)) continue</c> after render extract —
-        /// media kinds keep an empty caption.
+        /// media kinds keep an empty caption. A bare location pin is empty once its marker is
+        /// stripped, and is still a message.
         /// </summary>
         public static bool HasRenderableContent(string text, ChatPreviewKind kind)
         {
@@ -481,7 +482,8 @@ namespace Unison.WhatsAppClient.Helpers
                 kind == ChatPreviewKind.Gif ||
                 kind == ChatPreviewKind.Sticker ||
                 kind == ChatPreviewKind.Voice ||
-                kind == ChatPreviewKind.Document)
+                kind == ChatPreviewKind.Document ||
+                kind == ChatPreviewKind.Location)
             {
                 return true;
             }

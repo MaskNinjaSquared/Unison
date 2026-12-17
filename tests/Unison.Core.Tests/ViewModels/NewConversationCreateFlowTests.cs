@@ -955,6 +955,8 @@ namespace Unison.Core.Tests.ViewModels
 
             public Task<PickedChatMedia> PickChatDocumentAsync() => Task.FromResult<PickedChatMedia>(null);
 
+            public Task<PickedChatMedia> PickStatusVideoAsync() => Task.FromResult<PickedChatMedia>(null);
+
             public Task<string> PickSaveLocalImageAsync(string sourceUriOrPath, string suggestedFileName) =>
                 Task.FromResult<string>(null);
 

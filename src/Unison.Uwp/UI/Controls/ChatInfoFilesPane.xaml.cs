@@ -10,6 +10,7 @@ namespace Unison.Uwp.UI.Controls
     {
         private ChatDetailInfoViewModel _pagingViewModel;
         private ScrollViewer _scrollViewer;
+        private bool _isLinksPane;
 
         public ChatInfoFilesPane()
         {
@@ -17,9 +18,15 @@ namespace Unison.Uwp.UI.Controls
         }
 
         /// <summary>Rows are materialized a page at a time; scrolling to the bottom asks for more.</summary>
-        public void AttachPaging(ChatDetailInfoViewModel viewModel)
+        public void AttachPaging(ChatDetailInfoViewModel viewModel, bool isLinksPane = false)
         {
             _pagingViewModel = viewModel;
+            _isLinksPane = isLinksPane;
+            if (_isLinksPane && FilesEmptyText != null)
+            {
+                FilesEmptyText.Text = "Links shared in this chat will appear here.";
+            }
+
             EnsureScrollHook();
         }
 
@@ -79,7 +86,13 @@ namespace Unison.Uwp.UI.Controls
         {
             var vm = _pagingViewModel;
             var scroll = _scrollViewer;
-            if (vm == null || scroll == null || !vm.CanLoadMoreFiles || scroll.ScrollableHeight <= 0)
+            if (vm == null || scroll == null || scroll.ScrollableHeight <= 0)
+            {
+                return;
+            }
+
+            bool canMore = _isLinksPane ? vm.CanLoadMoreLinks : vm.CanLoadMoreFiles;
+            if (!canMore)
             {
                 return;
             }
@@ -89,7 +102,14 @@ namespace Unison.Uwp.UI.Controls
                 return;
             }
 
-            vm.LoadMoreFiles();
+            if (_isLinksPane)
+            {
+                vm.LoadMoreLinks();
+            }
+            else
+            {
+                vm.LoadMoreFiles();
+            }
         }
 
         private static ScrollViewer FindScrollViewer(DependencyObject element)

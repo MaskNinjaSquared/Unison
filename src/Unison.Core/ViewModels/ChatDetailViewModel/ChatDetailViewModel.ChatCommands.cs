@@ -94,10 +94,14 @@ namespace Unison.Core.ViewModels
             if (chatChanged || chat == null)
             {
                 CloseChatDetailInfo();
+                ResetSearchForChatChange();
                 ResetTimelinePaging();
                 _groupSubjectRefreshJid = null;
                 _mentionRosterEnsureJid = null;
             }
+
+            (OpenSearchCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (JumpToDayCommand as RelayCommand)?.RaiseCanExecuteChanged();
 
             RaisePinToStartCanExecuteChanged();
             RaiseMuteCommandsCanExecuteChanged();

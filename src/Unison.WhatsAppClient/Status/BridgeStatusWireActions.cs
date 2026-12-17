@@ -43,5 +43,39 @@ namespace Unison.WhatsAppClient.Status
 
             return socket.SendTextStatusAsync(text, backgroundArgb, textArgb, font, statusJidList);
         }
+
+        public Task<string> SendImageStatusAsync(
+            byte[] imageBytes,
+            string caption,
+            IList<string> statusJidList)
+        {
+            IMessageWireSocket socket = _socket();
+            if (socket == null || !socket.IsConnected)
+            {
+                throw new InvalidOperationException("Not connected: the Status was not published.");
+            }
+
+            return socket.SendImageStatusAsync(imageBytes, caption, statusJidList);
+        }
+
+        public Task<string> SendVideoStatusAsync(
+            byte[] videoBytes,
+            string mimeType,
+            int seconds,
+            int width,
+            int height,
+            byte[] thumbnail,
+            string caption,
+            IList<string> statusJidList)
+        {
+            IMessageWireSocket socket = _socket();
+            if (socket == null || !socket.IsConnected)
+            {
+                throw new InvalidOperationException("Not connected: the Status was not published.");
+            }
+
+            return socket.SendVideoStatusAsync(
+                videoBytes, mimeType, seconds, width, height, thumbnail, caption, statusJidList);
+        }
     }
 }

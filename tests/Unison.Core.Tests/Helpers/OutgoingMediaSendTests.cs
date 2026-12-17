@@ -359,6 +359,69 @@ namespace Unison.Core.Tests.Helpers
             Assert.Same(_host.SendError, _host.ReportedError);
         }
 
+        [Fact]
+        public async Task Empty_sticker_is_rejected_without_reconnecting()
+        {
+            await Assert.ThrowsAsync<ArgumentException>(
+                () => Create().SendStickerAsync("555@s.whatsapp.net", new byte[0], (chat, id) => Task.CompletedTask));
+
+            Assert.Empty(_host.Log);
+            Assert.Empty(_cache.Saves);
+        }
+
+        [Fact]
+        public async Task Sticker_lands_in_the_canonical_chat_cached_as_webp_then_uploads_under_the_chosen_id()
+        {
+            _jids.Canonical["999@lid"] = "555@s.whatsapp.net";
+            string uploaded = null;
+
+            ChatMessageDto m = await Create("STK1").SendStickerAsync(
+                "999@lid",
+                Bytes,
+                (chatJid, messageId) =>
+                {
+                    uploaded = chatJid + ":" + messageId;
+                    _host.Log.Add("send-sticker");
+                    return Task.CompletedTask;
+                });
+
+            Assert.Equal(
+                new[]
+                {
+                    "accept:555@s.whatsapp.net:pending",
+                    "preview:555@s.whatsapp.net:Sticker",
+                    "changed:555@s.whatsapp.net",
+                    "persist:555@s.whatsapp.net:pending",
+                    "connect",
+                    "send-sticker",
+                    "persist:555@s.whatsapp.net:sent",
+                    "queue-persist:555@s.whatsapp.net",
+                    "changed:555@s.whatsapp.net"
+                },
+                _host.Log);
+            Assert.Equal("555@s.whatsapp.net:STK1", uploaded);
+            Assert.Equal("555@s.whatsapp.net", m.RemoteJid);
+            Assert.Equal(ChatMessageKind.Sticker, (ChatMessageKind)Enum.Parse(typeof(ChatMessageKind), m.Kind));
+            Assert.Equal("cache://Image/STK1_out.webp", m.ImageUri);
+            Assert.Same(Bytes, _cache.Saves[0].Bytes);
+            Assert.Equal(ChatMessage.StatusSent, m.Status);
+        }
+
+        [Fact]
+        public async Task A_refused_sticker_stays_on_screen_as_failed_instead_of_throwing()
+        {
+            var error = new InvalidOperationException("Not connected: the sticker was not sent.");
+
+            ChatMessageDto m = await Create("STK1").SendStickerAsync(
+                "555@s.whatsapp.net",
+                Bytes,
+                (chatJid, messageId) => throw error);
+
+            Assert.Equal(ChatMessage.StatusFailed, m.Status);
+            Assert.Contains("persist:555@s.whatsapp.net:failed", _host.Log);
+            Assert.Same(error, _host.ReportedError);
+        }
+
         private static SendAudioRequest AudioReq(string jid, byte[] bytes, bool isVoice) => new SendAudioRequest
         {
             ChatJid = jid,

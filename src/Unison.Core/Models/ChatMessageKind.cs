@@ -25,6 +25,8 @@ namespace Unison.Core.Models
         /// Call system line (missed / completed) from live <c>CallHandler</c> events.
         /// Same chrome visual as <see cref="GroupJoin"/>.
         /// </summary>
-        CallEvent = 10
+        CallEvent = 10,
+        /// <summary>Shared map point (<c>LocationMessage</c>).</summary>
+        Location = 11
     }
 }

@@ -64,6 +64,19 @@ namespace Unison.Core.Tests.ViewModels
         }
 
         [Fact]
+        public void A_starred_bubble_offers_unstar_instead_of_star()
+        {
+            var selection = new MessageActionSelection();
+            var message = Bubble("1", "oi");
+            message.IsStarred = true;
+
+            selection.Select(message);
+
+            Assert.False(selection.CanStar);
+            Assert.True(selection.CanUnstar);
+        }
+
+        [Fact]
         public void Copy_is_unavailable_when_the_bubble_has_no_text()
         {
             var selection = new MessageActionSelection();

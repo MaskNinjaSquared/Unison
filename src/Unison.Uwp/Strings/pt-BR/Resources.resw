@@ -260,6 +260,9 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   <data name="ChatList_PreviewContact" xml:space="preserve">
     <value>Contato</value>
   </data>
+  <data name="ChatList_PreviewLocation" xml:space="preserve">
+    <value>Localização</value>
+  </data>
   <data name="ChatList_PreviewReaction" xml:space="preserve">
     <value>Reação</value>
   </data>
@@ -549,6 +552,18 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   </data>
   <data name="ChatDetail_AttachSendFailed" xml:space="preserve">
     <value>Não foi possível enviar o arquivo.</value>
+  </data>
+  <data name="ChatDetail_AttachContactFailedTitle" xml:space="preserve">
+    <value>Contato não enviado</value>
+  </data>
+  <data name="ChatDetail_AttachContactFailedBody" xml:space="preserve">
+    <value>O WhatsApp não conseguiu enviar este contato. Verifique sua conexão e tente novamente.</value>
+  </data>
+  <data name="ChatDetail_AttachLocationFailedTitle" xml:space="preserve">
+    <value>Localização não enviada</value>
+  </data>
+  <data name="ChatDetail_AttachLocationFailedBody" xml:space="preserve">
+    <value>O WhatsApp não conseguiu enviar esta localização. Verifique sua conexão e tente novamente.</value>
   </data>
   <data name="ChatDetail_ImageDownloadFailed" xml:space="preserve">
     <value>Não foi possível descarregar esta imagem.</value>
@@ -1594,6 +1609,15 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   <data name="ChatDetail_ExportChat.Text" xml:space="preserve">
     <value>Exportar conversa</value>
   </data>
+  <data name="ChatDetail_JumpToDay.Text" xml:space="preserve">
+    <value>Ir para o dia</value>
+  </data>
+  <data name="ChatDetail_SearchNoResults" xml:space="preserve">
+    <value>Nenhum resultado</value>
+  </data>
+  <data name="ChatDetail_SearchBox.PlaceholderText" xml:space="preserve">
+    <value>Pesquisar</value>
+  </data>
   <data name="ChatDetailInfo_Phone" xml:space="preserve">
     <value>Telefone</value>
   </data>
@@ -2245,6 +2269,27 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   <data name="StatusList_NewTextStatusTile.Text" xml:space="preserve">
     <value>Texto</value>
   </data>
+  <data name="StatusList_NewPhotoStatus.Text" xml:space="preserve">
+    <value>Foto</value>
+  </data>
+  <data name="StatusList_NewVideoStatus.Text" xml:space="preserve">
+    <value>Vídeo</value>
+  </data>
+  <data name="StatusList_NewPhotoStatusTile.Text" xml:space="preserve">
+    <value>Foto</value>
+  </data>
+  <data name="StatusList_NewVideoStatusTile.Text" xml:space="preserve">
+    <value>Vídeo</value>
+  </data>
+  <data name="StatusList_VideoRejectedTitle" xml:space="preserve">
+    <value>Não é possível compartilhar o vídeo</value>
+  </data>
+  <data name="StatusList_VideoTooLongBody" xml:space="preserve">
+    <value>Vídeos de status podem ter até {0} segundos. Escolha um vídeo mais curto.</value>
+  </data>
+  <data name="StatusList_VideoTooLargeBody" xml:space="preserve">
+    <value>Vídeos de status podem ter até {0} MB. Escolha um vídeo menor.</value>
+  </data>
   <data name="Shell_LegacyAppBar_TextStatus.Label" xml:space="preserve">
     <value>Status de texto</value>
   </data>
@@ -2382,5 +2427,20 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   </data>
   <data name="CallScreen_Pip" xml:space="preserve">
     <value>Picture-in-picture</value>
+  </data>
+  <data name="StickerBox_StickerHint.Text" xml:space="preserve">
+    <value>Escolha uma imagem WebP, JPG ou PNG para enviar como figurinha.</value>
+  </data>
+  <data name="StickerBox_CreateSticker.Content" xml:space="preserve">
+    <value>Criar figurinha</value>
+  </data>
+  <data name="ChatDetail_StickerEncoderUnavailable" xml:space="preserve">
+    <value>Este aparelho não consegue converter imagens JPG ou PNG em figurinhas. Escolha uma imagem WebP.</value>
+  </data>
+  <data name="ChatDetail_StickerCreateFailed" xml:space="preserve">
+    <value>Não foi possível criar a figurinha a partir deste arquivo.</value>
+  </data>
+  <data name="ChatDetail_StickerSendFailed" xml:space="preserve">
+    <value>Não foi possível enviar a figurinha.</value>
   </data>
 </root>

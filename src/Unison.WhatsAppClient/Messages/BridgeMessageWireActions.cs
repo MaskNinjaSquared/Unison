@@ -41,6 +41,14 @@ namespace Unison.WhatsAppClient.Messages
 
         public bool CanSendReaction => _socket() != null;
 
+        public bool CanSendStar => _socket() != null;
+
+        public bool CanSendContact => _socket() != null;
+
+        public bool CanSendSticker => _socket() != null;
+
+        public bool CanSendLocation => _socket() != null;
+
         public Task PresenceSubscribeAsync(string jid)
         {
             IMessageWireSocket socket = _socket();
@@ -130,6 +138,72 @@ namespace Unison.WhatsAppClient.Messages
             }
 
             return socket.SendReactionMessageAsync(chatJid, targetKey, emoji);
+        }
+
+        public Task StarMessageAsync(string chatJid, string messageId, bool fromMe, bool starred)
+        {
+            IMessageWireSocket socket = _socket();
+            if (socket == null)
+            {
+                throw new InvalidOperationException("Not connected: the star was not sent.");
+            }
+
+            return socket.StarMessageAsync(chatJid, messageId, fromMe, starred);
+        }
+
+        public Task<string> SendContactMessageAsync(
+            string chatJid,
+            string displayName,
+            System.Collections.Generic.IList<string> vcards,
+            string explicitMessageId = null)
+        {
+            IMessageWireSocket socket = _socket();
+            if (socket == null)
+            {
+                throw new InvalidOperationException("Not connected: the contact was not sent.");
+            }
+
+            return socket.SendContactMessageAsync(chatJid, displayName, vcards, explicitMessageId);
+        }
+
+        public Task<string> SendStickerMessageAsync(
+            string chatJid,
+            byte[] webpBytes,
+            int width,
+            int height,
+            bool animated,
+            string explicitMessageId = null)
+        {
+            IMessageWireSocket socket = _socket();
+            if (socket == null)
+            {
+                throw new InvalidOperationException("Not connected: the sticker was not sent.");
+            }
+
+            return socket.SendStickerMessageAsync(chatJid, webpBytes, width, height, animated, explicitMessageId);
+        }
+
+        public Task<string> SendLocationMessageAsync(
+            string chatJid,
+            double latitude,
+            double longitude,
+            string name,
+            string address,
+            string explicitMessageId = null)
+        {
+            IMessageWireSocket socket = _socket();
+            if (socket == null)
+            {
+                throw new InvalidOperationException("Not connected: the location was not sent.");
+            }
+
+            return socket.SendLocationMessageAsync(
+                chatJid,
+                latitude,
+                longitude,
+                name,
+                address,
+                explicitMessageId);
         }
     }
 }

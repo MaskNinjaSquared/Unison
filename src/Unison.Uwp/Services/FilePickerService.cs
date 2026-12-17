@@ -9,6 +9,7 @@ using Unison.WhatsAppClient.Helpers;
 using Windows.ApplicationModel.Core;
 using Windows.Graphics.Imaging;
 using Windows.Storage;
+using Windows.Storage.FileProperties;
 using Windows.Storage.Pickers;
 using Windows.Storage.Streams;
 using Windows.UI.Core;
@@ -73,6 +74,11 @@ namespace Unison.Uwp.Services
 
         private static readonly string[] AudioExtensions = { ".m4a", ".mp3", ".aac", ".wav", ".amr", ".ogg" };
 
+        private static readonly string[] StatusVideoExtensions = { ".mp4", ".mov", ".3gp" };
+
+        /// <summary>Longest side of the JPEG poster sent as the video's jpegThumbnail.</summary>
+        private const uint VideoThumbnailMaxDimension = 160;
+
         private static readonly string[] ImageAndAudioExtensions =
         {
             ".jpg", ".jpeg", ".png", ".m4a", ".mp3", ".aac", ".wav", ".amr", ".ogg"
@@ -122,6 +128,143 @@ namespace Unison.Uwp.Services
             {
                 System.Diagnostics.Debug.WriteLine("[FilePickerService] PickChatImages: " + ex.Message);
                 throw;
+            }
+        }
+
+        public async Task<PickedChatMedia> PickStatusVideoAsync()
+        {
+            try
+            {
+                var picker = new FileOpenPicker();
+                picker.ViewMode = PickerViewMode.Thumbnail;
+                picker.SuggestedStartLocation = PickerLocationId.VideosLibrary;
+                foreach (string extension in StatusVideoExtensions)
+                {
+                    picker.FileTypeFilter.Add(extension);
+                }
+
+                StorageFile file = await picker.PickSingleFileAsync();
+                if (file == null)
+                {
+                    return null;
+                }
+
+                return await ReadPickedStatusVideoAsync(file);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("[FilePickerService] PickStatusVideo: " + ex.Message);
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Metadata first; the bytes and the poster are read only when the clip fits
+        /// <see cref="StatusVideoLimits"/>, so an oversized file is never buffered.
+        /// </summary>
+        private static async Task<PickedChatMedia> ReadPickedStatusVideoAsync(StorageFile file)
+        {
+            BasicProperties basic = await file.GetBasicPropertiesAsync();
+            VideoProperties video = await file.Properties.GetVideoPropertiesAsync();
+            int seconds = (int)Math.Round(video.Duration.TotalSeconds);
+            bool rotated = video.Orientation == VideoOrientation.Rotate90 ||
+                           video.Orientation == VideoOrientation.Rotate270;
+            var picked = new PickedChatMedia
+            {
+                MimeType = GetVideoMimeType(file.FileType),
+                FileName = file.Name,
+                IsVideo = true,
+                SizeBytes = (long)basic.Size,
+                DurationSeconds = seconds,
+                Width = (int)(rotated ? video.Height : video.Width),
+                Height = (int)(rotated ? video.Width : video.Height)
+            };
+
+            if (StatusVideoLimits.Check(picked.SizeBytes, seconds) != StatusVideoCheck.Ok)
+            {
+                return picked;
+            }
+
+            picked.Bytes = await ReadStorageFileBytesAsync(file);
+            picked.Thumbnail = await TryReadVideoThumbnailAsync(file);
+            return picked;
+        }
+
+        /// <summary>
+        /// Small JPEG poster from the shell thumbnail. <see cref="ThumbnailMode.SingleItem"/> keeps
+        /// the clip's aspect ratio; <c>VideosView</c> would force a wide frame on portrait video.
+        /// </summary>
+        private static async Task<byte[]> TryReadVideoThumbnailAsync(StorageFile file)
+        {
+            try
+            {
+                using (StorageItemThumbnail thumbnail = await file.GetThumbnailAsync(
+                    ThumbnailMode.SingleItem,
+                    VideoThumbnailMaxDimension,
+                    ThumbnailOptions.ResizeThumbnail))
+                {
+                    if (thumbnail == null || thumbnail.Size == 0)
+                    {
+                        return null;
+                    }
+
+                    var decoder = await BitmapDecoder.CreateAsync(thumbnail);
+                    double scale = Math.Min(
+                        1.0,
+                        VideoThumbnailMaxDimension / (double)Math.Max(decoder.PixelWidth, decoder.PixelHeight));
+                    uint width = Math.Max(1, (uint)Math.Round(decoder.PixelWidth * scale));
+                    uint height = Math.Max(1, (uint)Math.Round(decoder.PixelHeight * scale));
+                    PixelDataProvider pixels = await decoder.GetPixelDataAsync(
+                        BitmapPixelFormat.Bgra8,
+                        BitmapAlphaMode.Ignore,
+                        new BitmapTransform
+                        {
+                            ScaledWidth = width,
+                            ScaledHeight = height,
+                            InterpolationMode = BitmapInterpolationMode.Fant
+                        },
+                        ExifOrientationMode.IgnoreExifOrientation,
+                        ColorManagementMode.DoNotColorManage);
+
+                    using (var output = new InMemoryRandomAccessStream())
+                    {
+                        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.JpegEncoderId, output);
+                        encoder.SetPixelData(
+                            BitmapPixelFormat.Bgra8,
+                            BitmapAlphaMode.Ignore,
+                            width,
+                            height,
+                            96,
+                            96,
+                            pixels.DetachPixelData());
+                        await encoder.FlushAsync();
+
+                        byte[] bytes = new byte[(int)output.Size];
+                        using (var reader = new DataReader(output.GetInputStreamAt(0)))
+                        {
+                            await reader.LoadAsync((uint)output.Size);
+                            reader.ReadBytes(bytes);
+                        }
+
+                        return bytes;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("[FilePickerService] Video thumbnail: " + ex.Message);
+                return null;
+            }
+        }
+
+        private static string GetVideoMimeType(string extension)
+        {
+            switch ((extension ?? string.Empty).ToLowerInvariant())
+            {
+                case ".mov": return "video/quicktime";
+                case ".3gp": return "video/3gpp";
+                case ".mp4":
+                default: return "video/mp4";
             }
         }
 

@@ -111,6 +111,10 @@
             <controls:ChatInfoFilesPane x:Name="FilesPane"/>
         </PivotItem>
 
+        <PivotItem x:Name="LinksPivotItem" x:Uid="ChatDetailInfo_Links" Header="LINKS">
+            <controls:ChatInfoFilesPane x:Name="LinksPane"/>
+        </PivotItem>
+
         <PivotItem x:Name="CallsPivotItem" x:Uid="ChatDetailInfo_Calls" Header="CALLS">
             <Grid x:Name="CallsHost" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
                 <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">

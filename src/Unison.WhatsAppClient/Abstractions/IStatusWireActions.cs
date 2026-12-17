@@ -21,5 +21,22 @@ namespace Unison.WhatsAppClient.Abstractions
             uint textArgb,
             int font,
             IList<string> statusJidList);
+
+        /// <summary>Sends a JPEG image Status to status@broadcast. Returns the message id.</summary>
+        Task<string> SendImageStatusAsync(
+            byte[] imageBytes,
+            string caption,
+            IList<string> statusJidList);
+
+        /// <summary>Sends a video Status to status@broadcast. Returns the message id.</summary>
+        Task<string> SendVideoStatusAsync(
+            byte[] videoBytes,
+            string mimeType,
+            int seconds,
+            int width,
+            int height,
+            byte[] thumbnail,
+            string caption,
+            IList<string> statusJidList);
     }
 }

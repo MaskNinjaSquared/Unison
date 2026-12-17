@@ -1074,6 +1074,11 @@ namespace Unison.WhatsAppClient.Messages
             return ChatMediaFilter.IsDocument(message);
         }
 
+        public bool IsChatInfoLink(ChatMessage message)
+        {
+            return ChatInfoLinkFilter.ContainsLink(message);
+        }
+
         /// <inheritdoc />
         public void CopyReactionState(ChatMessage target, ChatMessage source)
         {
@@ -1158,6 +1163,147 @@ namespace Unison.WhatsAppClient.Messages
             string id)
         {
             return ChatMessageOrder.FindInsertIndex(count, getTimestamp, getId, timestamp, id);
+        }
+
+        public async Task<List<ChatMessage>> LoadChatLinkIndexAsync(string jid, int limit = 400)
+        {
+            var result = new List<ChatMessage>();
+            if (string.IsNullOrWhiteSpace(jid))
+            {
+                return result;
+            }
+
+            int take = limit <= 0 ? 400 : limit;
+            var byId = new Dictionary<string, ChatMessage>(StringComparer.Ordinal);
+
+            try
+            {
+                List<ChatMessage> cached = await LoadLiveOverlayAsync(jid).ConfigureAwait(false);
+                if (cached != null)
+                {
+                    foreach (ChatMessage message in cached)
+                    {
+                        if (message == null || !ChatInfoLinkFilter.ContainsLink(message))
+                        {
+                            continue;
+                        }
+
+                        if (string.IsNullOrWhiteSpace(message.Id))
+                        {
+                            result.Add(message);
+                            continue;
+                        }
+
+                        byId[message.Id] = message;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MessageFacade] Link index live load failed: " + ex.Message);
+            }
+
+            try
+            {
+                List<ChatMessage> history = await LoadMessagesForChatAsync(jid).ConfigureAwait(false);
+                if (history != null)
+                {
+                    foreach (ChatMessage message in history)
+                    {
+                        if (message == null || !ChatInfoLinkFilter.ContainsLink(message))
+                        {
+                            continue;
+                        }
+
+                        if (string.IsNullOrWhiteSpace(message.Id))
+                        {
+                            result.Add(message);
+                            continue;
+                        }
+
+                        if (!byId.ContainsKey(message.Id))
+                        {
+                            byId[message.Id] = message;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MessageFacade] Link index history load failed: " + ex.Message);
+            }
+
+            result.AddRange(byId.Values);
+            result.Sort((a, b) => b.Timestamp.CompareTo(a.Timestamp));
+            if (result.Count > take)
+            {
+                result.RemoveRange(take, result.Count - take);
+            }
+
+            return result;
+        }
+
+        /// <inheritdoc />
+        public async Task<IReadOnlyList<ChatMessage>> SearchMessagesInChatAsync(
+            string jid,
+            string query,
+            int limit = 200)
+        {
+            var result = new List<ChatMessage>();
+            if (string.IsNullOrWhiteSpace(jid) || string.IsNullOrWhiteSpace(query))
+            {
+                return result;
+            }
+
+            try
+            {
+                IReadOnlyList<HistoryMessage> rows = await _historyMessageStore
+                    .SearchMessagesInChatKeysAsync(ResolveChatKeys(jid), query, limit)
+                    .ConfigureAwait(false);
+                if (rows == null)
+                {
+                    return result;
+                }
+
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    ChatMessage mapped = HistoryMessageMapper.ToChatMessage(rows[i]);
+                    if (mapped != null)
+                    {
+                        result.Add(mapped);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MessageFacade] In-chat search failed: " + ex.Message);
+            }
+
+            return result;
+        }
+
+        /// <inheritdoc />
+        public async Task<IReadOnlyList<ChatMessageDayMarker>> ListMessageDaysAsync(
+            string jid,
+            int limit = 400)
+        {
+            if (string.IsNullOrWhiteSpace(jid))
+            {
+                return Array.Empty<ChatMessageDayMarker>();
+            }
+
+            try
+            {
+                return await _historyMessageStore
+                    .ListMessageDayMarkersForChatKeysAsync(ResolveChatKeys(jid), limit)
+                    .ConfigureAwait(false)
+                    ?? Array.Empty<ChatMessageDayMarker>();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MessageFacade] Day markers load failed: " + ex.Message);
+                return Array.Empty<ChatMessageDayMarker>();
+            }
         }
 
         public async Task<List<ChatMessage>> LoadChatMediaIndexAsync(string jid, int limit = 400)
@@ -1928,6 +2074,158 @@ namespace Unison.WhatsAppClient.Messages
                 request.Pin,
                 window.PinnedAtUtc,
                 window.ExpiresAtUtc);
+        }
+
+        /// <inheritdoc />
+        public async Task SetMessageStarredAsync(string chatJid, ChatMessage message, bool starred)
+        {
+            if (message == null || string.IsNullOrWhiteSpace(message.Id))
+            {
+                throw new ArgumentException("A valid message is required", nameof(message));
+            }
+
+            await _resolveConnection().EnsureConnectedAsync().ConfigureAwait(false);
+            if (_wire == null || !_wire.CanSendStar)
+            {
+                throw new InvalidOperationException("Not connected: the star was not sent.");
+            }
+
+            string canonical = _jids.GetCanonicalJid(
+                string.IsNullOrWhiteSpace(chatJid) ? message.RemoteJid : chatJid);
+            await _wire.StarMessageAsync(canonical, message.Id, message.IsFromMe, starred)
+                .ConfigureAwait(false);
+            message.IsStarred = starred;
+            NotifyChatMessagesChanged(canonical);
+        }
+
+        /// <inheritdoc />
+        public async Task SendContactCardAsync(string chatJid, ContactCardShare card)
+        {
+            if (string.IsNullOrWhiteSpace(chatJid))
+            {
+                throw new ArgumentException("Chat JID is required", nameof(chatJid));
+            }
+
+            if (card == null || string.IsNullOrWhiteSpace(card.Vcard))
+            {
+                throw new ArgumentException("A contact card is required", nameof(card));
+            }
+
+            await _resolveConnection().EnsureConnectedAsync().ConfigureAwait(false);
+            if (_wire == null || !_wire.CanSendContact)
+            {
+                throw new InvalidOperationException("Not connected: the contact was not sent.");
+            }
+
+            string canonical = _jids.GetCanonicalJid(chatJid);
+            string messageId = await _wire.SendContactMessageAsync(
+                    canonical,
+                    card.DisplayName,
+                    new List<string> { card.Vcard })
+                .ConfigureAwait(false);
+
+            var bubble = new ChatMessage
+            {
+                Id = messageId,
+                RemoteJid = canonical,
+                IsFromMe = true,
+                Kind = ChatMessageKind.Contact,
+                Timestamp = DateTime.UtcNow,
+                Status = ChatMessage.StatusPending,
+                ContactCardDisplayName = card.DisplayName,
+                Content = card.DisplayName
+            };
+
+            AcceptOutgoingTimeline(canonical, bubble);
+            NotifyChatMessagesChanged(canonical);
+        }
+
+        /// <inheritdoc />
+        public async Task SendLocationAsync(string chatJid, LocationShare location)
+        {
+            if (string.IsNullOrWhiteSpace(chatJid))
+            {
+                throw new ArgumentException("Chat JID is required", nameof(chatJid));
+            }
+
+            if (location == null)
+            {
+                throw new ArgumentException("A location is required", nameof(location));
+            }
+
+            await _resolveConnection().EnsureConnectedAsync().ConfigureAwait(false);
+            if (_wire == null || !_wire.CanSendLocation)
+            {
+                throw new InvalidOperationException("Not connected: the location was not sent.");
+            }
+
+            string canonical = _jids.GetCanonicalJid(chatJid);
+            string messageId = await _wire.SendLocationMessageAsync(
+                    canonical,
+                    location.Latitude,
+                    location.Longitude,
+                    location.Name,
+                    location.Address)
+                .ConfigureAwait(false);
+
+            var bubble = new ChatMessage
+            {
+                Id = messageId,
+                RemoteJid = canonical,
+                IsFromMe = true,
+                Kind = ChatMessageKind.Location,
+                Timestamp = DateTime.UtcNow,
+                Status = ChatMessage.StatusPending,
+                Content = MediaPreviewTag.ForLocation(location.Name, location.Address)
+            };
+
+            AcceptOutgoingTimeline(canonical, bubble);
+            NotifyChatMessagesChanged(canonical);
+        }
+
+        /// <inheritdoc />
+        public async Task SendStickerAsync(
+            string chatJid,
+            byte[] webpBytes,
+            int width,
+            int height,
+            bool animated = false)
+        {
+            if (string.IsNullOrWhiteSpace(chatJid))
+            {
+                throw new ArgumentException("Chat JID is required", nameof(chatJid));
+            }
+
+            if (webpBytes == null || webpBytes.Length == 0)
+            {
+                throw new ArgumentException("Sticker payload is empty", nameof(webpBytes));
+            }
+
+            if (width <= 0 || height <= 0)
+            {
+                throw new ArgumentException("Sticker size is required", nameof(width));
+            }
+
+            // Like image / audio: no throw on a dead socket. The upload step below fails and the
+            // bubble settles as failed, so the sticker stays on screen.
+            await _mediaSend.SendStickerAsync(
+                chatJid,
+                webpBytes,
+                (canonicalJid, messageId) =>
+                {
+                    if (!_wire.CanSendSticker)
+                    {
+                        throw new InvalidOperationException("Not connected: the sticker was not sent.");
+                    }
+
+                    return _wire.SendStickerMessageAsync(
+                        canonicalJid,
+                        webpBytes,
+                        width,
+                        height,
+                        animated,
+                        messageId);
+                });
         }
 
         public bool TryHandleReaction(

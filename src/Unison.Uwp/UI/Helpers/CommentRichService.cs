@@ -164,6 +164,9 @@ namespace Unison.Uwp.UI.Helpers
                 return string.Empty;
             }
 
+            // Strip WA markers so list previews do not show literal *bold*.
+            text = WhatsAppInlineMarkup.ToPlain(text);
+
             MentionResolvers mentions = ResolveMentionServices();
             IReadOnlyDictionary<string, string> lookup = BindLookup(mentionLookup, mentionedJids, mentions);
             if ((lookup == null || lookup.Count == 0) && mentions.IsEmpty)
@@ -234,9 +237,14 @@ namespace Unison.Uwp.UI.Helpers
             Brush linkBrush = ResolveLinkBrush(block);
             Brush mentionBrush = ResolveMentionBrush(block);
 
+            WhatsAppInlineMarkupResult markup = WhatsAppInlineMarkup.Parse(text);
+            string display = markup.DisplayText;
+            WhatsAppInlineMarkupFlags[] charFlags = BuildCharFlags(display.Length, markup.Spans);
+
             MentionResolvers mentions = ResolveMentionServices();
             IReadOnlyDictionary<string, string> lookup = BindLookup(mentionLookup, mentionedJids, mentions);
-            var segments = MessageLinkParser.Parse(text);
+            var segments = MessageLinkParser.Parse(display);
+            int absolute = 0;
             for (int i = 0; i < segments.Count; i++)
             {
                 MessageLinkParser.Segment segment = segments[i];
@@ -245,7 +253,15 @@ namespace Unison.Uwp.UI.Helpers
                     Uri uri;
                     if (!Uri.TryCreate(segment.NavigateUrl, UriKind.Absolute, out uri))
                     {
-                        AppendPlainWithMentions(paragraph, segment.Text, lookup, mentions, mentionBrush);
+                        AppendPlainWithMentions(
+                            paragraph,
+                            segment.Text,
+                            lookup,
+                            mentions,
+                            mentionBrush,
+                            charFlags,
+                            absolute);
+                        absolute += segment.Text.Length;
                         continue;
                     }
 
@@ -260,11 +276,44 @@ namespace Unison.Uwp.UI.Helpers
                 }
                 else
                 {
-                    AppendPlainWithMentions(paragraph, segment.Text, lookup, mentions, mentionBrush);
+                    AppendPlainWithMentions(
+                        paragraph,
+                        segment.Text,
+                        lookup,
+                        mentions,
+                        mentionBrush,
+                        charFlags,
+                        absolute);
                 }
+
+                absolute += segment.Text.Length;
             }
 
             block.Blocks.Add(paragraph);
+        }
+
+        private static WhatsAppInlineMarkupFlags[] BuildCharFlags(
+            int length,
+            IReadOnlyList<WhatsAppInlineMarkupSpan> spans)
+        {
+            var flags = new WhatsAppInlineMarkupFlags[length];
+            if (spans == null)
+            {
+                return flags;
+            }
+
+            for (int i = 0; i < spans.Count; i++)
+            {
+                WhatsAppInlineMarkupSpan span = spans[i];
+                int begin = Math.Max(0, span.Begin);
+                int end = Math.Min(length, span.End);
+                for (int k = begin; k < end; k++)
+                {
+                    flags[k] |= span.Flags;
+                }
+            }
+
+            return flags;
         }
 
         private static Brush ResolveThemeBrush(string key, Brush fallback)
@@ -449,7 +498,9 @@ namespace Unison.Uwp.UI.Helpers
             string text,
             IReadOnlyDictionary<string, string> mentionLookup,
             MentionResolvers mentions,
-            Brush mentionBrush)
+            Brush mentionBrush,
+            WhatsAppInlineMarkupFlags[] charFlags = null,
+            int absoluteOffset = 0)
         {
             if (string.IsNullOrEmpty(text))
             {
@@ -465,7 +516,11 @@ namespace Unison.Uwp.UI.Helpers
                 Match m = matches[i];
                 if (m.Index > index)
                 {
-                    AppendPlainWithBreaks(paragraph, normalized.Substring(index, m.Index - index));
+                    AppendPlainWithBreaks(
+                        paragraph,
+                        normalized.Substring(index, m.Index - index),
+                        charFlags,
+                        absoluteOffset + index);
                 }
 
                 string token = m.Groups[1].Value;
@@ -481,7 +536,11 @@ namespace Unison.Uwp.UI.Helpers
                 }
                 else
                 {
-                    AppendPlainWithBreaks(paragraph, m.Value);
+                    AppendPlainWithBreaks(
+                        paragraph,
+                        m.Value,
+                        charFlags,
+                        absoluteOffset + m.Index);
                 }
 
                 index = m.Index + m.Length;
@@ -489,7 +548,11 @@ namespace Unison.Uwp.UI.Helpers
 
             if (index < normalized.Length)
             {
-                AppendPlainWithBreaks(paragraph, normalized.Substring(index));
+                AppendPlainWithBreaks(
+                    paragraph,
+                    normalized.Substring(index),
+                    charFlags,
+                    absoluteOffset + index);
             }
         }
 
@@ -505,7 +568,11 @@ namespace Unison.Uwp.UI.Helpers
             }
         }
 
-        private static void AppendPlainWithBreaks(Paragraph paragraph, string text)
+        private static void AppendPlainWithBreaks(
+            Paragraph paragraph,
+            string text,
+            WhatsAppInlineMarkupFlags[] charFlags = null,
+            int absoluteOffset = 0)
         {
             if (string.IsNullOrEmpty(text))
             {
@@ -523,7 +590,11 @@ namespace Unison.Uwp.UI.Helpers
 
                 if (i > start)
                 {
-                    EmojiRichRuns.Append(paragraph, normalized.Substring(start, i - start));
+                    AppendStyledRuns(
+                        paragraph,
+                        normalized.Substring(start, i - start),
+                        charFlags,
+                        absoluteOffset + start);
                 }
 
                 paragraph.Inlines.Add(new LineBreak());
@@ -532,7 +603,70 @@ namespace Unison.Uwp.UI.Helpers
 
             if (start < normalized.Length)
             {
-                EmojiRichRuns.Append(paragraph, normalized.Substring(start));
+                AppendStyledRuns(
+                    paragraph,
+                    normalized.Substring(start),
+                    charFlags,
+                    absoluteOffset + start);
+            }
+        }
+
+        private static void AppendStyledRuns(
+            Paragraph paragraph,
+            string text,
+            WhatsAppInlineMarkupFlags[] charFlags,
+            int absoluteOffset)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return;
+            }
+
+            if (charFlags == null || charFlags.Length == 0)
+            {
+                EmojiRichRuns.Append(paragraph, text);
+                return;
+            }
+
+            int local = 0;
+            while (local < text.Length)
+            {
+                int abs = absoluteOffset + local;
+                WhatsAppInlineMarkupFlags flags =
+                    abs >= 0 && abs < charFlags.Length
+                        ? charFlags[abs]
+                        : WhatsAppInlineMarkupFlags.None;
+
+                int runEnd = local + 1;
+                while (runEnd < text.Length)
+                {
+                    int nextAbs = absoluteOffset + runEnd;
+                    WhatsAppInlineMarkupFlags next =
+                        nextAbs >= 0 && nextAbs < charFlags.Length
+                            ? charFlags[nextAbs]
+                            : WhatsAppInlineMarkupFlags.None;
+                    if (next != flags)
+                    {
+                        break;
+                    }
+
+                    runEnd++;
+                }
+
+                string slice = text.Substring(local, runEnd - local);
+                FontWeight? weight = (flags & WhatsAppInlineMarkupFlags.Bold) != 0
+                    ? FontWeights.Bold
+                    : (FontWeight?)null;
+                FontStyle? style = (flags & WhatsAppInlineMarkupFlags.Italic) != 0
+                    ? FontStyle.Italic
+                    : (FontStyle?)null;
+                TextDecorations? decorations = (flags & WhatsAppInlineMarkupFlags.Strike) != 0
+                    ? TextDecorations.Strikethrough
+                    : (TextDecorations?)null;
+                bool mono = (flags & WhatsAppInlineMarkupFlags.Mono) != 0;
+
+                EmojiRichRuns.Append(paragraph, slice, weight, null, style, decorations, mono);
+                local = runEnd;
             }
         }
     }

@@ -116,6 +116,9 @@ namespace Unison.Core.Helpers
                 case ChatPreviewKind.Contact:
                     ConsumeTag(ref s, "[Contact]");
                     break;
+                case ChatPreviewKind.Location:
+                    ConsumeTag(ref s, MediaPreviewTag.Location);
+                    break;
                 case ChatPreviewKind.GroupJoin:
                 case ChatPreviewKind.CallEvent:
                     // Plain system line — no media tag to strip.
@@ -238,6 +241,11 @@ namespace Unison.Core.Helpers
                 return ChatPreviewKind.Contact;
             }
 
+            if (ContainsIgnoreCase(raw, MediaPreviewTag.Location))
+            {
+                return ChatPreviewKind.Location;
+            }
+
             if (ContainsIgnoreCase(raw, "[Reaction]"))
             {
                 return ChatPreviewKind.Reaction;
@@ -274,6 +282,8 @@ namespace Unison.Core.Helpers
                     return ChatPreviewKind.GroupJoin;
                 case ChatMessageKind.CallEvent:
                     return ChatPreviewKind.CallEvent;
+                case ChatMessageKind.Location:
+                    return ChatPreviewKind.Location;
                 default:
                     return ChatPreviewKind.Text;
             }
@@ -301,6 +311,8 @@ namespace Unison.Core.Helpers
                     return ChatMessageKind.GroupJoin;
                 case ChatPreviewKind.CallEvent:
                     return ChatMessageKind.CallEvent;
+                case ChatPreviewKind.Location:
+                    return ChatMessageKind.Location;
                 default:
                     return ChatMessageKind.Text;
             }

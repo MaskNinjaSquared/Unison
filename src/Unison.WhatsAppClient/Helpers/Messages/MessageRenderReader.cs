@@ -32,6 +32,9 @@ namespace Unison.WhatsAppClient.Helpers
         public string ContactJid { get; set; }
         public string ContactPhoneDigits { get; set; }
 
+        /// <summary>A pinned point or a live location share.</summary>
+        public bool IsLocation { get; set; }
+
         // Filled in by the caller from the envelope's context info, which needs name resolution.
         public string QuotedText { get; set; }
         public string QuotedSenderName { get; set; }
@@ -47,6 +50,7 @@ namespace Unison.WhatsAppClient.Helpers
                 if (IsVideo) return ChatPreviewKind.Video;
                 if (IsDocument) return ChatPreviewKind.Document;
                 if (IsContact) return ChatPreviewKind.Contact;
+                if (IsLocation) return ChatPreviewKind.Location;
                 if (IsVoice || IsAudio) return ChatPreviewKind.Voice;
                 return ChatPreviewKind.Text;
             }
@@ -224,10 +228,26 @@ namespace Unison.WhatsAppClient.Helpers
                 return new MessageRenderInfo { Content = "[Contacts]" };
             }
 
-            // Live location is its own field, not a LocationMessage that happens to move.
-            if (unwrapped.LocationMessage != null || unwrapped.LiveLocationMessage != null)
+            if (unwrapped.LocationMessage != null)
             {
-                return new MessageRenderInfo { Content = "[Location]" };
+                return new MessageRenderInfo
+                {
+                    Content = MediaPreviewTag.ForLocation(
+                        unwrapped.LocationMessage.Name,
+                        unwrapped.LocationMessage.Address),
+                    IsLocation = true
+                };
+            }
+
+            // Live location is its own field, not a LocationMessage that happens to move. It has
+            // no name or address; the sender's caption is the only label it carries.
+            if (unwrapped.LiveLocationMessage != null)
+            {
+                return new MessageRenderInfo
+                {
+                    Content = MediaPreviewTag.ForLocation(unwrapped.LiveLocationMessage.Caption, null),
+                    IsLocation = true
+                };
             }
 
             if (unwrapped.CallLogMesssage != null)

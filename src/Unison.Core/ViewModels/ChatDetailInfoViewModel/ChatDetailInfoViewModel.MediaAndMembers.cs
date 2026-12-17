@@ -272,6 +272,17 @@ namespace Unison.Core.ViewModels
             SyncWindow(FileItems, _fileIndex, _fileWindow, nameof(HasFiles), nameof(FileItems), nameof(CanLoadMoreFiles));
         }
 
+        public void LoadMoreLinks()
+        {
+            if (!CanLoadMoreLinks)
+            {
+                return;
+            }
+
+            _linkWindow = Math.Min(_linkWindow + MediaPageSize, _linkIndex.Count);
+            SyncWindow(LinkItems, _linkIndex, _linkWindow, nameof(HasLinks), nameof(LinkItems), nameof(CanLoadMoreLinks));
+        }
+
         private void Member_PropertyChanged(object sender, PropertyChangedEventArgs e)
         {
             OnPropertyChanged(nameof(AvatarUrl));
@@ -363,9 +374,11 @@ namespace Unison.Core.ViewModels
                 {
                     _rebuildAgain = false;
                     List<ChatMessage> loaded = await LoadMediaCandidatesAsync().ConfigureAwait(false);
+                    List<ChatMessage> linkLoaded = await LoadLinkCandidatesAsync().ConfigureAwait(false);
 
                     var media = new List<ChatMessage>();
                     var files = new List<ChatMessage>();
+                    var links = new List<ChatMessage>();
                     var seen = new HashSet<string>(StringComparer.Ordinal);
                     foreach (var message in loaded
                         .Where(m => m != null)
@@ -392,7 +405,28 @@ namespace Unison.Core.ViewModels
                         }
                     }
 
-                    Action apply = () => ApplyIndexes(media, files);
+                    var linkSeen = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var message in linkLoaded
+                        .Where(m => m != null)
+                        .OrderByDescending(m => m.Timestamp))
+                    {
+                        if (!string.IsNullOrWhiteSpace(message.Id) && !linkSeen.Add(message.Id))
+                        {
+                            continue;
+                        }
+
+                        if (_isGroupMember && !MessageMatchesMember(message))
+                        {
+                            continue;
+                        }
+
+                        if (_messages != null && _messages.IsChatInfoLink(message))
+                        {
+                            links.Add(message);
+                        }
+                    }
+
+                    Action apply = () => ApplyIndexes(media, files, links);
                     if (_dispatcher != null)
                     {
                         await _dispatcher.RunAsync(apply);
@@ -476,7 +510,27 @@ namespace Unison.Core.ViewModels
             return new List<ChatMessage>();
         }
 
-        private void ApplyIndexes(List<ChatMessage> media, List<ChatMessage> files)
+        private async Task<List<ChatMessage>> LoadLinkCandidatesAsync()
+        {
+            if (string.IsNullOrWhiteSpace(_source.JID) || _messages == null)
+            {
+                return new List<ChatMessage>();
+            }
+
+            try
+            {
+                return await _messages.LoadChatLinkIndexAsync(_source.JID, MediaIndexLimit).ConfigureAwait(false)
+                       ?? new List<ChatMessage>();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine(
+                    "[ChatDetailInfoViewModel] Link index load failed: " + ex.Message);
+                return new List<ChatMessage>();
+            }
+        }
+
+        private void ApplyIndexes(List<ChatMessage> media, List<ChatMessage> files, List<ChatMessage> links)
         {
             // The pane can close while a rebuild is in flight; re-filling here would leave
             // bubble VMs attached to their models with nothing to detach them.
@@ -489,12 +543,16 @@ namespace Unison.Core.ViewModels
             _mediaIndex.AddRange(media);
             _fileIndex.Clear();
             _fileIndex.AddRange(files);
+            _linkIndex.Clear();
+            _linkIndex.AddRange(links ?? new List<ChatMessage>());
 
             _mediaWindow = ClampWindow(_mediaWindow, _mediaIndex.Count);
             _fileWindow = ClampWindow(_fileWindow, _fileIndex.Count);
+            _linkWindow = ClampWindow(_linkWindow, _linkIndex.Count);
 
             SyncWindow(MediaItems, _mediaIndex, _mediaWindow, nameof(HasMedia), nameof(MediaItems), nameof(CanLoadMoreMedia));
             SyncWindow(FileItems, _fileIndex, _fileWindow, nameof(HasFiles), nameof(FileItems), nameof(CanLoadMoreFiles));
+            SyncWindow(LinkItems, _linkIndex, _linkWindow, nameof(HasLinks), nameof(LinkItems), nameof(CanLoadMoreLinks));
         }
 
         /// <summary>Keeps what the user already scrolled into view, but never less than one page.</summary>

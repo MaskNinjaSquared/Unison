@@ -35,7 +35,7 @@ namespace Unison.WhatsAppClient.Helpers
                 Id = row.MessageId,
                 RemoteJid = row.ChatJid,
                 // Soft delete keeps Body for "view original"; bubble text stays hidden via IsRevoked.
-                Content = NormalizeStoredBody(row.Body, row.Kind),
+                Content = ResolveStoredContent(row),
                 Timestamp = AsUtc(row.TimestampUtc) ?? DateTime.UtcNow,
                 IsFromMe = row.IsFromMe,
                 IsRead = row.IsRead,
@@ -106,6 +106,23 @@ namespace Unison.WhatsAppClient.Helpers
             }
 
             ApplyMediaEnvelope(message, row, row.Kind, NormalizeStoredBody(row.Body, row.Kind));
+        }
+
+        /// <summary>
+        /// A location's body is its place name with the marker stripped, so a bare pin is stored
+        /// empty. The bubble shows text, so it gets the marker back rather than an empty bubble.
+        /// </summary>
+        private static string ResolveStoredContent(HistoryMessage row)
+        {
+            string content = NormalizeStoredBody(row.Body, row.Kind);
+            if (!row.IsRevoked &&
+                row.Kind == ChatPreviewKind.Location &&
+                string.IsNullOrWhiteSpace(content))
+            {
+                return MediaPreviewTag.Location;
+            }
+
+            return content;
         }
 
         /// <summary>

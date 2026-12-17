@@ -138,6 +138,15 @@ namespace Unison.Core.Tests.Helpers
             public Task<IReadOnlyList<HistoryMessage>> GetTimelineExtrasForChatKeysAsync(
                 IReadOnlyList<string> chatJids, int maxPinned = 3) =>
                 Task.FromResult<IReadOnlyList<HistoryMessage>>(Array.Empty<HistoryMessage>());
+            public Task<IReadOnlyList<HistoryMessage>> SearchMessagesInChatKeysAsync(
+                IReadOnlyList<string> chatJids, string query, int limit = 200) =>
+                Task.FromResult<IReadOnlyList<HistoryMessage>>(Array.Empty<HistoryMessage>());
+            public Task<IReadOnlyList<HistoryMessage>> SearchMessagesInChatAsync(
+                string chatJid, string query, int limit = 200) =>
+                Task.FromResult<IReadOnlyList<HistoryMessage>>(Array.Empty<HistoryMessage>());
+            public Task<IReadOnlyList<ChatMessageDayMarker>> ListMessageDayMarkersForChatKeysAsync(
+                IReadOnlyList<string> chatJids, int limit = 400) =>
+                Task.FromResult<IReadOnlyList<ChatMessageDayMarker>>(Array.Empty<ChatMessageDayMarker>());
             public Task<IReadOnlyList<HistoryMessage>> GetMediaForChatAsync(string chatJid, int limit = 400) =>
                 Task.FromResult<IReadOnlyList<HistoryMessage>>(Array.Empty<HistoryMessage>());
             public Task<IReadOnlyList<HistoryMessage>> GetNewestPerChatAsync(IReadOnlyList<string> chatJids = null) =>

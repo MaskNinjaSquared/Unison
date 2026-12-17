@@ -488,6 +488,12 @@ namespace Unison.Core.Tests.ViewModels
 
 
             public Task<string> PublishTextStatusAsync(StatusTextPost post) => Task.FromResult("id");
+
+
+
+            public Task<string> PublishImageStatusAsync(StatusMediaPost post) => Task.FromResult("id");
+
+            public Task<string> PublishVideoStatusAsync(StatusVideoPost post) => Task.FromResult("id");
         }
 
         private sealed class RecordingStatus : IStatusService
@@ -498,6 +504,10 @@ namespace Unison.Core.Tests.ViewModels
             public string RefuseWith { get; set; }
 
             public StatusTextPost LastPost { get; private set; }
+
+            public Task<string> PublishImageStatusAsync(StatusMediaPost post) => Task.FromResult("id");
+
+            public Task<string> PublishVideoStatusAsync(StatusVideoPost post) => Task.FromResult("id");
 
             public event EventHandler StatusUpdated { add { } remove { } }
 

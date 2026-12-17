@@ -107,6 +107,8 @@ namespace Unison.WhatsAppClient.Helpers
                     return MediaPreviewTag.Document;
                 case ChatMessageKind.Contact:
                     return MediaPreviewTag.Contact;
+                case ChatMessageKind.Location:
+                    return MediaPreviewTag.Location;
                 default:
                     return string.Empty;
             }

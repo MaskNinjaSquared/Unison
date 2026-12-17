@@ -24,23 +24,26 @@ namespace Unison.Uwp.UI.Controls
         }
 
         /// <summary>
-        /// Media and Files share one SQLite index; start it when either pivot is selected.
+        /// Media / Files / Links share one rebuild; start it when any of those pivots is selected.
         /// </summary>
         public static void RequestMediaIndexIfSelected(
             Pivot pivot,
             ChatDetailInfoViewModel vm,
-            PivotItem mediaItem,
-            PivotItem filesItem)
+            params PivotItem[] indexPivots)
         {
-            if (vm == null || pivot == null)
+            if (vm == null || pivot == null || indexPivots == null || indexPivots.Length == 0)
             {
                 return;
             }
 
             object selected = pivot.SelectedItem;
-            if (selected == mediaItem || selected == filesItem)
+            for (int i = 0; i < indexPivots.Length; i++)
             {
-                vm.EnsureMediaIndex();
+                if (selected == indexPivots[i])
+                {
+                    vm.EnsureMediaIndex();
+                    return;
+                }
             }
         }
 
@@ -49,10 +52,13 @@ namespace Unison.Uwp.UI.Controls
             return propertyName == nameof(ChatDetailInfoViewModel.IsMediaIndexLoading) ||
                    propertyName == nameof(ChatDetailInfoViewModel.HasMedia) ||
                    propertyName == nameof(ChatDetailInfoViewModel.HasFiles) ||
+                   propertyName == nameof(ChatDetailInfoViewModel.HasLinks) ||
                    propertyName == nameof(ChatDetailInfoViewModel.MediaItems) ||
                    propertyName == nameof(ChatDetailInfoViewModel.FileItems) ||
+                   propertyName == nameof(ChatDetailInfoViewModel.LinkItems) ||
                    propertyName == nameof(ChatDetailInfoViewModel.CanLoadMoreMedia) ||
-                   propertyName == nameof(ChatDetailInfoViewModel.CanLoadMoreFiles);
+                   propertyName == nameof(ChatDetailInfoViewModel.CanLoadMoreFiles) ||
+                   propertyName == nameof(ChatDetailInfoViewModel.CanLoadMoreLinks);
         }
 
         public static void ApplyNotificationsToggle(

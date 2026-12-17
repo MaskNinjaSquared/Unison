@@ -2128,8 +2128,75 @@ namespace Unison.Uwp.Client
                 Font = font
             };
 
-            // The relay returns once the stanza is written, and a refused Status is refused
-            // afterwards, so the id is minted here and registered before the send.
+            return await SendStatusAndAwaitAckAsync(content, statusJidList).ConfigureAwait(false);
+        }
+
+        public async Task<string> SendImageStatusAsync(
+            byte[] imageBytes,
+            string caption,
+            IList<string> statusJidList)
+        {
+            if (imageBytes == null || imageBytes.Length == 0)
+            {
+                throw new ArgumentException("An image Status needs image bytes", nameof(imageBytes));
+            }
+
+            if (statusJidList == null || statusJidList.Count == 0)
+            {
+                throw new ArgumentException("A Status needs at least one recipient", nameof(statusJidList));
+            }
+
+            var content = new MediaContent(imageBytes, Unison.Socket.Media.MediaType.Image)
+            {
+                Mimetype = "image/jpeg",
+                Caption = string.IsNullOrWhiteSpace(caption) ? null : caption.Trim(),
+                Thumbnail = await BuildThumbnailAsync(imageBytes).ConfigureAwait(false)
+            };
+
+            return await SendStatusAndAwaitAckAsync(content, statusJidList).ConfigureAwait(false);
+        }
+
+        public async Task<string> SendVideoStatusAsync(
+            byte[] videoBytes,
+            string mimeType,
+            int seconds,
+            int width,
+            int height,
+            byte[] thumbnail,
+            string caption,
+            IList<string> statusJidList)
+        {
+            if (videoBytes == null || videoBytes.Length == 0)
+            {
+                throw new ArgumentException("A video Status needs video bytes", nameof(videoBytes));
+            }
+
+            if (statusJidList == null || statusJidList.Count == 0)
+            {
+                throw new ArgumentException("A Status needs at least one recipient", nameof(statusJidList));
+            }
+
+            var content = new MediaContent(videoBytes, Unison.Socket.Media.MediaType.Video)
+            {
+                Mimetype = string.IsNullOrWhiteSpace(mimeType) ? "video/mp4" : mimeType,
+                Caption = string.IsNullOrWhiteSpace(caption) ? null : caption.Trim(),
+                Seconds = Math.Max(0, seconds),
+                Width = Math.Max(0, width),
+                Height = Math.Max(0, height),
+                Thumbnail = thumbnail != null && thumbnail.Length > 0 ? thumbnail : null
+            };
+
+            return await SendStatusAndAwaitAckAsync(content, statusJidList).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// The relay returns once the stanza is written, and a refused Status is refused
+        /// afterwards, so the id is minted here and registered before the send.
+        /// </summary>
+        private async Task<string> SendStatusAndAwaitAckAsync(
+            OutgoingContent content,
+            IList<string> statusJidList)
+        {
             string messageId = GenerateMessageId();
             using (SentAckWait ack = RequireMessages().SentAcks.Expect(messageId))
             {
@@ -2163,6 +2230,30 @@ namespace Unison.Uwp.Client
             };
 
             return await SendAsync(jid, content, explicitMessageId).ConfigureAwait(false);
+        }
+
+        public Task<string> SendStickerMessageAsync(
+            string jid,
+            byte[] webpBytes,
+            int width,
+            int height,
+            bool animated,
+            string explicitMessageId = null)
+        {
+            if (webpBytes == null || webpBytes.Length == 0)
+            {
+                throw new ArgumentException("Sticker payload is empty", nameof(webpBytes));
+            }
+
+            var content = new MediaContent(webpBytes, Unison.Socket.Media.MediaType.Sticker)
+            {
+                Mimetype = "image/webp",
+                Width = width,
+                Height = height,
+                IsAnimatedSticker = animated
+            };
+
+            return SendAsync(jid, content, explicitMessageId);
         }
 
         public Task<string> SendAudioMessageAsync(
@@ -2291,6 +2382,67 @@ namespace Unison.Uwp.Client
             };
 
             return SendAsync(jid, new ReactionContent(key, emoji ?? string.Empty), null);
+        }
+
+        public Task StarMessageAsync(string jid, string messageId, bool fromMe, bool starred)
+        {
+            if (string.IsNullOrWhiteSpace(jid) || string.IsNullOrWhiteSpace(messageId))
+            {
+                return Task.CompletedTask;
+            }
+
+            return RequireAppState().Patch.ExecuteAsync(
+                AppStatePatchFactory.Star(jid, messageId, fromMe, starred));
+        }
+
+        public Task<string> SendContactMessageAsync(
+            string jid,
+            string displayName,
+            System.Collections.Generic.IList<string> vcards,
+            string explicitMessageId = null)
+        {
+            if (vcards == null || vcards.Count == 0)
+            {
+                throw new ArgumentException("At least one vCard is required", nameof(vcards));
+            }
+
+            var content = new ContactContent
+            {
+                DisplayName = displayName ?? string.Empty
+            };
+            for (int i = 0; i < vcards.Count; i++)
+            {
+                if (!string.IsNullOrWhiteSpace(vcards[i]))
+                {
+                    content.Vcards.Add(vcards[i]);
+                }
+            }
+
+            if (content.Vcards.Count == 0)
+            {
+                throw new ArgumentException("At least one vCard is required", nameof(vcards));
+            }
+
+            return SendAsync(jid, content, explicitMessageId);
+        }
+
+        public Task<string> SendLocationMessageAsync(
+            string jid,
+            double latitude,
+            double longitude,
+            string name,
+            string address,
+            string explicitMessageId = null)
+        {
+            var content = new LocationContent
+            {
+                Latitude = latitude,
+                Longitude = longitude,
+                Name = name,
+                Address = address
+            };
+
+            return SendAsync(jid, content, explicitMessageId);
         }
 
         public Task<string> RequestHistorySyncOnDemandAsync(

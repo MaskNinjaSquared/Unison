@@ -52,10 +52,47 @@ namespace Unison.WhatsAppClient.Abstractions
             int font,
             IList<string> statusJidList);
 
+        /// <summary>
+        /// Publishes a JPEG image Status to status@broadcast for <paramref name="statusJidList"/>
+        /// and waits for the server ack. Returns the message id.
+        /// </summary>
+        Task<string> SendImageStatusAsync(
+            byte[] imageBytes,
+            string caption,
+            IList<string> statusJidList);
+
+        /// <summary>
+        /// Publishes a video Status to status@broadcast for <paramref name="statusJidList"/> and
+        /// waits for the server ack. The bytes are sent as given (no transcoding);
+        /// <paramref name="thumbnail"/> is the JPEG preview. Returns the message id.
+        /// </summary>
+        Task<string> SendVideoStatusAsync(
+            byte[] videoBytes,
+            string mimeType,
+            int seconds,
+            int width,
+            int height,
+            byte[] thumbnail,
+            string caption,
+            IList<string> statusJidList);
+
         Task<string> SendImageMessageAsync(
             string jid,
             byte[] imageBytes,
             string caption = null,
+            string explicitMessageId = null);
+
+        /// <summary>
+        /// Sends a WebP sticker. <paramref name="webpBytes"/> is the final file (the wire
+        /// layer does no transcoding); <paramref name="width"/> / <paramref name="height"/>
+        /// are its pixel size and <paramref name="animated"/> mirrors the WebP animation flag.
+        /// </summary>
+        Task<string> SendStickerMessageAsync(
+            string jid,
+            byte[] webpBytes,
+            int width,
+            int height,
+            bool animated,
             string explicitMessageId = null);
 
         Task<string> SendAudioMessageAsync(
@@ -99,5 +136,24 @@ namespace Unison.WhatsAppClient.Abstractions
             string jid,
             global::Proto.MessageKey targetKey,
             string emoji);
+
+        /// <summary>App-state starAction for one message.</summary>
+        Task StarMessageAsync(string jid, string messageId, bool fromMe, bool starred);
+
+        /// <summary>Sends a ContactMessage / ContactsArrayMessage built from vCard bodies.</summary>
+        Task<string> SendContactMessageAsync(
+            string jid,
+            string displayName,
+            IList<string> vcards,
+            string explicitMessageId = null);
+
+        /// <summary>Sends a LocationMessage for the given coordinates.</summary>
+        Task<string> SendLocationMessageAsync(
+            string jid,
+            double latitude,
+            double longitude,
+            string name,
+            string address,
+            string explicitMessageId = null);
     }
 }

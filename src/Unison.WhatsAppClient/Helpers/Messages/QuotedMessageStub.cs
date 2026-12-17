@@ -1,3 +1,4 @@
+using Unison.Core.Helpers;
 using Unison.Core.Models;
 
 namespace Unison.WhatsAppClient.Helpers
@@ -38,6 +39,14 @@ namespace Unison.WhatsAppClient.Helpers
                     message.ContactMessage = new global::Proto.Message.Types.ContactMessage
                     {
                         DisplayName = text
+                    };
+                    break;
+                case ChatPreviewKind.Location:
+                    // A bare pin's text is our own marker; the other phone must not show it as a name.
+                    ChatPreviewNormalizer.NormalizeBody(text, ChatPreviewKind.Location, out _, out string placeName);
+                    message.LocationMessage = new global::Proto.Message.Types.LocationMessage
+                    {
+                        Name = placeName
                     };
                     break;
                 default:

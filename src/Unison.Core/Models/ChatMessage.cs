@@ -1114,6 +1114,19 @@ namespace Unison.Core.Models
             }
         }
 
+        private bool _isStarred;
+        /// <summary>Starred / favourite message (app-state starAction).</summary>
+        public bool IsStarred
+        {
+            get => _isStarred;
+            set
+            {
+                if (_isStarred == value) return;
+                _isStarred = value;
+                OnPropertyChanged();
+            }
+        }
+
         private DateTime? _pinnedAtUtc;
         public DateTime? PinnedAtUtc
         {

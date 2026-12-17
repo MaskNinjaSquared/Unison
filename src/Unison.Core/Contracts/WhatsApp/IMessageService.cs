@@ -70,11 +70,29 @@ namespace Unison.Core.Contracts.WhatsApp
         /// </summary>
         Task<System.Collections.Generic.List<ChatMessage>> LoadChatMediaIndexAsync(string jid, int limit = 400);
 
+        /// <summary>Messages whose body/caption contain a hyperlink (chat-info Links pivot).</summary>
+        Task<System.Collections.Generic.List<ChatMessage>> LoadChatLinkIndexAsync(string jid, int limit = 400);
+
+        /// <summary>
+        /// In-chat search over stored message bodies (every PN / LID / canonical key of the chat),
+        /// newest first. Blank query → empty. Hits carry no reaction state.
+        /// </summary>
+        Task<IReadOnlyList<ChatMessage>> SearchMessagesInChatAsync(string jid, string query, int limit = 200);
+
+        /// <summary>
+        /// First stored message of each local calendar day in the chat (newest day first) —
+        /// feeds "jump to day".
+        /// </summary>
+        Task<IReadOnlyList<ChatMessageDayMarker>> ListMessageDaysAsync(string jid, int limit = 400);
+
         /// <summary>True when the row belongs on the chat-info Media pivot (not stickers).</summary>
         bool IsChatInfoMedia(ChatMessage message);
 
         /// <summary>True when the row belongs on the chat-info Files pivot.</summary>
         bool IsChatInfoDocument(ChatMessage message);
+
+        /// <summary>True when the row belongs on the chat-info Links pivot.</summary>
+        bool IsChatInfoLink(ChatMessage message);
 
         /// <summary>Copies reaction aggregates from a reloaded row onto one already on screen.</summary>
         void CopyReactionState(ChatMessage target, ChatMessage source);
@@ -207,6 +225,21 @@ namespace Unison.Core.Contracts.WhatsApp
 
         /// <summary>Pins/unpins a message for the given chat (WhatsApp pin duration, default 7 days).</summary>
         Task SetMessagePinnedAsync(string chatJid, ChatMessage message, bool pin, uint durationSeconds = 604800);
+
+        /// <summary>Stars/unstars a message (app-state starAction) and updates local <see cref="ChatMessage.IsStarred"/>.</summary>
+        Task SetMessageStarredAsync(string chatJid, ChatMessage message, bool starred);
+
+        /// <summary>Sends a shared contact card (vCard) into the chat.</summary>
+        Task SendContactCardAsync(string chatJid, ContactCardShare card);
+
+        /// <summary>
+        /// Sends a finished WebP sticker. The bubble shows at once (pending) and settles as sent
+        /// or failed; a transport failure is the bubble's status, not an exception.
+        /// </summary>
+        Task SendStickerAsync(string chatJid, byte[] webpBytes, int width, int height, bool animated = false);
+
+        /// <summary>Sends a location (map point) into the chat.</summary>
+        Task SendLocationAsync(string chatJid, LocationShare location);
 
         /// <summary>
         /// Facade: builds a domain <see cref="ChatMessage"/> from transport facts

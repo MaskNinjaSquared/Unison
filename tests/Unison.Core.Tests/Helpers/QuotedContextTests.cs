@@ -245,8 +245,27 @@ public class QuotedContextTests
             }
         }));
 
+        // Like media without a caption: the strip draws the pin and "Location" from the kind,
+        // so a bare pin leaves the text empty rather than storing the "[Location]" marker.
         Assert.True(read.HasQuote);
-        Assert.False(string.IsNullOrWhiteSpace(read.QuotedText));
+        Assert.Equal(ChatPreviewKind.Location, read.QuotedKind);
+        Assert.Equal(string.Empty, read.QuotedText);
+    }
+
+    [Fact]
+    public void Quoting_a_named_location_carries_the_place_name()
+    {
+        var read = QuotedContext.Read(Quoting(new Proto.ContextInfo
+        {
+            Participant = "5511999999999@s.whatsapp.net",
+            QuotedMessage = new Proto.Message
+            {
+                LocationMessage = new Proto.Message.Types.LocationMessage { Name = "Eiffel Tower" }
+            }
+        }));
+
+        Assert.Equal(ChatPreviewKind.Location, read.QuotedKind);
+        Assert.Equal("Eiffel Tower", read.QuotedText);
     }
 
     [Fact]

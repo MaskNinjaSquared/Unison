@@ -25,6 +25,7 @@ namespace Unison.Core.Helpers
         public const string Sticker = "[Sticker]";
         public const string Document = "[Document]";
         public const string Contact = "[Contact]";
+        public const string Location = "[Location]";
 
         /// <summary>A recorded voice note.</summary>
         public const string Voice = "[Voice Message]";
@@ -79,6 +80,20 @@ namespace Unison.Core.Helpers
         }
 
         /// <summary>
+        /// Shared location label: the place name, else the address, else the bare marker.
+        /// Unlike the media tags the marker is not a prefix — a named pin is shown by its name alone.
+        /// </summary>
+        public static string ForLocation(string name, string address)
+        {
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                return name.Trim();
+            }
+
+            return string.IsNullOrWhiteSpace(address) ? Location : address.Trim();
+        }
+
+        /// <summary>
         /// The bare marker for a message that carries no text of its own.
         /// </summary>
         /// <remarks>
@@ -106,6 +121,8 @@ namespace Unison.Core.Helpers
                     return Document;
                 case ChatPreviewKind.Contact:
                     return Contact;
+                case ChatPreviewKind.Location:
+                    return Location;
                 case ChatPreviewKind.Voice:
                     return Voice;
                 default:

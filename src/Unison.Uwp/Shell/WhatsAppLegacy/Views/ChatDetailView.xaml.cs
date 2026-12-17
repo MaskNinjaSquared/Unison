@@ -531,7 +531,8 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             ViewModel.MessageSent += ViewModel_MessageSent;
             ViewModel.MessagePinnedChanged += ViewModel_MessagePinnedChanged;
             ViewModel.PresenceAnimationRequested += ViewModel_PresenceAnimationRequested;
-            ViewModel.PropertyChanged += ViewModel_PropertyChanged;
+            ViewModel.SearchNavigationRequested += ViewModel_SearchNavigationRequested;
+            ViewModel.DayPickerRequested += ViewModel_DayPickerRequested;            ViewModel.PropertyChanged += ViewModel_PropertyChanged;
             SyncRecordingPauseGlyph();
         }
 
@@ -547,7 +548,8 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             ViewModel.MessageSent -= ViewModel_MessageSent;
             ViewModel.MessagePinnedChanged -= ViewModel_MessagePinnedChanged;
             ViewModel.PresenceAnimationRequested -= ViewModel_PresenceAnimationRequested;
-            ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
+            ViewModel.SearchNavigationRequested -= ViewModel_SearchNavigationRequested;
+            ViewModel.DayPickerRequested -= ViewModel_DayPickerRequested;            ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
         }
 
         private void ViewModel_BackRequested(object sender, EventArgs e)
@@ -561,6 +563,66 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             _ = StickScrollToBottomAfterSendAsync();
         }
 
+        /// <summary>Search hit / day jump: scroll to the bubble and flash it.</summary>
+        private async void ViewModel_SearchNavigationRequested(object sender, ChatMessageViewModel target)
+        {
+            if (target == null)
+            {
+                return;
+            }
+
+            if (_activeChat != null)
+            {
+                bool isGroup = _activeChat.IsGroup ||
+                    _activeChat.JID.EndsWith("@g.us", StringComparison.OrdinalIgnoreCase);
+                RecomputeMessageRuns(_messages, isGroup);
+            }
+
+            TryScrollIntoView(target);
+            await FlashMessageHighlightAsync(target).ConfigureAwait(true);
+        }
+
+        private async void ViewModel_DayPickerRequested(object sender, IReadOnlyList<ChatMessageDayMarker> days)
+        {
+            string messageId = await global::Unison.Uwp.UI.Helpers.ChatDayPickerDialog.PickAsync(days);
+            if (!string.IsNullOrWhiteSpace(messageId) && ViewModel != null)
+            {
+                await ViewModel.GoToMessageAsync(messageId);
+            }
+        }
+
+        private void SearchTextBox_KeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            if (ViewModel == null)
+            {
+                return;
+            }
+
+            if (e.Key == Windows.System.VirtualKey.Escape)
+            {
+                e.Handled = true;
+                ViewModel.CloseSearchCommand.Execute(null);
+                return;
+            }
+
+            if (e.Key != Windows.System.VirtualKey.Enter)
+            {
+                return;
+            }
+
+            // Enter → next (older) hit, Shift+Enter → previous (newer).
+            var shift = Window.Current.CoreWindow.GetKeyState(Windows.System.VirtualKey.Shift);
+            bool backwards = (shift & Windows.UI.Core.CoreVirtualKeyStates.Down) ==
+                Windows.UI.Core.CoreVirtualKeyStates.Down;
+            System.Windows.Input.ICommand command = backwards
+                ? ViewModel.SearchPrevCommand
+                : ViewModel.SearchNextCommand;
+            e.Handled = true;
+            if (command.CanExecute(null))
+            {
+                command.Execute(null);
+            }
+        }
         private void ViewModel_MessagePinnedChanged(object sender, EventArgs e)
         {
             _ = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, UpdatePinnedBanner);
@@ -897,6 +959,14 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
 
         private void ViewModel_PropertyChanged(object sender, PropertyChangedEventArgs e)
         {
+            if (e.PropertyName == nameof(ChatDetailViewModel.IsSearchOpen) &&
+                ViewModel != null &&
+                ViewModel.IsSearchOpen)
+            {
+                _ = Dispatcher.RunAsync(
+                    CoreDispatcherPriority.Normal,
+                    () => SearchTextBox.Focus(FocusState.Programmatic));
+            }
             if (e.PropertyName == nameof(ChatDetailViewModel.IsChatDetailInfoOpen) ||
                 e.PropertyName == nameof(ChatDetailViewModel.ChatDetailInfo))
             {

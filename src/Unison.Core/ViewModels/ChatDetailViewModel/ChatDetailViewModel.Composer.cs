@@ -27,6 +27,7 @@ namespace Unison.Core.ViewModels
             (AttachAudioCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (AttachCameraCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (AttachFileCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (CreateStickerCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (PasteClipboardCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (StartRecordingCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (CancelRecordingCommand as RelayCommand)?.RaiseCanExecuteChanged();
@@ -172,6 +173,129 @@ namespace Unison.Core.ViewModels
 
         private Task AttachDocumentAsync() =>
             AttachAsync(() => _filePicker.PickChatDocumentAsync(), SendPickedDocumentAsync, "document");
+
+        private async Task AttachContactAsync()
+        {
+            if (_contactCards == null || _activeChat == null || _isSending || IsRecording)
+            {
+                return;
+            }
+
+            ContactCardShare card = await _contactCards.PickAsync().ConfigureAwait(true);
+            if (card == null || string.IsNullOrWhiteSpace(card.Vcard))
+            {
+                return;
+            }
+
+            try
+            {
+                await _messageService.SendContactCardAsync(_activeChat.JID, card).ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("[ChatDetail] AttachContact failed: " + ex.Message);
+                if (_dialogs != null)
+                {
+                    await _dialogs.ShowMessageAsync(
+                        _strings?.Get("ChatDetail_AttachContactFailedTitle", "Contact not sent")
+                            ?? "Contact not sent",
+                        _strings?.Get(
+                            "ChatDetail_AttachContactFailedBody",
+                            "WhatsApp could not send this contact. Check your connection and try again.")
+                            ?? "WhatsApp could not send this contact. Check your connection and try again.",
+                        _strings?.Get("Common_Close", "Close") ?? "Close")
+                        .ConfigureAwait(true);
+                }
+            }
+        }
+
+        private async Task AttachStickerAsync()
+        {
+            if (_stickerPicker == null || _activeChat == null || _isSending || IsRecording)
+            {
+                return;
+            }
+
+            string jid = _activeChat.JID;
+            StickerShare sticker;
+            try
+            {
+                sticker = await _stickerPicker.PickOrCreateAsync().ConfigureAwait(true);
+            }
+            catch (UnisonUserException ex)
+            {
+                await PresentUserExceptionAsync(ex, "sticker-pick-fail");
+                return;
+            }
+            catch (Exception ex)
+            {
+                await PresentUserExceptionAsync(
+                    StickerException.CreateFailed("PickSticker failed: " + ex.Message, ex),
+                    "sticker-pick-fail");
+                return;
+            }
+
+            if (sticker == null || !sticker.IsValid)
+            {
+                return;
+            }
+
+            LogSend("sticker-start", "jid=" + jid + "; bytes=" + sticker.Bytes.Length);
+            try
+            {
+                await _messageService.SendStickerAsync(
+                    jid,
+                    sticker.Bytes,
+                    sticker.Width,
+                    sticker.Height,
+                    sticker.IsAnimated).ConfigureAwait(true);
+                CloseStickerBox();
+                MessageSent?.Invoke(this, EventArgs.Empty);
+                _uiSounds?.PlayMessageSent();
+                LogSend("sticker-ok", "jid=" + jid);
+            }
+            catch (Exception ex)
+            {
+                await PresentUserExceptionAsync(
+                    StickerException.SendFailed("SendSticker failed: " + ex.Message, ex),
+                    "sticker-fail");
+            }
+        }
+
+        private async Task AttachLocationAsync()
+        {
+            if (_locations == null || _activeChat == null || _isSending || IsRecording)
+            {
+                return;
+            }
+
+            LocationShare location = await _locations.PickAsync().ConfigureAwait(true);
+            if (location == null)
+            {
+                return;
+            }
+
+            try
+            {
+                await _messageService.SendLocationAsync(_activeChat.JID, location).ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("[ChatDetail] AttachLocation failed: " + ex.Message);
+                if (_dialogs != null)
+                {
+                    await _dialogs.ShowMessageAsync(
+                        _strings?.Get("ChatDetail_AttachLocationFailedTitle", "Location not sent")
+                            ?? "Location not sent",
+                        _strings?.Get(
+                            "ChatDetail_AttachLocationFailedBody",
+                            "WhatsApp could not send this location. Check your connection and try again.")
+                            ?? "WhatsApp could not send this location. Check your connection and try again.",
+                        _strings?.Get("Common_Close", "Close") ?? "Close")
+                        .ConfigureAwait(true);
+                }
+            }
+        }
 
         /// <summary>
         /// Feeds a camera JPEG into the same image-send preview used by gallery attach.

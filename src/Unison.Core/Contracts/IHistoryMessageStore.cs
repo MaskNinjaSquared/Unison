@@ -70,6 +70,29 @@ namespace Unison.Core.Contracts
             string beforeMessageId = null);
 
         /// <summary>
+        /// Case-insensitive substring search over message bodies across every alias key of a chat,
+        /// newest first. Revoked rows are skipped. Blank query → empty. Reactions are not attached.
+        /// </summary>
+        Task<IReadOnlyList<HistoryMessage>> SearchMessagesInChatKeysAsync(
+            IReadOnlyList<string> chatJids,
+            string query,
+            int limit = 200);
+
+        /// <summary>Single-key convenience over <see cref="SearchMessagesInChatKeysAsync"/>.</summary>
+        Task<IReadOnlyList<HistoryMessage>> SearchMessagesInChatAsync(
+            string chatJid,
+            string query,
+            int limit = 200);
+
+        /// <summary>
+        /// First message of each local calendar day among the newest <paramref name="limit"/>
+        /// stored rows of the chat (all alias keys), newest day first.
+        /// </summary>
+        Task<IReadOnlyList<ChatMessageDayMarker>> ListMessageDayMarkersForChatKeysAsync(
+            IReadOnlyList<string> chatJids,
+            int limit = 400);
+
+        /// <summary>
         /// Pins and unsent outgoing rows across every alias key of a chat in one read;
         /// selection follows <c>TimelineExtrasSelector</c>.
         /// </summary>

@@ -20,6 +20,8 @@ namespace Unison.Core.Models
         /// <summary>Group join system line — strip shows plain text, no chip icon.</summary>
         GroupJoin = 10,
         /// <summary>Call missed/completed system line — plain text strip.</summary>
-        CallEvent = 11
+        CallEvent = 11,
+        /// <summary>Shared location pin (<c>LocationMessage</c>).</summary>
+        Location = 12
     }
 }

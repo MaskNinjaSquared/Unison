@@ -252,17 +252,7 @@ namespace Unison.Core.ViewModels
         /// <summary>People only (no self, groups, channels or communities): same list as New chat.</summary>
         private IReadOnlyList<ChatItem> BuildContactCatalog()
         {
-            if (_chatState == null)
-            {
-                return Array.Empty<ChatItem>();
-            }
-
-            return NewConversationCatalog.Build(
-                _chatState.Chats,
-                jid => (_contacts != null && _contacts.IsSelf(jid)) || (_jids != null && _jids.IsSelfLinked(jid)),
-                c => c.GetNameResolved(_strings) ?? c.Name ?? c.JID ?? string.Empty,
-                null,
-                _contacts?.PhoneContactNamesByJid);
+            return StatusContactCatalog.Build(_chatState, _contacts, _jids, _strings);
         }
 
         /// <summary>Recipient JIDs for the committed <see cref="AudienceMode"/>.</summary>

@@ -39,9 +39,7 @@ namespace Unison.WhatsAppClient.Helpers
                 IsVoice = renderInfo?.IsVoice == true,
                 IsDocument = renderInfo?.IsDocument == true,
                 IsContact = renderInfo?.IsContact == true,
-                Kind = renderInfo?.IsContact == true
-                    ? ChatMessageKind.Contact
-                    : ChatMessageKind.Text,
+                Kind = ResolveKind(renderInfo),
                 Caption = renderInfo?.Caption ?? string.Empty,
                 IsForwarded = isForwarded,
                 QuotedText = quotedText,
@@ -52,6 +50,24 @@ namespace Unison.WhatsAppClient.Helpers
                 MentionedJids = mentionedJids,
                 MentionAll = mentionAll
             };
+        }
+
+        /// <summary>
+        /// Kinds with no media flag on the snapshot; the mapper resolves the media ones from flags.
+        /// </summary>
+        private static ChatMessageKind ResolveKind(MessageRenderInfo renderInfo)
+        {
+            if (renderInfo?.IsContact == true)
+            {
+                return ChatMessageKind.Contact;
+            }
+
+            if (renderInfo?.IsLocation == true)
+            {
+                return ChatMessageKind.Location;
+            }
+
+            return ChatMessageKind.Text;
         }
     }
 }

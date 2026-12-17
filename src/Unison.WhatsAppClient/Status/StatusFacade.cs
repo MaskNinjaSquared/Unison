@@ -14,7 +14,7 @@ using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Helpers;
 using Unison.Core.Models;
 using Unison.WhatsAppClient.Abstractions;
-using Unison.WhatsAppClient.Helpers;
+using Unison.WhatsAppClient.Helpers;
 using Unison.WhatsAppClient.Messages;
 
 namespace Unison.WhatsAppClient.Status
@@ -28,6 +28,13 @@ namespace Unison.WhatsAppClient.Status
         private readonly IRuntimeDiagnostics _diagnostics;
         private readonly IStatusWireActions _wire;
         private readonly IJidResolver _jids;
+        private readonly IMediaCache _cache;
+
+        /// <summary>Wire mime of a published image Status (bytes are sent as JPEG).</summary>
+        private const string StatusImageMime = "image/jpeg";
+
+        /// <summary>Wire mime of a published video Status when the picker gave none.</summary>
+        private const string DefaultStatusVideoMime = "video/mp4";
 
         public StatusFacade(
             IHistoryStatusStore store,
@@ -36,7 +43,8 @@ namespace Unison.WhatsAppClient.Status
             IStatusThumbnailMaterializer thumbs,
             IRuntimeDiagnostics diagnostics = null,
             IStatusWireActions wire = null,
-            IJidResolver jids = null)
+            IJidResolver jids = null,
+            IMediaCache cache = null)
         {
             _store = store ?? throw new ArgumentNullException(nameof(store));
             _people = people ?? throw new ArgumentNullException(nameof(people));
@@ -46,6 +54,7 @@ namespace Unison.WhatsAppClient.Status
             _diagnostics = diagnostics;
             _wire = wire;
             _jids = jids;
+            _cache = cache;
             _store.Changed += Store_Changed;
         }
 
@@ -112,6 +121,60 @@ namespace Unison.WhatsAppClient.Status
                 throw new ArgumentException("A text Status needs text", nameof(post));
             }
 
+            return await PublishAsync(
+                post.RecipientJids,
+                recipients => _wire.SendTextStatusAsync(
+                    post.Text, post.BackgroundArgb, post.TextArgb, post.Font, recipients),
+                (id, self) => PersistOwnPublishedTextAsync(id, post, self)).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public async Task<string> PublishImageStatusAsync(StatusMediaPost post)
+        {
+            if (post == null || post.ImageBytes == null || post.ImageBytes.Length == 0)
+            {
+                throw new ArgumentException("An image Status needs image bytes", nameof(post));
+            }
+
+            return await PublishAsync(
+                post.RecipientJids,
+                recipients => _wire.SendImageStatusAsync(post.ImageBytes, post.Caption, recipients),
+                (id, self) => PersistOwnPublishedImageAsync(id, post, self)).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public async Task<string> PublishVideoStatusAsync(StatusVideoPost post)
+        {
+            if (post == null || post.VideoBytes == null || post.VideoBytes.Length == 0)
+            {
+                throw new ArgumentException("A video Status needs video bytes", nameof(post));
+            }
+
+            string mime = string.IsNullOrWhiteSpace(post.MimeType) ? DefaultStatusVideoMime : post.MimeType.Trim();
+            return await PublishAsync(
+                post.RecipientJids,
+                recipients => _wire.SendVideoStatusAsync(
+                    post.VideoBytes,
+                    mime,
+                    post.Seconds,
+                    post.Width,
+                    post.Height,
+                    post.Thumbnail,
+                    post.Caption,
+                    recipients),
+                (id, self) => PersistOwnPublishedVideoAsync(id, post, mime, self)).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Shared publish flow: connection / account guards, audience, refusal rollback, then the
+        /// local persist (status@broadcast does not echo our own post back on this companion, so
+        /// the item is written locally to reload "My status" / the author row).
+        /// </summary>
+        private async Task<string> PublishAsync(
+            IReadOnlyList<string> recipientJids,
+            Func<IList<string>, Task<string>> send,
+            Func<string, string, Task> persistOwn)
+        {
             if (_wire == null || !_wire.CanPublish)
             {
                 throw new InvalidOperationException("Not connected: the Status was not published.");
@@ -123,13 +186,11 @@ namespace Unison.WhatsAppClient.Status
                 throw new InvalidOperationException("The account is not ready: the Status was not published.");
             }
 
-            List<string> recipients = StatusRecipientList.Build(post.RecipientJids, self);
+            List<string> recipients = StatusRecipientList.Build(recipientJids, self);
             string id;
             try
             {
-                id = await _wire
-                    .SendTextStatusAsync(post.Text, post.BackgroundArgb, post.TextArgb, post.Font, recipients)
-                    .ConfigureAwait(false);
+                id = await send(recipients).ConfigureAwait(false);
             }
             catch (StatusPublishRefusedException refused)
             {
@@ -145,9 +206,7 @@ namespace Unison.WhatsAppClient.Status
                 throw;
             }
 
-            // status@broadcast does not echo our own post back on this companion — persist
-            // locally so StatusUpdated reloads "My status" / the author row.
-            await PersistOwnPublishedTextAsync(id, post, self).ConfigureAwait(false);
+            await persistOwn(id, self).ConfigureAwait(false);
 
             _diagnostics?.Write(
                 "status",
@@ -168,13 +227,130 @@ namespace Unison.WhatsAppClient.Status
                 return;
             }
 
+            HistoryStatus row = BuildOwnRow(messageId, selfJid);
+            if (row == null)
+            {
+                return;
+            }
+
+            row.Body = post.Text?.Trim() ?? string.Empty;
+            row.Kind = ChatPreviewKind.Text;
+            row.BackgroundArgb = post.BackgroundArgb;
+            row.TextArgb = post.TextArgb;
+            row.Font = post.Font;
+            await PersistOwnRowAsync(row).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Writes the published image Status locally. The bytes go to <see cref="IMediaCache"/>
+        /// when one is available so "My status" shows the picture without a download; without a
+        /// cache (or on a write failure) the row is kept with no local URI.
+        /// </summary>
+        private async Task PersistOwnPublishedImageAsync(string messageId, StatusMediaPost post, string selfJid)
+        {
+            if (string.IsNullOrWhiteSpace(messageId) || post == null)
+            {
+                return;
+            }
+
+            HistoryStatus row = BuildOwnRow(messageId, selfJid);
+            if (row == null)
+            {
+                return;
+            }
+
+            row.Body = post.Caption?.Trim() ?? string.Empty;
+            row.Kind = ChatPreviewKind.Image;
+            row.MediaMimeType = StatusImageMime;
+            row.MediaFileLengthBytes = post.ImageBytes?.Length ?? 0;
+            row.MediaLocalUri = await TrySaveOwnMediaAsync(
+                MediaCacheKind.Image,
+                row.MessageId,
+                MediaFileExtensions.ForImage(StatusImageMime),
+                post.ImageBytes).ConfigureAwait(false);
+            await PersistOwnRowAsync(row).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Writes the published video Status locally: the clip as <c>MediaLocalUri</c> and the
+        /// thumbnail as the poster the list circle and viewer show. Same no-cache rule as images.
+        /// </summary>
+        private async Task PersistOwnPublishedVideoAsync(
+            string messageId,
+            StatusVideoPost post,
+            string mime,
+            string selfJid)
+        {
+            if (string.IsNullOrWhiteSpace(messageId) || post == null)
+            {
+                return;
+            }
+
+            HistoryStatus row = BuildOwnRow(messageId, selfJid);
+            if (row == null)
+            {
+                return;
+            }
+
+            row.Body = post.Caption?.Trim() ?? string.Empty;
+            row.Kind = ChatPreviewKind.Video;
+            row.MediaMimeType = mime;
+            row.MediaDurationSeconds = post.Seconds > 0 ? (uint)post.Seconds : 0u;
+            row.MediaFileLengthBytes = post.VideoBytes?.Length ?? 0;
+            row.MediaLocalUri = await TrySaveOwnMediaAsync(
+                MediaCacheKind.Video,
+                row.MessageId,
+                MediaFileExtensions.ForVideo(mime),
+                post.VideoBytes).ConfigureAwait(false);
+            row.MediaPosterUri = await TrySaveOwnMediaAsync(
+                MediaCacheKind.VideoPoster,
+                row.MessageId + "_poster",
+                ".jpg",
+                post.Thumbnail).ConfigureAwait(false);
+            await PersistOwnRowAsync(row).ConfigureAwait(false);
+        }
+
+        private async Task<string> TrySaveOwnMediaAsync(
+            MediaCacheKind kind,
+            string fileBase,
+            string extension,
+            byte[] bytes)
+        {
+            if (_cache == null || bytes == null || bytes.Length == 0)
+            {
+                return null;
+            }
+
+            try
+            {
+                return await _cache
+                    .SaveAsync(kind, fileBase, extension, bytes)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[StatusFacade] Own " + kind + " cache write failed file=" + fileBase + ": " + ex.Message);
+                _diagnostics?.Write(
+                    "status",
+                    "local-publish-media-failed",
+                    "kind=" + kind + "; file=" + fileBase + "; error=" + ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Own-post row with author aliases, timestamps and flags; the caller fills the content.
+        /// Null when the account has no usable author key yet.
+        /// </summary>
+        private HistoryStatus BuildOwnRow(string messageId, string selfJid)
+        {
             // PN vs LID: list SelfStatus is often the LID author row while Self.Id is PN.
             // Stamp both aliases so GetActiveForAuthor / GetOwnStatuses (IsFromMe) never miss.
             string authorPn = JidHelper.Normalize(selfJid);
             string authorLid = JidHelper.Normalize(_jids?.Self?.Lid);
             if (string.IsNullOrWhiteSpace(authorPn) && string.IsNullOrWhiteSpace(authorLid))
             {
-                return;
+                return null;
             }
 
             if (string.IsNullOrWhiteSpace(authorPn) ||
@@ -195,22 +371,17 @@ namespace Unison.WhatsAppClient.Status
             string author = !string.IsNullOrWhiteSpace(authorLid) ? authorLid : authorPn;
             if (string.IsNullOrWhiteSpace(author))
             {
-                return;
+                return null;
             }
 
             DateTime now = DateTime.UtcNow;
-            var row = new HistoryStatus
+            return new HistoryStatus
             {
                 AuthorJid = author,
                 AuthorLid = authorLid,
                 AuthorPn = JidHelper.TryPhoneFromJid(authorPn) != null ? authorPn : null,
                 MessageId = messageId.Trim(),
                 IsFromMe = true,
-                Body = post.Text?.Trim() ?? string.Empty,
-                Kind = ChatPreviewKind.Text,
-                BackgroundArgb = post.BackgroundArgb,
-                TextArgb = post.TextArgb,
-                Font = post.Font,
                 TimestampUtc = now,
                 ExpiresAtUtc = now.Add(HistoryStatus.Ttl),
                 SyncId = string.Empty,
@@ -218,22 +389,25 @@ namespace Unison.WhatsAppClient.Status
                 UpdatedAtUtc = now,
                 IsViewed = true
             };
+        }
 
+        private async Task PersistOwnRowAsync(HistoryStatus row)
+        {
             try
             {
                 await TryIngestLiveAsync(row).ConfigureAwait(false);
                 _diagnostics?.Write(
                     "status",
                     "local-publish-persisted",
-                    "id=" + row.MessageId + "; author=" + author);
+                    "id=" + row.MessageId + "; author=" + row.AuthorJid);
             }
             catch (Exception ex)
             {
-                Debug.WriteLine("[StatusFacade] Local publish persist failed id=" + messageId + ": " + ex.Message);
+                Debug.WriteLine("[StatusFacade] Local publish persist failed id=" + row.MessageId + ": " + ex.Message);
                 _diagnostics?.Write(
                     "status",
                     "local-publish-persist-failed",
-                    "id=" + messageId + "; error=" + ex.Message);
+                    "id=" + row.MessageId + "; error=" + ex.Message);
             }
         }
 

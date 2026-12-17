@@ -76,8 +76,11 @@ namespace Unison.Core.ViewModels
 
         private readonly List<ChatMessage> _fileIndex = new List<ChatMessage>();
 
+        private readonly List<ChatMessage> _linkIndex = new List<ChatMessage>();
+
         private int _mediaWindow;
         private int _fileWindow;
+        private int _linkWindow;
 
         public ChatDetailInfoViewModel(
             ChatItem source,
@@ -231,6 +234,9 @@ namespace Unison.Core.ViewModels
         public ObservableCollection<ChatMessageViewModel> FileItems { get; } =
             new ObservableCollection<ChatMessageViewModel>();
 
+        public ObservableCollection<ChatMessageViewModel> LinkItems { get; } =
+            new ObservableCollection<ChatMessageViewModel>();
+
         public ObservableCollection<SharedGroupItem> SharedGroups { get; } =
             new ObservableCollection<SharedGroupItem>();
 
@@ -238,10 +244,14 @@ namespace Unison.Core.ViewModels
 
         public bool HasFiles => FileItems.Count > 0;
 
+        public bool HasLinks => LinkItems.Count > 0;
+
         /// <summary>More media rows indexed than materialized — pane asks for the next page on scroll.</summary>
         public bool CanLoadMoreMedia => _mediaWindow < _mediaIndex.Count;
 
         public bool CanLoadMoreFiles => _fileWindow < _fileIndex.Count;
+
+        public bool CanLoadMoreLinks => _linkWindow < _linkIndex.Count;
 
         /// <summary>
         /// SQLite media/files index is idle until the Media or Files pivot is opened.
@@ -552,10 +562,18 @@ namespace Unison.Core.ViewModels
             }
 
             FileItems.Clear();
+            for (int i = 0; i < LinkItems.Count; i++)
+            {
+                LinkItems[i]?.Detach();
+            }
+
+            LinkItems.Clear();
             _mediaIndex.Clear();
             _fileIndex.Clear();
+            _linkIndex.Clear();
             _mediaWindow = 0;
             _fileWindow = 0;
+            _linkWindow = 0;
             _mediaIndexRequested = false;
             _isMediaIndexLoading = false;
             _membersAvatarsRequested = false;

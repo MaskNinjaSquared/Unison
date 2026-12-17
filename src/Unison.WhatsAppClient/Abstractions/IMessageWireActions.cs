@@ -30,6 +30,18 @@ namespace Unison.WhatsAppClient.Abstractions
         /// <summary>Null socket — reaction cannot be sent.</summary>
         bool CanSendReaction { get; }
 
+        /// <summary>Null socket — star app-state patch cannot be sent.</summary>
+        bool CanSendStar { get; }
+
+        /// <summary>Null socket — contact card cannot be sent.</summary>
+        bool CanSendContact { get; }
+
+        /// <summary>Null socket — sticker cannot be sent.</summary>
+        bool CanSendSticker { get; }
+
+        /// <summary>Null socket — location cannot be sent.</summary>
+        bool CanSendLocation { get; }
+
         Task PresenceSubscribeAsync(string jid);
 
         /// <summary>Account-wide online / offline. Null / disconnected socket — no-op.</summary>
@@ -63,5 +75,33 @@ namespace Unison.WhatsAppClient.Abstractions
         /// empty <paramref name="emoji"/> removes the sender's earlier reaction.
         /// </summary>
         Task SendReactionMessageAsync(string chatJid, MessageKey targetKey, string emoji);
+
+        /// <summary>App-state starAction for one message.</summary>
+        Task StarMessageAsync(string chatJid, string messageId, bool fromMe, bool starred);
+
+        /// <summary>Sends a ContactMessage built from one or more vCard bodies.</summary>
+        Task<string> SendContactMessageAsync(
+            string chatJid,
+            string displayName,
+            System.Collections.Generic.IList<string> vcards,
+            string explicitMessageId = null);
+
+        /// <summary>Sends a finished WebP sticker (see <see cref="IMessageWireSocket.SendStickerMessageAsync"/>).</summary>
+        Task<string> SendStickerMessageAsync(
+            string chatJid,
+            byte[] webpBytes,
+            int width,
+            int height,
+            bool animated,
+            string explicitMessageId = null);
+
+        /// <summary>Sends a LocationMessage for the given coordinates.</summary>
+        Task<string> SendLocationMessageAsync(
+            string chatJid,
+            double latitude,
+            double longitude,
+            string name,
+            string address,
+            string explicitMessageId = null);
     }
 }

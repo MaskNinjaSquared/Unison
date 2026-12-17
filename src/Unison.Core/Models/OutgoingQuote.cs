@@ -72,6 +72,8 @@ namespace Unison.Core.Models
                     return ChatPreviewKind.Document;
                 case ChatMessageKind.Contact:
                     return ChatPreviewKind.Contact;
+                case ChatMessageKind.Location:
+                    return ChatPreviewKind.Location;
                 default:
                     return ChatPreviewKind.Text;
             }

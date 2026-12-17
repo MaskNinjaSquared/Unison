@@ -108,7 +108,8 @@ namespace Unison.Uwp.UI.Controls
                 InfoPivot,
                 InfoViewModel,
                 MediaPivotItem,
-                FilesPivotItem);
+                FilesPivotItem,
+                LinksPivotItem);
         }
 
         private void NotificationsToggle_Toggled(object sender, RoutedEventArgs e)
@@ -129,6 +130,7 @@ namespace Unison.Uwp.UI.Controls
 
             MediaPane?.AttachPaging(vm, isFilesPane: false);
             FilesPane?.AttachPaging(vm);
+            LinksPane?.AttachPaging(vm, isLinksPane: true);
             BindMediaPanes();
 
             if (InfoAvatar != null)
@@ -205,6 +207,7 @@ namespace Unison.Uwp.UI.Controls
             bool loading = vm.IsMediaIndexLoading;
             MediaPane?.Bind(vm.MediaItems, vm.HasMedia, loading);
             FilesPane?.Bind(vm.FileItems, vm.HasFiles, loading);
+            LinksPane?.Bind(vm.LinkItems, vm.HasLinks, loading);
         }
     }
 }

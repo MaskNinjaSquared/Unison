@@ -7,7 +7,7 @@ using Unison.Core.Helpers;
 using Unison.Core.Models;
 using Unison.Core.Tests.Helpers;
 using Unison.Core.ViewModels;
-using Xunit;
+using Xunit;
 using Unison.WhatsAppClient.Messages;
 
 namespace Unison.Core.Tests.ViewModels
@@ -221,6 +221,12 @@ namespace Unison.Core.Tests.ViewModels
 
 
             public Task<string> PublishTextStatusAsync(StatusTextPost post) => Task.FromResult("id");
+
+
+
+            public Task<string> PublishImageStatusAsync(StatusMediaPost post) => Task.FromResult("id");
+
+            public Task<string> PublishVideoStatusAsync(StatusVideoPost post) => Task.FromResult("id");
         }
 
         private sealed class RecordingFilePicker : IFilePicker
@@ -244,6 +250,8 @@ namespace Unison.Core.Tests.ViewModels
             public Task<PickedChatMedia> PickChatAudioAsync() => Task.FromResult<PickedChatMedia>(null);
 
             public Task<PickedChatMedia> PickChatDocumentAsync() => Task.FromResult<PickedChatMedia>(null);
+
+            public Task<PickedChatMedia> PickStatusVideoAsync() => Task.FromResult<PickedChatMedia>(null);
 
             public Task<string> PickSaveLocalImageAsync(string sourceUriOrPath, string suggestedFileName) =>
                 Task.FromResult<string>(null);

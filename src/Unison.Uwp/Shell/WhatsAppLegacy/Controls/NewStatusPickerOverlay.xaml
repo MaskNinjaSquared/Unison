@@ -43,16 +43,24 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
                 <controls:AttachTile Grid.Column="0"
                                      IconGlyph="&#xEB10;"
                                      IconFontFamily="{StaticResource LegacyIconFont}"
-                                     Label="Photo &amp; video"
-                                     LocalizationUid="StatusList_NewMediaStatusTile"
-                                     Command="{Binding StartMediaStatusCommand}"/>
+                                     Label="Photo"
+                                     LocalizationUid="StatusList_NewPhotoStatusTile"
+                                     Command="{Binding StartPhotoStatusCommand}"/>
 
                 <controls:AttachTile Grid.Column="1"
+                                     IconGlyph="&#xE714;"
+                                     IconFontFamily="{StaticResource IconFont}"
+                                     Label="Video"
+                                     LocalizationUid="StatusList_NewVideoStatusTile"
+                                     Command="{Binding StartVideoStatusCommand}"/>
+
+                <controls:AttachTile Grid.Column="2"
                                      IconGlyph="&#xE8D2;"
                                      IconFontFamily="{StaticResource IconFont}"
                                      Label="Text"

@@ -19,6 +19,7 @@ namespace Unison.Uwp.UI.TemplateSelectors
         public DataTemplate VoiceTemplate { get; set; }
         public DataTemplate DocumentTemplate { get; set; }
         public DataTemplate ContactTemplate { get; set; }
+        public DataTemplate LocationTemplate { get; set; }
         public DataTemplate ReactionTemplate { get; set; }
         public DataTemplate RevokedTemplate { get; set; }
 
@@ -54,6 +55,8 @@ namespace Unison.Uwp.UI.TemplateSelectors
                     return DocumentTemplate ?? TextTemplate;
                 case ChatPreviewKind.Contact:
                     return ContactTemplate ?? TextTemplate;
+                case ChatPreviewKind.Location:
+                    return LocationTemplate ?? TextTemplate;
                 case ChatPreviewKind.GroupJoin:
                 case ChatPreviewKind.CallEvent:
                     // Plain strip text — empty chip like Text.

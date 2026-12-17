@@ -260,6 +260,9 @@ Disable after diagnosing: keeping it on slows the app.</value>
   <data name="ChatList_PreviewContact" xml:space="preserve">
     <value>Contact</value>
   </data>
+  <data name="ChatList_PreviewLocation" xml:space="preserve">
+    <value>Location</value>
+  </data>
   <data name="ChatList_PreviewReaction" xml:space="preserve">
     <value>Reaction</value>
   </data>
@@ -592,6 +595,18 @@ Disable after diagnosing: keeping it on slows the app.</value>
   </data>
   <data name="ChatDetail_AttachSendFailed" xml:space="preserve">
     <value>Could not send the file.</value>
+  </data>
+  <data name="ChatDetail_AttachContactFailedTitle" xml:space="preserve">
+    <value>Contact not sent</value>
+  </data>
+  <data name="ChatDetail_AttachContactFailedBody" xml:space="preserve">
+    <value>WhatsApp could not send this contact. Check your connection and try again.</value>
+  </data>
+  <data name="ChatDetail_AttachLocationFailedTitle" xml:space="preserve">
+    <value>Location not sent</value>
+  </data>
+  <data name="ChatDetail_AttachLocationFailedBody" xml:space="preserve">
+    <value>WhatsApp could not send this location. Check your connection and try again.</value>
   </data>
   <data name="ChatDetail_ImageDownloadFailed" xml:space="preserve">
     <value>Could not download this image.</value>
@@ -1664,6 +1679,15 @@ Disable after diagnosing: keeping it on slows the app.</value>
   <data name="ChatDetail_ExportChat.Text" xml:space="preserve">
     <value>Export chat</value>
   </data>
+  <data name="ChatDetail_JumpToDay.Text" xml:space="preserve">
+    <value>Jump to day</value>
+  </data>
+  <data name="ChatDetail_SearchNoResults" xml:space="preserve">
+    <value>No results</value>
+  </data>
+  <data name="ChatDetail_SearchBox.PlaceholderText" xml:space="preserve">
+    <value>Search</value>
+  </data>
   <data name="ChatDetailInfo_Phone" xml:space="preserve">
     <value>Phone</value>
   </data>
@@ -2248,6 +2272,27 @@ Disable after diagnosing: keeping it on slows the app.</value>
   <data name="StatusList_NewTextStatusTile.Text" xml:space="preserve">
     <value>Text</value>
   </data>
+  <data name="StatusList_NewPhotoStatus.Text" xml:space="preserve">
+    <value>Photo</value>
+  </data>
+  <data name="StatusList_NewVideoStatus.Text" xml:space="preserve">
+    <value>Video</value>
+  </data>
+  <data name="StatusList_NewPhotoStatusTile.Text" xml:space="preserve">
+    <value>Photo</value>
+  </data>
+  <data name="StatusList_NewVideoStatusTile.Text" xml:space="preserve">
+    <value>Video</value>
+  </data>
+  <data name="StatusList_VideoRejectedTitle" xml:space="preserve">
+    <value>Video can't be shared</value>
+  </data>
+  <data name="StatusList_VideoTooLongBody" xml:space="preserve">
+    <value>Status videos can be up to {0} seconds. Choose a shorter video.</value>
+  </data>
+  <data name="StatusList_VideoTooLargeBody" xml:space="preserve">
+    <value>Status videos can be up to {0} MB. Choose a smaller video.</value>
+  </data>
   <data name="Shell_LegacyAppBar_TextStatus.Label" xml:space="preserve">
     <value>Text status</value>
   </data>
@@ -2385,5 +2430,20 @@ Disable after diagnosing: keeping it on slows the app.</value>
   </data>
   <data name="CallScreen_Pip" xml:space="preserve">
     <value>Picture in picture</value>
+  </data>
+  <data name="StickerBox_StickerHint.Text" xml:space="preserve">
+    <value>Pick a WebP, JPG or PNG image to send as a sticker.</value>
+  </data>
+  <data name="StickerBox_CreateSticker.Content" xml:space="preserve">
+    <value>Create sticker</value>
+  </data>
+  <data name="ChatDetail_StickerEncoderUnavailable" xml:space="preserve">
+    <value>This device cannot convert JPG or PNG images into stickers. Pick a WebP image instead.</value>
+  </data>
+  <data name="ChatDetail_StickerCreateFailed" xml:space="preserve">
+    <value>Could not create the sticker from this file.</value>
+  </data>
+  <data name="ChatDetail_StickerSendFailed" xml:space="preserve">
+    <value>Could not send the sticker.</value>
   </data>
 </root>

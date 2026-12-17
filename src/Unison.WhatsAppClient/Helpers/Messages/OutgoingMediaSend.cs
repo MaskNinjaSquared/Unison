@@ -24,6 +24,7 @@ namespace Unison.WhatsAppClient.Helpers
     {
         private const string OutgoingFileSuffix = "_out";
         private const string OutgoingImageMimeType = "image/jpeg";
+        private const string OutgoingStickerMimeType = "image/webp";
 
         private readonly IOutgoingMessageHost _host;
         private readonly IJidResolver _jids;
@@ -151,6 +152,45 @@ namespace Unison.WhatsAppClient.Helpers
             }
 
             return messages;
+        }
+
+        /// <summary>
+        /// Puts a pending sticker bubble on screen (file cached under the message id), then runs
+        /// <paramref name="upload"/> with the canonical chat JID and the pre-chosen message id.
+        /// </summary>
+        public async Task<ChatMessageDto> SendStickerAsync(
+            string jid,
+            byte[] webpBytes,
+            Func<string, string, Task> upload)
+        {
+            if (webpBytes == null || webpBytes.Length == 0)
+            {
+                throw new ArgumentException("Sticker payload is empty", nameof(webpBytes));
+            }
+
+            if (upload == null)
+            {
+                throw new ArgumentNullException(nameof(upload));
+            }
+
+            string chatJid = _jids.GetCanonicalJid(JidHelper.Normalize(jid));
+            string messageId = _newMessageId();
+            string localUri = await _mediaCache.SaveAsync(
+                MediaCacheKind.Image,
+                messageId + OutgoingFileSuffix,
+                MediaFileExtensions.ForImage(OutgoingStickerMimeType),
+                webpBytes);
+
+            ChatMessage message = OutgoingChatMessage.Sticker(
+                PendingStamp(messageId, chatJid),
+                localUri,
+                OutgoingStickerMimeType);
+            await SendAsync(
+                chatJid,
+                message,
+                ChatPreviewKind.Sticker,
+                () => upload(chatJid, messageId));
+            return ChatMessageDtoMapper.FromBubble(message);
         }
 
         public async Task<ChatMessageDto> SendAudioAsync(SendAudioRequest request)

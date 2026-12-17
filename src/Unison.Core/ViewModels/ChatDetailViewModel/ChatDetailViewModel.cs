@@ -111,6 +111,13 @@ namespace Unison.Core.ViewModels
         /// <summary>Clipboard paste (Ctrl+V media) — Image / Audio / Document only.</summary>
         private readonly ICopyService _copy;
 
+        /// <summary>System contact picker → vCard share.</summary>
+        private readonly IContactCardPicker _contactCards;
+        private readonly ILocationPicker _locations;
+
+        /// <summary>Sticker file picker / WebP converter (Stickers tab "Create sticker").</summary>
+        private readonly IStickerPicker _stickerPicker;
+
         // ── State ─────────────────────────────────────────────────────────────
 
         private ChatItem _activeChat;
@@ -207,11 +214,17 @@ namespace Unison.Core.ViewModels
             IShareService share = null,
             IChannelService channels = null,
             ICameraPickService cameraPick = null,
+            IContactCardPicker contactCards = null,
             IChatWindowTuning chatWindow = null,
-            ICallService calls = null)
+            ICallService calls = null,
+            ILocationPicker locationPicker = null,
+            IStickerPicker stickerPicker = null)
         {
+            _stickerPicker = stickerPicker;
             _calls = calls;
             _cameraPick = cameraPick;
+            _contactCards = contactCards;
+            _locations = locationPicker;
             _channels = channels;
             _chatService = chatService;
             _connectionService = connectionService;
@@ -273,7 +286,6 @@ namespace Unison.Core.ViewModels
                 () => _ = RunSafeAsync(AttachAudioAsync, "attach-audio"),
                 () => CanAttach);
 
-            // Contact / location stay unavailable until each has a send route.
             // Camera uses Shell ICameraPickService; document attach is live.
             AttachCameraCommand = new RelayCommand(
                 () => _ = RunSafeAsync(AttachCameraAsync, "attach-camera"),
@@ -281,8 +293,15 @@ namespace Unison.Core.ViewModels
             AttachFileCommand = new RelayCommand(
                 () => _ = RunSafeAsync(AttachDocumentAsync, "attach-file"),
                 () => CanAttach);
-            AttachContactCommand = new RelayCommand(() => { }, () => false);
-            AttachLocationCommand = new RelayCommand(() => { }, () => false);
+            AttachContactCommand = new RelayCommand(
+                () => _ = RunSafeAsync(AttachContactAsync, "attach-contact"),
+                () => CanAttach && _contactCards != null);
+            CreateStickerCommand = new RelayCommand(
+                () => _ = RunSafeAsync(AttachStickerAsync, "attach-sticker"),
+                () => CanAttach && _stickerPicker != null);
+            AttachLocationCommand = new RelayCommand(
+                () => _ = RunSafeAsync(AttachLocationAsync, "attach-location"),
+                () => CanAttach && _locations != null);
             PasteClipboardCommand = new RelayCommand(
                 () => _ = RunSafeAsync(PasteClipboardAsync, "paste-clipboard"),
                 () => CanAttach && _copy != null);
@@ -376,6 +395,12 @@ namespace Unison.Core.ViewModels
             UnpinSelectedMessageCommand = new RelayCommand(
                 () => _ = PinSelectedAsync(false, 0),
                 () => _messageActions.CanUnpin);
+            StarSelectedMessageCommand = new RelayCommand(
+                () => _ = StarSelectedAsync(true),
+                () => _messageActions.CanStar);
+            UnstarSelectedMessageCommand = new RelayCommand(
+                () => _ = StarSelectedAsync(false),
+                () => _messageActions.CanUnstar);
             DeleteSelectedMessageCommand = new RelayCommand(
                 () => _ = PromptDeleteSelectedAsync(),
                 () => _messageActions.CanDeleteForMe);
@@ -409,6 +434,8 @@ namespace Unison.Core.ViewModels
             CallPhoneCommand = new RelayCommand(
                 () => _ = CallPhoneAsync(),
                 () => CanCallPhone);
+
+            InitializeSearch();
 
             _participants = _groupService != null
                 ? _groupService.CreateOpenChatParticipantLookup(SelfListDisplayName)
@@ -602,6 +629,10 @@ namespace Unison.Core.ViewModels
 
         public bool CanUnpinSelectedMessage => _messageActions.CanUnpin;
 
+        public bool CanStarSelectedMessage => _messageActions.CanStar;
+
+        public bool CanUnstarSelectedMessage => _messageActions.CanUnstar;
+
         public bool CanDeleteSelectedMessage => _messageActions.CanDeleteForMe;
 
         public bool CanEditSelectedMessage => _messageActions.CanEdit;
@@ -632,6 +663,10 @@ namespace Unison.Core.ViewModels
 
         public ICommand UnpinSelectedMessageCommand { get; }
 
+        public ICommand StarSelectedMessageCommand { get; }
+
+        public ICommand UnstarSelectedMessageCommand { get; }
+
         /// <summary>
         /// Opens the Legacy action bar on this bubble. The same bubble again closes it.
         /// </summary>
@@ -654,6 +689,8 @@ namespace Unison.Core.ViewModels
             OnPropertyChanged(nameof(IsMessageActionsOpen));
             OnPropertyChanged(nameof(CanPinSelectedMessage));
             OnPropertyChanged(nameof(CanUnpinSelectedMessage));
+            OnPropertyChanged(nameof(CanStarSelectedMessage));
+            OnPropertyChanged(nameof(CanUnstarSelectedMessage));
             OnPropertyChanged(nameof(CanDeleteSelectedMessage));
             OnPropertyChanged(nameof(CanEditSelectedMessage));
             OnPropertyChanged(nameof(CanReplySelectedMessage));
@@ -667,6 +704,8 @@ namespace Unison.Core.ViewModels
             (PinSelectedFor7DaysCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (PinSelectedFor30DaysCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (UnpinSelectedMessageCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (StarSelectedMessageCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (UnstarSelectedMessageCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (DeleteSelectedMessageCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (ResendSelectedMessageCommand as RelayCommand)?.RaiseCanExecuteChanged();
         }
@@ -702,6 +741,23 @@ namespace Unison.Core.ViewModels
             }
 
             await message.SetPinnedAsync(pin, durationSeconds);
+        }
+
+        private async Task StarSelectedAsync(bool starred)
+        {
+            ChatMessageViewModel message = SelectedMessage;
+            if (message == null)
+            {
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(message.Model.RemoteJid) && ActiveChat != null)
+            {
+                message.Model.RemoteJid = ActiveChat.JID;
+            }
+
+            await message.SetStarredAsync(starred);
+            OnMessageActionsChanged(this, new PropertyChangedEventArgs(nameof(CanStarSelectedMessage)));
         }
 
         private async Task PromptDeleteSelectedAsync()
@@ -1149,10 +1205,13 @@ namespace Unison.Core.ViewModels
         /// <summary>Opens the document picker and sends a DocumentMessage.</summary>
         public ICommand AttachFileCommand { get; }
 
-        /// <summary>Share a contact card. Unavailable: no vCard send route.</summary>
+        /// <summary>Share a contact card (system picker → vCard).</summary>
         public ICommand AttachContactCommand { get; }
 
-        /// <summary>Share a location. Unavailable: no location send route.</summary>
+        /// <summary>Stickers tab: pick a WebP (or JPG / PNG → WebP) and send it as a sticker.</summary>
+        public ICommand CreateStickerCommand { get; }
+
+        /// <summary>Share the current location (<see cref="ILocationPicker"/> → LocationMessage).</summary>
         public ICommand AttachLocationCommand { get; }
 
         /// <summary>

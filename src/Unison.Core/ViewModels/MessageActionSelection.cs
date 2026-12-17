@@ -78,6 +78,18 @@ namespace Unison.Core.ViewModels
             get { return _message != null && !IsFailedSend && _message.IsPinned; }
         }
 
+        /// <summary>Star a message that is not already starred.</summary>
+        public bool CanStar
+        {
+            get { return _message != null && !IsFailedSend && !_message.IsStarred; }
+        }
+
+        /// <summary>Clear the star on a starred message.</summary>
+        public bool CanUnstar
+        {
+            get { return _message != null && !IsFailedSend && _message.IsStarred; }
+        }
+
         /// <summary>
         /// Delete-for-me: any non-revoked bubble (FAQ — sent or received).
         /// </summary>
@@ -208,6 +220,8 @@ namespace Unison.Core.ViewModels
             string name = e != null ? e.PropertyName : null;
             if (name == nameof(ChatMessage.IsPinned) ||
                 name == nameof(ChatMessageViewModel.IsPinned) ||
+                name == nameof(ChatMessage.IsStarred) ||
+                name == nameof(ChatMessageViewModel.IsStarred) ||
                 name == nameof(ChatMessage.Content) ||
                 name == nameof(ChatMessage.Caption) ||
                 name == nameof(ChatMessage.Kind) ||
@@ -248,6 +262,8 @@ namespace Unison.Core.ViewModels
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanDeleteForEveryone)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanEdit)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanResend)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanStar)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanUnstar)));
         }
     }
 }

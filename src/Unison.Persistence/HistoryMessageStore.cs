@@ -680,6 +680,145 @@ namespace Unison.Persistence
             return list;
         }
 
+        /// <inheritdoc />
+        public Task<IReadOnlyList<HistoryMessage>> SearchMessagesInChatAsync(
+            string chatJid,
+            string query,
+            int limit = 200)
+        {
+            return SearchMessagesInChatKeysAsync(new[] { chatJid }, query, limit);
+        }
+
+        /// <inheritdoc />
+        public async Task<IReadOnlyList<HistoryMessage>> SearchMessagesInChatKeysAsync(
+            IReadOnlyList<string> chatJids,
+            string query,
+            int limit = 200)
+        {
+            if (string.IsNullOrWhiteSpace(query))
+            {
+                return Array.Empty<HistoryMessage>();
+            }
+
+            var keys = NormalizeChatKeys(chatJids);
+            if (keys.Count == 0)
+            {
+                return Array.Empty<HistoryMessage>();
+            }
+
+            await EnsureInitializedAsync().ConfigureAwait(false);
+            int take = Math.Max(1, limit);
+
+            var sql = new StringBuilder(TimelineSelectSql);
+            sql.Append("WHERE ChatJid IN (");
+            var args = new List<object>(keys.Count + 2);
+            AppendKeyPlaceholders(sql, args, keys);
+            sql.Append(") AND IsRevoked = 0 AND Body LIKE ? ESCAPE '\\' ORDER BY TimestampUtc DESC LIMIT ?");
+            args.Add("%" + EscapeLikePattern(query.Trim()) + "%");
+            args.Add(take);
+
+            List<HistoryMessageRow> rows =
+                await _connection.QueryAsync<HistoryMessageRow>(sql.ToString(), args.ToArray())
+                    .ConfigureAwait(false);
+
+            // PN / LID twins can hold the same id; keep the first (newest) copy.
+            var list = new List<HistoryMessage>(rows.Count);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (HistoryMessageRow row in rows)
+            {
+                if (row == null || string.IsNullOrWhiteSpace(row.MessageId) || !seen.Add(row.MessageId))
+                {
+                    continue;
+                }
+
+                list.Add(ToModel(row));
+            }
+
+            return list;
+        }
+
+        /// <inheritdoc />
+        public async Task<IReadOnlyList<ChatMessageDayMarker>> ListMessageDayMarkersForChatKeysAsync(
+            IReadOnlyList<string> chatJids,
+            int limit = 400)
+        {
+            var keys = NormalizeChatKeys(chatJids);
+            if (keys.Count == 0)
+            {
+                return Array.Empty<ChatMessageDayMarker>();
+            }
+
+            await EnsureInitializedAsync().ConfigureAwait(false);
+            int take = Math.Max(1, limit);
+
+            var sql = new StringBuilder("SELECT MessageId, TimestampUtc FROM history_message WHERE ChatJid IN (");
+            var args = new List<object>(keys.Count + 1);
+            AppendKeyPlaceholders(sql, args, keys);
+            sql.Append(") AND IsRevoked = 0 AND TimestampUtc IS NOT NULL ORDER BY TimestampUtc DESC, MessageId DESC LIMIT ?");
+            args.Add(take);
+
+            // Partial-column read into the public row entity (private row types lose their setters under .NET Native).
+            List<HistoryMessageRow> rows =
+                await _connection.QueryAsync<HistoryMessageRow>(sql.ToString(), args.ToArray())
+                    .ConfigureAwait(false);
+
+            // Newest first, so a later row for the same day is an older one and replaces the marker.
+            var byDay = new Dictionary<DateTime, ChatMessageDayMarker>();
+            var daysNewestFirst = new List<DateTime>();
+            foreach (HistoryMessageRow row in rows)
+            {
+                if (row == null || string.IsNullOrWhiteSpace(row.MessageId) || !row.TimestampUtc.HasValue)
+                {
+                    continue;
+                }
+
+                DateTime utc = DateTime.SpecifyKind(row.TimestampUtc.Value, DateTimeKind.Utc);
+                DateTime day = utc.ToLocalTime().Date;
+                if (!byDay.ContainsKey(day))
+                {
+                    daysNewestFirst.Add(day);
+                }
+
+                byDay[day] = new ChatMessageDayMarker
+                {
+                    DayLocalDate = day,
+                    FirstMessageId = row.MessageId,
+                    FirstTimestampUtc = utc
+                };
+            }
+
+            var markers = new List<ChatMessageDayMarker>(daysNewestFirst.Count);
+            for (int i = 0; i < daysNewestFirst.Count; i++)
+            {
+                markers.Add(byDay[daysNewestFirst[i]]);
+            }
+
+            return markers;
+        }
+
+        private static void AppendKeyPlaceholders(StringBuilder sql, List<object> args, List<string> keys)
+        {
+            for (int i = 0; i < keys.Count; i++)
+            {
+                if (i > 0)
+                {
+                    sql.Append(',');
+                }
+
+                sql.Append('?');
+                args.Add(keys[i]);
+            }
+        }
+
+        /// <summary>Escapes <c>\</c>, <c>%</c> and <c>_</c> for <c>LIKE ... ESCAPE '\'</c>.</summary>
+        private static string EscapeLikePattern(string text)
+        {
+            return text
+                .Replace("\\", "\\\\")
+                .Replace("%", "\\%")
+                .Replace("_", "\\_");
+        }
+
         public async Task<IReadOnlyList<HistoryMessage>> GetTimelineExtrasForChatKeysAsync(
             IReadOnlyList<string> chatJids,
             int maxPinned = 3)

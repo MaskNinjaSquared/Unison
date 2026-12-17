@@ -167,6 +167,7 @@
     <Compile Include="Helpers\LocalSettingsAccess.cs" />
     <Compile Include="Helpers\WebPHelpers.cs" />
     <Compile Include="Helpers\WebPDecoder.cs" />
+    <Compile Include="Helpers\WebPEncoder.cs" />
     <Compile Include="Services\DispatcherService.cs" />
     <Compile Include="Services\UiThreadDispatcherService.cs" />
     <Compile Include="Services\AttachedUiDispatcher.cs" />
@@ -286,6 +287,9 @@
     <Compile Include="Services\AppActivationRouter.cs" />
     <Compile Include="Services\UriLauncherService.cs" />
     <Compile Include="Services\FilePickerService.cs" />
+    <Compile Include="Services\ContactCardPickerService.cs" />
+    <Compile Include="Services\StickerPickerService.cs" />
+    <Compile Include="Services\LocationPickerService.cs" />
     <Compile Include="Services\ProfilePictureEncoder.cs" />
     <Compile Include="Services\CopyService.cs" />
     <Compile Include="Services\AudioExportService.cs" />
@@ -570,6 +574,7 @@
     <Compile Include="UI\Helpers\EmojiRichRuns.cs" />
     <Compile Include="UI\Helpers\MentionComposerInput.cs" />
     <Compile Include="UI\Helpers\ChatDetailClipboardPaste.cs" />
+    <Compile Include="UI\Helpers\ChatDayPickerDialog.cs" />
     <Compile Include="UI\Helpers\ViewerEscapeKey.cs" />
     <Compile Include="UI\Helpers\MessageBubbleContextActions.cs" />
     <Compile Include="UI\Helpers\RecordingMicFlyAnimator.cs" />

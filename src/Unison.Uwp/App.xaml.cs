@@ -1056,7 +1056,8 @@ namespace Unison.Uwp
                 sp.GetRequiredService<IStatusThumbnailMaterializer>(),
                 sp.GetRequiredService<IRuntimeDiagnostics>(),
                 sp.GetRequiredService<IStatusWireActions>(),
-                sp.GetRequiredService<IJidResolver>()));
+                sp.GetRequiredService<IJidResolver>(),
+                sp.GetRequiredService<IMediaCache>()));
             services.AddSingleton<IStatusService>(sp => sp.GetRequiredService<StatusFacade>());
             services.AddSingleton<IStatusWireIngress>(sp => sp.GetRequiredService<StatusFacade>());
 
@@ -1475,6 +1476,9 @@ namespace Unison.Uwp
             services.AddSingleton<IUriLauncher, UriLauncherService>();
             services.AddSingleton<ICopyService, CopyService>();
             services.AddSingleton<IFilePicker, FilePickerService>();
+            services.AddSingleton<IContactCardPicker, ContactCardPickerService>();
+            services.AddSingleton<IStickerPicker, StickerPickerService>();
+            services.AddSingleton<ILocationPicker, LocationPickerService>();
             services.AddSingleton<ICameraPickService, Unison.Core.Services.CameraPickService>();
             services.AddSingleton<IAudioExportService, AudioExportService>();
             services.AddSingleton<IShareService, ShareService>();

@@ -62,5 +62,17 @@ namespace Unison.Core.Contracts.WhatsApp
         /// this companion) and raises <see cref="StatusUpdated"/> so the list refreshes.
         /// </summary>
         Task<string> PublishTextStatusAsync(StatusTextPost post);
+
+        /// <summary>
+        /// Publishes an image Status with the same audience, refusal and local-persist rules as
+        /// <see cref="PublishTextStatusAsync"/>.
+        /// </summary>
+        Task<string> PublishImageStatusAsync(StatusMediaPost post);
+
+        /// <summary>
+        /// Publishes a video Status (sent as picked: no trim, no transcode) with the same
+        /// audience, refusal and local-persist rules as <see cref="PublishTextStatusAsync"/>.
+        /// </summary>
+        Task<string> PublishVideoStatusAsync(StatusVideoPost post);
     }
 }

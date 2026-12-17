@@ -1719,6 +1719,12 @@ namespace Unison.Core.ViewModels
             set => Model.IsPinned = value;
         }
 
+        public bool IsStarred
+        {
+            get => Model.IsStarred;
+            set => Model.IsStarred = value;
+        }
+
         public DateTime? PinnedAtUtc
         {
             get => Model.PinnedAtUtc;
