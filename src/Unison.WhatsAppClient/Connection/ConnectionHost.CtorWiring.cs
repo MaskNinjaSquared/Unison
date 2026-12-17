@@ -42,7 +42,7 @@ namespace Unison.WhatsAppClient.Connection
             IRuntimeDiagnostics diagnostics = null,
             InitGateOwner initGate = null,
             ConnectionSessionFlags sessionFlags = null,
-            ConnectionSlot<IWhatsAppSocket> socketSlot = null,
+            ConnectionSlot<IWireConnection> socketSlot = null,
             ConnectionSlot<AuthState> authSlot = null,
             ConnectionHostDependencies wire = null)
         {

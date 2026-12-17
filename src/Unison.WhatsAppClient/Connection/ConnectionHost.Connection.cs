@@ -133,7 +133,7 @@ namespace Unison.WhatsAppClient.Connection
 
         public void StopConnectionHealthMonitor(string reason) => _health.Stop(reason);
 
-        private void StartConnectionHealthMonitor(IWhatsAppSocket socket) => _health.Start(socket);
+        private void StartConnectionHealthMonitor(IWireConnection socket) => _health.Start(socket);
 
         public void PairingTrace(string message)
         {
@@ -498,7 +498,7 @@ namespace Unison.WhatsAppClient.Connection
 
         void IDropCurrentSocketForFastResumeHost.DisconnectAndDisposeSocket(object socket)
         {
-            var typed = socket as IWhatsAppSocket;
+            var typed = socket as IWireConnection;
             if (typed == null)
             {
                 return;
@@ -790,7 +790,7 @@ namespace Unison.WhatsAppClient.Connection
             };
 
         void IConnectionSocketAssignment.AssignSocketSession(object session) =>
-            _socketSlot.Current = session as IWhatsAppSocket;
+            _socketSlot.Current = session as IWireConnection;
 
         void IConnectionSocketAssignment.ApplyPersistentKeyStore(object keyStore, bool reuseLoadedKeyState)
         {

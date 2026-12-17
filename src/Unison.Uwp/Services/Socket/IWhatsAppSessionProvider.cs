@@ -25,9 +25,9 @@ namespace Unison.Uwp.Services.Socket
     /// </summary>
     internal sealed class BridgeSessionProvider : IWhatsAppSessionProvider, IAvatarSocketProvider
     {
-        private readonly Func<IWhatsAppSocket> _socket;
+        private readonly Func<IWireConnection> _socket;
 
-        public BridgeSessionProvider(Func<IWhatsAppSocket> socket)
+        public BridgeSessionProvider(Func<IWireConnection> socket)
         {
             if (socket == null)
             {
@@ -52,7 +52,7 @@ namespace Unison.Uwp.Services.Socket
             {
                 // Only when the bridge is the one connected: under the legacy stack the socket
                 // exists but none of what a new-stack facade asks of it does.
-                return Current != null ? _socket() : null;
+                return Current != null ? _socket() as IWhatsAppSocket : null;
             }
         }
 

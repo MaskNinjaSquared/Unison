@@ -12,11 +12,11 @@ namespace Unison.WhatsAppClient.Helpers
     /// </summary>
     public sealed class CurrentSocketHealthHost : IIsCurrentSocketHealthyHost
     {
-        private readonly ConnectionSlot<IWhatsAppSocket> _socketSlot;
+        private readonly ConnectionSlot<IWireConnection> _socketSlot;
         private readonly ConnectionSessionFlags _flags;
 
         public CurrentSocketHealthHost(
-            ConnectionSlot<IWhatsAppSocket> socketSlot,
+            ConnectionSlot<IWireConnection> socketSlot,
             ConnectionSessionFlags flags)
         {
             _socketSlot = socketSlot ?? throw new ArgumentNullException(nameof(socketSlot));
@@ -33,26 +33,26 @@ namespace Unison.WhatsAppClient.Helpers
 
         public bool SocketHasStalledNodeProcessing(object socket)
         {
-            var typed = socket as IWhatsAppSocket;
+            var typed = socket as IWireConnection;
             return typed != null &&
                 typed.HasStalledNodeProcessing(ConnectionHealthPolicy.NodeProcessingStallLimit);
         }
 
         public bool SocketHasFreshConnection(object socket)
         {
-            var typed = socket as IWhatsAppSocket;
+            var typed = socket as IWireConnection;
             return typed != null &&
                 typed.HasFreshConnection(ConnectionHealthProfile.OnDemand.FreshnessLimit);
         }
 
         public bool SocketIsConnected(object socket) =>
-            socket is IWhatsAppSocket typed && typed.IsConnected;
+            socket is IWireConnection typed && typed.IsConnected;
 
         public bool SocketIsHandshakeComplete(object socket) =>
-            socket is IWhatsAppSocket typed && typed.IsHandshakeComplete;
+            socket is IWireConnection typed && typed.IsHandshakeComplete;
 
         public int SocketQueuedNodeProcessingCount(object socket) =>
-            socket is IWhatsAppSocket typed ? typed.QueuedNodeProcessingCount : 0;
+            socket is IWireConnection typed ? typed.QueuedNodeProcessingCount : 0;
 
         public void LogNodeQueueStalled(int depth) =>
             Debug.WriteLine(
@@ -60,7 +60,7 @@ namespace Unison.WhatsAppClient.Helpers
 
         public Task<bool> ProbeSocketConnectionAsync(object socket)
         {
-            var typed = socket as IWhatsAppSocket;
+            var typed = socket as IWireConnection;
             if (typed == null)
             {
                 return Task.FromResult(false);
@@ -71,7 +71,7 @@ namespace Unison.WhatsAppClient.Helpers
 
         public void DisconnectSocket(object socket)
         {
-            var typed = socket as IWhatsAppSocket;
+            var typed = socket as IWireConnection;
             if (typed == null)
             {
                 return;

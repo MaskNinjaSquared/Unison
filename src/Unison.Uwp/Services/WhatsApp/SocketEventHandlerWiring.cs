@@ -2,7 +2,7 @@
 // SocketEventHandlerWiring
 //
 // Event wiring body. Called from UwpConnectionSocketSessionFactory so portable
-// ConnectionConnectOpen never names IWhatsAppSocket; UWP-only. The wire owners
+// ConnectionConnectOpen never names SocketBridge; UWP-only. The wire owners
 // (DI singletons) own the dispatches; this class only gates stale sockets.
 // =============================================================================
 using System;
@@ -17,7 +17,7 @@ namespace Unison.Uwp.Services.WhatsApp
 {
     public sealed class SocketEventHandlerWiring
     {
-        private readonly ConnectionSlot<IWhatsAppSocket> _socketSlot;
+        private readonly ConnectionSlot<IWireConnection> _socketSlot;
         private readonly JidAliasTable _jidAlias;
         private readonly QrCodeWireOwner _qrCode;
         private readonly SocketFacadeWireOwner _socketFacade;
@@ -28,7 +28,7 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly Action<string> _pairingTrace;
 
         public SocketEventHandlerWiring(
-            ConnectionSlot<IWhatsAppSocket> socketSlot,
+            ConnectionSlot<IWireConnection> socketSlot,
             JidAliasTable jidAlias,
             QrCodeWireOwner qrCode,
             SocketFacadeWireOwner socketFacade,
@@ -52,7 +52,7 @@ namespace Unison.Uwp.Services.WhatsApp
         private bool IsCurrentSocket(object sender) =>
             sender != null && ReferenceEquals(_socketSlot.Current, sender);
 
-        public void Attach(IWhatsAppSocket socket)
+        public void Attach(SocketBridge socket)
         {
             if (socket == null)
             {
@@ -74,7 +74,7 @@ namespace Unison.Uwp.Services.WhatsApp
 
             // Goes to the socket in the slot, which is still the previous one while a new
             // socket is being wired.
-            _socketSlot.Current?.RegisterJidAliases(_jidAlias.Snapshot(), "service-known-aliases");
+            (_socketSlot.Current as SocketBridge)?.RegisterJidAliases(_jidAlias.Snapshot(), "service-known-aliases");
 
             socket.OnAuthStateUpdate += async (s, e) =>
             {

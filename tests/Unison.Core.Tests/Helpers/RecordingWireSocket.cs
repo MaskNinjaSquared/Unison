@@ -6,10 +6,10 @@ using Unison.WhatsAppClient.Abstractions;
 namespace Unison.Core.Tests.Helpers
 {
     /// <summary>
-    /// IWhatsAppSocket that records every call. Property getters answer from
+    /// Any socket slice (<typeparamref name="T"/> on <see cref="Create{T}"/>) that records every call. Property getters answer from
     /// <see cref="Answers"/> (by name, e.g. "IsConnected"), otherwise the default value.
     /// </summary>
-    public class RecordingWhatsAppSocket : DispatchProxy
+    public class RecordingWireSocket : DispatchProxy
     {
         public sealed class Call
         {
@@ -21,10 +21,11 @@ namespace Unison.Core.Tests.Helpers
 
         public Dictionary<string, object> Answers { get; } = new Dictionary<string, object>();
 
-        public static IWhatsAppSocket Create(out RecordingWhatsAppSocket recorder)
+        public static T Create<T>(out RecordingWireSocket recorder)
+            where T : class
         {
-            IWhatsAppSocket proxy = Create<IWhatsAppSocket, RecordingWhatsAppSocket>();
-            recorder = (RecordingWhatsAppSocket)(object)proxy;
+            T proxy = Create<T, RecordingWireSocket>();
+            recorder = (RecordingWireSocket)(object)proxy;
             return proxy;
         }
 

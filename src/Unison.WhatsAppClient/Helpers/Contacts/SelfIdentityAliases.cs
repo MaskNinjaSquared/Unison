@@ -16,12 +16,12 @@ namespace Unison.WhatsAppClient.Helpers
     public sealed class SelfIdentityAliases
     {
         private readonly ConnectionSlot<AuthState> _auth;
-        private readonly ConnectionSlot<IWhatsAppSocket> _socket;
+        private readonly Func<IContactWireSocket> _socket;
         private readonly JidAliasTable _aliases;
 
         public SelfIdentityAliases(
             ConnectionSlot<AuthState> auth,
-            ConnectionSlot<IWhatsAppSocket> socket,
+            Func<IContactWireSocket> socket,
             JidAliasTable aliases)
         {
             _auth = auth ?? throw new ArgumentNullException(nameof(auth));
@@ -59,7 +59,7 @@ namespace Unison.WhatsAppClient.Helpers
             string lid;
             if (TryGetPair(out id, out lid))
             {
-                _socket.Current?.RegisterJidAlias(id, lid, source);
+                _socket()?.RegisterJidAlias(id, lid, source);
             }
         }
 
@@ -75,7 +75,7 @@ namespace Unison.WhatsAppClient.Helpers
 
             _aliases[id] = lid;
             _aliases[lid] = id;
-            _socket.Current?.RegisterJidAlias(id, lid, source);
+            _socket()?.RegisterJidAlias(id, lid, source);
             Debug.WriteLine("[WhatsAppService] Self identity alias: " + id + " <-> " + lid + " (" + source + ")");
         }
     }

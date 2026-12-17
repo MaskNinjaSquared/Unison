@@ -17,7 +17,7 @@ namespace Unison.WhatsAppClient.Helpers
     public sealed class BackgroundResolutionGateOwner : IBackgroundResolutionGate
     {
         private readonly StartupQuietWaits _quietWaits;
-        private readonly ConnectionSlot<IWhatsAppSocket> _socket;
+        private readonly ConnectionSlot<IWireConnection> _socket;
         private readonly SyncWorkGate _syncWork;
         private readonly HistoryCatchUpHost _historyCatchUp;
         private readonly SyncStatusChannel _syncStatus;
@@ -25,7 +25,7 @@ namespace Unison.WhatsAppClient.Helpers
 
         public BackgroundResolutionGateOwner(
             StartupQuietWaits quietWaits,
-            ConnectionSlot<IWhatsAppSocket> socket,
+            ConnectionSlot<IWireConnection> socket,
             SyncWorkGate syncWork,
             HistoryCatchUpHost historyCatchUp,
             SyncStatusChannel syncStatus,
@@ -46,7 +46,7 @@ namespace Unison.WhatsAppClient.Helpers
         {
             get
             {
-                IWhatsAppSocket socket = _socket.Current;
+                IWireConnection socket = _socket.Current;
                 return socket != null && socket.IsHandshakeComplete;
             }
         }

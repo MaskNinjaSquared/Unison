@@ -53,7 +53,7 @@ namespace Unison.WhatsAppClient.Connection
         private static void Log(string message) => ProtocolRuntimeLog.Write(message);
 
         /// <summary>Live socket; shared DI slot so connection adapters outside the client see it.</summary>
-        private readonly ConnectionSlot<IWhatsAppSocket> _socketSlot;
+        private readonly ConnectionSlot<IWireConnection> _socketSlot;
         private readonly LidMappingStore _lidMappings;
         private readonly IConnectionSocketSessionFactory _socketSessions;
         private readonly ConnectionOpenHost _connectionOpen;
@@ -154,7 +154,7 @@ namespace Unison.WhatsAppClient.Connection
         private readonly SelfProfileState _selfProfile;
 
         /// <summary>Live transport for composition; UI goes through <see cref="IConnectionService"/> / façades.</summary>
-        public IWhatsAppSocket Socket => _socketSlot.Current;
+        public IWireConnection Socket => _socketSlot.Current;
         /// <summary>Session keys; the profile the app shows is <see cref="SelfProfileState"/>.</summary>
         public AuthState AuthState => _authSlot.Current;
 

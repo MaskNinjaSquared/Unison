@@ -48,7 +48,7 @@ namespace Unison.WhatsAppClient.Helpers
 
         private readonly ReplayPolicy _replay;
         private readonly LateBound _late;
-        private readonly ConnectionSlot<IWhatsAppSocket> _socket;
+        private readonly ConnectionSlot<IWireConnection> _socket;
         private readonly IAppVisibility _visibility;
         private readonly HistoryCatchUpHost _historyCatchUp;
         private readonly HistoryOnDemandRegistry _historyRequests;
@@ -64,7 +64,7 @@ namespace Unison.WhatsAppClient.Helpers
         public PostSyncMaintenanceIo(
             ReplayPolicy replay,
             LateBound late,
-            ConnectionSlot<IWhatsAppSocket> socket,
+            ConnectionSlot<IWireConnection> socket,
             IAppVisibility visibility,
             HistoryCatchUpHost historyCatchUp,
             HistoryOnDemandRegistry historyRequests,
@@ -107,7 +107,7 @@ namespace Unison.WhatsAppClient.Helpers
         {
             get
             {
-                IWhatsAppSocket socket = _socket.Current;
+                IWireConnection socket = _socket.Current;
                 return socket != null && socket.IsConnected && socket.IsHandshakeComplete;
             }
         }

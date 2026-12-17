@@ -7,29 +7,29 @@ namespace Unison.Core.Tests.Helpers
 {
     public class PlaceholderResendSocketOwnerTests
     {
-        private readonly ConnectionSlot<IWhatsAppSocket> _slot = new ConnectionSlot<IWhatsAppSocket>();
+        private IHistoryWireSocket _socket;
 
         [Fact]
         public void No_socket_means_no_handshake()
         {
-            Assert.False(new PlaceholderResendSocketOwner(_slot).IsHandshakeComplete);
+            Assert.False(new PlaceholderResendSocketOwner(() => _socket).IsHandshakeComplete);
         }
 
         [Fact]
         public void Handshake_reads_the_current_socket()
         {
-            _slot.Current = RecordingWhatsAppSocket.Create(out RecordingWhatsAppSocket recorder);
+            _socket = RecordingWireSocket.Create<IHistoryWireSocket>(out RecordingWireSocket recorder);
             recorder.Answers["IsHandshakeComplete"] = true;
 
-            Assert.True(new PlaceholderResendSocketOwner(_slot).IsHandshakeComplete);
+            Assert.True(new PlaceholderResendSocketOwner(() => _socket).IsHandshakeComplete);
         }
 
         [Fact]
         public void Resend_request_carries_the_message_key()
         {
-            _slot.Current = RecordingWhatsAppSocket.Create(out RecordingWhatsAppSocket recorder);
+            _socket = RecordingWireSocket.Create<IHistoryWireSocket>(out RecordingWireSocket recorder);
 
-            _ = new PlaceholderResendSocketOwner(_slot).RequestPlaceholderResendAsync(
+            _ = new PlaceholderResendSocketOwner(() => _socket).RequestPlaceholderResendAsync(
                 new MissingMessageCandidate
                 {
                     ChatJid = "123@g.us",
@@ -39,7 +39,7 @@ namespace Unison.Core.Tests.Helpers
                 },
                 "stanza-1");
 
-            RecordingWhatsAppSocket.Call call = Assert.Single(recorder.Calls);
+            RecordingWireSocket.Call call = Assert.Single(recorder.Calls);
             var key = Assert.IsType<Proto.MessageKey>(call.Args[0]);
             Assert.Equal("123@g.us", key.RemoteJid);
             Assert.Equal("ABC", key.Id);

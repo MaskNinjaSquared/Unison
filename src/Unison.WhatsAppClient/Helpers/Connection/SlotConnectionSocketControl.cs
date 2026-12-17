@@ -9,9 +9,9 @@ namespace Unison.WhatsAppClient.Helpers
     /// </summary>
     public sealed class SlotConnectionSocketControl : IConnectionSocketControl
     {
-        private readonly ConnectionSlot<IWhatsAppSocket> _socketSlot;
+        private readonly ConnectionSlot<IWireConnection> _socketSlot;
 
-        public SlotConnectionSocketControl(ConnectionSlot<IWhatsAppSocket> socketSlot)
+        public SlotConnectionSocketControl(ConnectionSlot<IWireConnection> socketSlot)
         {
             _socketSlot = socketSlot ?? throw new ArgumentNullException(nameof(socketSlot));
         }
@@ -22,7 +22,7 @@ namespace Unison.WhatsAppClient.Helpers
         {
             get
             {
-                IWhatsAppSocket socket = _socketSlot.Current;
+                IWireConnection socket = _socketSlot.Current;
                 return socket != null && socket.IsConnected && socket.IsHandshakeComplete;
             }
         }
@@ -31,7 +31,7 @@ namespace Unison.WhatsAppClient.Helpers
         {
             get
             {
-                IWhatsAppSocket socket = _socketSlot.Current;
+                IWireConnection socket = _socketSlot.Current;
                 return socket != null && socket.IsConnected;
             }
         }
@@ -40,27 +40,27 @@ namespace Unison.WhatsAppClient.Helpers
         {
             get
             {
-                IWhatsAppSocket socket = _socketSlot.Current;
+                IWireConnection socket = _socketSlot.Current;
                 return socket != null && socket.IsHandshakeComplete;
             }
         }
 
-        public bool Holds(object socket) => _socketSlot.Holds(socket as IWhatsAppSocket);
+        public bool Holds(object socket) => _socketSlot.Holds(socket as IWireConnection);
 
-        public object AuthOf(object socket) => (socket as IWhatsAppSocket)?.Auth;
+        public object AuthOf(object socket) => (socket as IWireConnection)?.Auth;
 
         public Task LogoutAsync(string reason) => _socketSlot.Current.LogoutAsync(reason);
 
         public object DetachCurrent()
         {
-            IWhatsAppSocket staleSocket = _socketSlot.Current;
+            IWireConnection staleSocket = _socketSlot.Current;
             _socketSlot.Current = null;
             return staleSocket;
         }
 
         public void DisconnectAndDispose(object socket)
         {
-            var typed = socket as IWhatsAppSocket;
+            var typed = socket as IWireConnection;
             if (typed == null)
             {
                 return;

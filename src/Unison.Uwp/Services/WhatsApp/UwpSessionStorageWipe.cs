@@ -19,7 +19,7 @@ namespace Unison.Uwp.Services.WhatsApp
     internal sealed class UwpSessionStorageWipe : ISessionStorageWipe
     {
         private readonly AuthStore _authStore;
-        private readonly ConnectionSlot<IWhatsAppSocket> _socketSlot;
+        private readonly ConnectionSlot<IWireConnection> _socketSlot;
         private readonly IMessageStore _messageStore;
         private readonly IGroupRosterStore _groupRosterStore;
         private readonly INotificationService _notifications;
@@ -28,7 +28,7 @@ namespace Unison.Uwp.Services.WhatsApp
 
         public UwpSessionStorageWipe(
             AuthStore authStore,
-            ConnectionSlot<IWhatsAppSocket> socketSlot,
+            ConnectionSlot<IWireConnection> socketSlot,
             IMessageStore messageStore,
             IGroupRosterStore groupRosterStore,
             INotificationService notifications,
@@ -42,7 +42,7 @@ namespace Unison.Uwp.Services.WhatsApp
             _createDiskKeyStore = createDiskKeyStore ?? throw new ArgumentNullException(nameof(createDiskKeyStore));
         }
 
-        public void CaptureLiveKeyStore() => _capturedKeyStore = _socketSlot.Current?.KeyStore;
+        public void CaptureLiveKeyStore() => _capturedKeyStore = (_socketSlot.Current as SocketBridge)?.KeyStore;
 
         public void ClearReconnectRequiredToast()
         {

@@ -17,7 +17,7 @@ namespace Unison.WhatsAppClient.Helpers
 {
     public sealed class ConnectionLifecycleHost : IConnectionLifecycleHost
     {
-        private readonly ConnectionSlot<IWhatsAppSocket> _socketSlot;
+        private readonly ConnectionSlot<IWireConnection> _socketSlot;
         private readonly ConnectionSessionFlags _sessionFlags;
         private readonly ConnectionHealthHost _health;
         private readonly IncomingMessagePump _incomingPump;
@@ -31,7 +31,7 @@ namespace Unison.WhatsAppClient.Helpers
         private readonly Action<string> _publishStatus;
 
         public ConnectionLifecycleHost(
-            ConnectionSlot<IWhatsAppSocket> socketSlot,
+            ConnectionSlot<IWireConnection> socketSlot,
             ConnectionSessionFlags sessionFlags,
             ConnectionHealthHost health,
             IncomingMessagePump incomingPump,

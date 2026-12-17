@@ -15,11 +15,11 @@ namespace Unison.Core.Tests.Helpers
         private const string Lid = "123456@lid";
 
         private readonly ConnectionSlot<AuthState> _auth = new ConnectionSlot<AuthState>();
-        private readonly ConnectionSlot<IWhatsAppSocket> _socket = new ConnectionSlot<IWhatsAppSocket>();
+        private IContactWireSocket _socket;
         private readonly JidAliasTable _table = new JidAliasTable();
-        private RecordingWhatsAppSocket _recorder;
+        private RecordingWireSocket _recorder;
 
-        private SelfIdentityAliases Create() => new SelfIdentityAliases(_auth, _socket, _table);
+        private SelfIdentityAliases Create() => new SelfIdentityAliases(_auth, () => _socket, _table);
 
         private void SignIn(string id, string lid)
         {
@@ -28,10 +28,10 @@ namespace Unison.Core.Tests.Helpers
             _auth.Current = auth;
         }
 
-        private void Connect() => _socket.Current = RecordingWhatsAppSocket.Create(out _recorder);
+        private void Connect() => _socket = RecordingWireSocket.Create<IContactWireSocket>(out _recorder);
 
-        private List<RecordingWhatsAppSocket.Call> AliasCalls() =>
-            _recorder.Calls.Where(c => c.Name == nameof(IWhatsAppSocket.RegisterJidAlias)).ToList();
+        private List<RecordingWireSocket.Call> AliasCalls() =>
+            _recorder.Calls.Where(c => c.Name == nameof(IContactWireSocket.RegisterJidAlias)).ToList();
 
         [Fact]
         public void Without_a_lid_nothing_is_filed()
@@ -56,7 +56,7 @@ namespace Unison.Core.Tests.Helpers
 
             Assert.Equal(JidHelper.Normalize(Lid), _table[JidHelper.Normalize(Pn)]);
             Assert.Equal(JidHelper.Normalize(Pn), _table[JidHelper.Normalize(Lid)]);
-            RecordingWhatsAppSocket.Call call = Assert.Single(AliasCalls());
+            RecordingWireSocket.Call call = Assert.Single(AliasCalls());
             Assert.Equal("auth-update", call.Args[2]);
         }
 

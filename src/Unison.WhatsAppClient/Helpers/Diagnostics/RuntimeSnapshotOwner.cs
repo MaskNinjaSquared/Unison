@@ -32,7 +32,7 @@ namespace Unison.WhatsAppClient.Helpers
     {
         private readonly RuntimeSnapshotHostFacts _host;
         private readonly ConnectionEventHub _events;
-        private readonly ConnectionSlot<IWhatsAppSocket> _socket;
+        private readonly ConnectionSlot<IWireConnection> _socket;
         private readonly ConnectionSessionFlags _sessionFlags;
         private readonly SoftReconnectCoordinator _softReconnect;
         private readonly InitialSyncProgressState _initialSync;
@@ -51,7 +51,7 @@ namespace Unison.WhatsAppClient.Helpers
         public RuntimeSnapshotOwner(
             RuntimeSnapshotHostFacts host,
             ConnectionEventHub events,
-            ConnectionSlot<IWhatsAppSocket> socket,
+            ConnectionSlot<IWireConnection> socket,
             ConnectionSessionFlags sessionFlags,
             SoftReconnectCoordinator softReconnect,
             InitialSyncProgressState initialSync,
@@ -93,7 +93,7 @@ namespace Unison.WhatsAppClient.Helpers
 
         public RuntimeDiagnosticsSnapshot CaptureRuntimeSnapshot()
         {
-            IWhatsAppSocket socket = _socket.Current;
+            IWireConnection socket = _socket.Current;
             bool catchUpBanner = _syncStatus.IsHistoryCatchUpShown;
             var snapshot = new RuntimeDiagnosticsSnapshot
             {

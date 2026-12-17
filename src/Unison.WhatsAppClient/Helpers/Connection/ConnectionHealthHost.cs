@@ -19,7 +19,7 @@ namespace Unison.WhatsAppClient.Helpers
 {
     public sealed class ConnectionHealthHost : IConnectionHealthMonitorIoHost, IConnectionHealthOwnerPort
     {
-        private readonly ConnectionSlot<IWhatsAppSocket> _socketSlot;
+        private readonly ConnectionSlot<IWireConnection> _socketSlot;
         private readonly ConnectionSessionFlags _sessionFlags;
         private readonly IncomingMessagePump _incomingPump;
         private readonly IRuntimeDiagnostics _diagnostics;
@@ -31,7 +31,7 @@ namespace Unison.WhatsAppClient.Helpers
         private readonly ConnectionHealthMonitorOwner _monitors;
 
         public ConnectionHealthHost(
-            ConnectionSlot<IWhatsAppSocket> socketSlot,
+            ConnectionSlot<IWireConnection> socketSlot,
             ConnectionSessionFlags sessionFlags,
             IncomingMessagePump incomingPump,
             IRuntimeDiagnostics diagnostics,
@@ -53,7 +53,7 @@ namespace Unison.WhatsAppClient.Helpers
             _monitors = new ConnectionHealthMonitorOwner(this);
         }
 
-        public void Start(IWhatsAppSocket socket)
+        public void Start(IWireConnection socket)
         {
             _monitors.Start(socket);
             // Mobile (cascade off): silent probes are the progressive path after
@@ -77,7 +77,7 @@ namespace Unison.WhatsAppClient.Helpers
 
         Task IConnectionHealthMonitorIoHost.RunHealthLoopAsync(object socket, CancellationToken token)
         {
-            var typed = socket as IWhatsAppSocket;
+            var typed = socket as IWireConnection;
             if (typed == null)
             {
                 return Task.CompletedTask;

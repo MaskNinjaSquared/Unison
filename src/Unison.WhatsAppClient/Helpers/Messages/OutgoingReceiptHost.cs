@@ -16,10 +16,10 @@ namespace Unison.WhatsAppClient.Helpers
     public sealed class OutgoingReceiptHost : IOutgoingReceiptHost
     {
         private readonly JidAliasTable _aliases;
-        private readonly ConnectionSlot<IWhatsAppSocket> _socketSlot;
+        private readonly Func<IAvatarSocket> _socketSlot;
         private readonly GroupRecipientCountCache _groupRecipientCounts = new GroupRecipientCountCache();
 
-        public OutgoingReceiptHost(JidAliasTable aliases, ConnectionSlot<IWhatsAppSocket> socketSlot)
+        public OutgoingReceiptHost(JidAliasTable aliases, Func<IAvatarSocket> socketSlot)
         {
             _aliases = aliases ?? throw new ArgumentNullException(nameof(aliases));
             _socketSlot = socketSlot ?? throw new ArgumentNullException(nameof(socketSlot));
@@ -53,7 +53,7 @@ namespace Unison.WhatsAppClient.Helpers
         public async Task<BinaryNode> QueryGroupMetadataAsync(string groupJid)
         {
             string canonical = _aliases.GetCanonicalJid(groupJid);
-            IWhatsAppSocket socket = _socketSlot.Current;
+            IAvatarSocket socket = _socketSlot();
             if (string.IsNullOrWhiteSpace(canonical) || socket == null)
             {
                 return null;

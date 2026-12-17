@@ -18,8 +18,8 @@ namespace Unison.WhatsAppClient.Helpers
         IForceDisconnectMonitoredSocketHost
     {
         private readonly IConnectionHealthOwnerPort _owner;
-        private readonly IWhatsAppSocket _socket;
-        private readonly ConnectionSlot<IWhatsAppSocket> _socketSlot;
+        private readonly IWireConnection _socket;
+        private readonly ConnectionSlot<IWireConnection> _socketSlot;
         private readonly ConnectionSessionFlags _flags;
         private readonly IncomingMessagePump _incomingPump;
         private readonly IRuntimeDiagnostics _diagnostics;
@@ -27,8 +27,8 @@ namespace Unison.WhatsAppClient.Helpers
 
         public ConnectionHealthSocketHost(
             IConnectionHealthOwnerPort owner,
-            IWhatsAppSocket socket,
-            ConnectionSlot<IWhatsAppSocket> socketSlot,
+            IWireConnection socket,
+            ConnectionSlot<IWireConnection> socketSlot,
             ConnectionSessionFlags flags,
             IncomingMessagePump incomingPump,
             IRuntimeDiagnostics diagnostics,

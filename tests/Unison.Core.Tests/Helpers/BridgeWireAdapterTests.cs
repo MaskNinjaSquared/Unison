@@ -14,7 +14,7 @@ namespace Unison.Core.Tests.Helpers
         [Fact]
         public void RegisterPairs_copies_a_read_only_map_case_insensitively()
         {
-            var socket = RecordingWhatsAppSocket.Create(out var recorder);
+            var socket = RecordingWireSocket.Create<IContactWireSocket>(out var recorder);
             var registrar = new BridgeSocketAliasRegistrar(() => socket, new NoHeal());
             var aliases = new ReadOnlyDictionary<string, string>(
                 new Dictionary<string, string> { ["111@s.whatsapp.net"] = "222@lid" });
@@ -39,7 +39,7 @@ namespace Unison.Core.Tests.Helpers
         [Fact]
         public async Task Status_publish_refuses_when_the_socket_is_not_connected()
         {
-            var socket = RecordingWhatsAppSocket.Create(out var recorder);
+            var socket = RecordingWireSocket.Create<IMessageWireSocket>(out var recorder);
             recorder.Answers["IsConnected"] = false;
             var status = new BridgeStatusWireActions(() => socket);
 

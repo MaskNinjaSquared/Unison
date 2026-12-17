@@ -20,13 +20,13 @@ namespace Unison.Uwp.Services.WhatsApp
 {
     public sealed class BrokerReconnectConsumeHost : IBrokerReconnectConsumeHost
     {
-        private readonly ConnectionSlot<IWhatsAppSocket> _socketSlot;
+        private readonly ConnectionSlot<IWireConnection> _socketSlot;
         private readonly ConnectionHealthHost _health;
         private readonly IRuntimeDiagnostics _diagnostics;
         private BrokerInterprocessLease _lease;
 
         public BrokerReconnectConsumeHost(
-            ConnectionSlot<IWhatsAppSocket> socketSlot,
+            ConnectionSlot<IWireConnection> socketSlot,
             ConnectionHealthHost health,
             IRuntimeDiagnostics diagnostics)
         {
@@ -100,7 +100,7 @@ namespace Unison.Uwp.Services.WhatsApp
             await SocketBrokerCoordinator.DisposeBrokerSocketAsync(snapshot.SocketId)
                 .ConfigureAwait(false);
 
-            IWhatsAppSocket staleSocket = _socketSlot.Current;
+            IWireConnection staleSocket = _socketSlot.Current;
             _socketSlot.Current = null;
             if (staleSocket != null)
             {

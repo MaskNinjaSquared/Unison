@@ -14,7 +14,7 @@ namespace Unison.WhatsAppClient.Helpers
 {
     public sealed class ConnectionBrokerTransferHost : IConnectionBrokerTransferHost
     {
-        private readonly ConnectionSlot<IWhatsAppSocket> _socketSlot;
+        private readonly ConnectionSlot<IWireConnection> _socketSlot;
         private readonly ConnectionHealthHost _health;
         private readonly BackgroundDisplayNamesPersistence _backgroundDisplayNames;
         private readonly IRuntimeDiagnostics _diagnostics;
@@ -22,7 +22,7 @@ namespace Unison.WhatsAppClient.Helpers
         private readonly Action<string> _publishStatus;
 
         public ConnectionBrokerTransferHost(
-            ConnectionSlot<IWhatsAppSocket> socketSlot,
+            ConnectionSlot<IWireConnection> socketSlot,
             ConnectionHealthHost health,
             BackgroundDisplayNamesPersistence backgroundDisplayNames,
             IRuntimeDiagnostics diagnostics,

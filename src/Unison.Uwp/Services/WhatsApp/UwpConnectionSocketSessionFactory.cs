@@ -3,7 +3,7 @@
 //
 // UWP adapter for IConnectionSocketSessionFactory: news SocketBridge, attaches
 // remote façade hooks + SocketEventHandlerWiring, opens WinRT transports.
-// Portable ConnectionConnectOpen never names SocketBridge or IWhatsAppSocket.
+// Portable ConnectionConnectOpen never names SocketBridge.
 // =============================================================================
 using System;
 using System.Threading.Tasks;
@@ -105,7 +105,7 @@ namespace Unison.Uwp.Services.WhatsApp
 
         public async Task<object> InitializeKeyStoreAsync(object session)
         {
-            var socket = session as IWhatsAppSocket;
+            var socket = session as IWireConnection;
             if (socket == null)
             {
                 return null;
@@ -117,7 +117,7 @@ namespace Unison.Uwp.Services.WhatsApp
 
         public Task ConnectTransportAsync(object session)
         {
-            var socket = session as IWhatsAppSocket;
+            var socket = session as IWireConnection;
             if (socket == null)
             {
                 return Task.CompletedTask;

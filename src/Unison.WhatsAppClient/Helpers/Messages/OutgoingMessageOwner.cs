@@ -19,7 +19,7 @@ namespace Unison.WhatsAppClient.Helpers
     public sealed class OutgoingMessageOwner : IOutgoingMessageHost
     {
         private readonly Func<IConnectionEnsureHost> _ensure;
-        private readonly ConnectionSlot<IWhatsAppSocket> _socket;
+        private readonly Func<IMessageWireSocket> _socket;
         private readonly LiveMessagePersist _liveMessages;
         private readonly ChatCatalogPersistenceHost _catalogPersistence;
         private readonly ConnectionSessionHost _connectionSession;
@@ -29,7 +29,7 @@ namespace Unison.WhatsAppClient.Helpers
 
         public OutgoingMessageOwner(
             Func<IConnectionEnsureHost> ensure,
-            ConnectionSlot<IWhatsAppSocket> socket,
+            Func<IMessageWireSocket> socket,
             LiveMessagePersist liveMessages,
             ChatCatalogPersistenceHost catalogPersistence,
             ConnectionSessionHost connectionSession,
@@ -51,7 +51,7 @@ namespace Unison.WhatsAppClient.Helpers
         {
             get
             {
-                IWhatsAppSocket socket = _socket.Current;
+                IMessageWireSocket socket = _socket();
                 return socket != null && socket.IsConnected && socket.IsHandshakeComplete;
             }
         }
@@ -59,10 +59,10 @@ namespace Unison.WhatsAppClient.Helpers
         public Task EnsureConnectedAsync() => _ensure().EnsureConnectedAsync();
 
         public Task SendImageAsync(string jid, byte[] imageBytes, string caption, string messageId) =>
-            Task.Run(async () => await _socket.Current.SendImageMessageAsync(jid, imageBytes, caption, messageId));
+            Task.Run(async () => await _socket().SendImageMessageAsync(jid, imageBytes, caption, messageId));
 
         public Task SendAudioAsync(string jid, OutgoingAudio audio, string messageId) =>
-            _socket.Current.SendAudioMessageAsync(
+            _socket().SendAudioMessageAsync(
                 jid,
                 audio.Bytes,
                 audio.MimeType,
@@ -72,7 +72,7 @@ namespace Unison.WhatsAppClient.Helpers
                 audio.ViewOnce);
 
         public Task SendDocumentAsync(string jid, OutgoingDocument document, string messageId) =>
-            _socket.Current.SendDocumentMessageAsync(
+            _socket().SendDocumentMessageAsync(
                 jid,
                 document.Bytes,
                 document.MimeType,
@@ -95,14 +95,14 @@ namespace Unison.WhatsAppClient.Helpers
 
         public async Task<OutgoingSendAttempt> TrySendTextOnceAsync(OutgoingTextAttempt request)
         {
-            IWhatsAppSocket socket = null;
+            IMessageWireSocket socket = null;
             try
             {
                 // EnsureConnected must live in the same try as the write: a reconnect timeout
                 // is a transport failure (StatusFailed), not an uncaught throw that leaves
                 // the bubble pending (1.8.3 SendTextMessageAsync catch behaviour).
                 await _ensure().EnsureConnectedAsync((int)request.ConnectTimeout.TotalMilliseconds);
-                socket = _socket.Current;
+                socket = _socket();
                 if (socket == null || !socket.IsConnected || !socket.IsHandshakeComplete)
                 {
                     return new OutgoingSendAttempt
@@ -156,7 +156,7 @@ namespace Unison.WhatsAppClient.Helpers
         }
 
         public void InvalidateTransport(OutgoingSendAttempt attempt, string reason) =>
-            _connectionSession.InvalidateSocket.Run(attempt?.TransportToken as IWhatsAppSocket, reason);
+            _connectionSession.InvalidateSocket.Run(attempt?.TransportToken as IWireConnection, reason);
 
         public void RecordSendAttempt(string messageId)
         {

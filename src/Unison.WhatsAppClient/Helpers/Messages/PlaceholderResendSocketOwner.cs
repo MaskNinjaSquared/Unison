@@ -12,20 +12,20 @@ namespace Unison.WhatsAppClient.Helpers
 {
     public sealed class PlaceholderResendSocketOwner : IPlaceholderResendSocket
     {
-        private readonly ConnectionSlot<IWhatsAppSocket> _socket;
+        private readonly Func<IHistoryWireSocket> _socket;
 
-        public PlaceholderResendSocketOwner(ConnectionSlot<IWhatsAppSocket> socket)
+        public PlaceholderResendSocketOwner(Func<IHistoryWireSocket> socket)
         {
             _socket = socket ?? throw new ArgumentNullException(nameof(socket));
         }
 
         public bool IsHandshakeComplete =>
-            _socket.Current != null && _socket.Current.IsHandshakeComplete;
+            _socket() != null && _socket().IsHandshakeComplete;
 
-        public string GenerateMessageId() => _socket.Current.GenerateMessageId();
+        public string GenerateMessageId() => _socket().GenerateMessageId();
 
         public Task<string> RequestPlaceholderResendAsync(MissingMessageCandidate target, string stanzaId) =>
-            _socket.Current.RequestPlaceholderResendAsync(
+            _socket().RequestPlaceholderResendAsync(
                 new Proto.MessageKey
                 {
                     RemoteJid = target.ChatJid,
