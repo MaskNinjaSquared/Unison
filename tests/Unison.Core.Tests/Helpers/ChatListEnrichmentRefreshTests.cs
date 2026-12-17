@@ -108,5 +108,27 @@ namespace Unison.Core.Tests.Helpers
                 ChatListEnrichmentRefresh.ShouldPaintEmptyListDuringEnrichmentDeferral(
                     visibleCount));
         }
+
+        [Theory]
+        [InlineData(true, true, false, ChatListScope.Active, true)]
+        [InlineData(true, true, true, ChatListScope.Active, false)]
+        [InlineData(true, true, false, ChatListScope.Channels, false)]
+        [InlineData(true, false, false, ChatListScope.Active, false)]
+        [InlineData(false, true, false, ChatListScope.Active, false)]
+        public void Parks_budgeted_continue_only_for_frugal_enriching_active_non_cold(
+            bool preferFrugal,
+            bool enrichmentPhase,
+            bool coldPopulate,
+            ChatListScope scope,
+            bool expected)
+        {
+            Assert.Equal(
+                expected,
+                ChatListEnrichmentRefresh.ShouldParkBudgetedContinue(
+                    preferFrugal,
+                    enrichmentPhase,
+                    coldPopulate,
+                    scope));
+        }
     }
 }

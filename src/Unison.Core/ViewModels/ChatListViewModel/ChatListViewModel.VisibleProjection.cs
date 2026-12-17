@@ -393,6 +393,27 @@ namespace Unison.Core.ViewModels
                 return;
             }
 
+            // Frugal Active + enrichment: park Continues. Groups listing used to keep slicing
+            // Moves for ~50s after chat open (Lifecycle-Baseline W10M). One coalesced rebuild
+            // runs when enrichment clears.
+            if (ChatListEnrichmentRefresh.ShouldParkBudgetedContinue(
+                    PreferFrugalUi,
+                    _chatService != null &&
+                    _chatService.MatchesListEnrichmentPhase(_lastSyncPhaseToken),
+                    coldPopulate,
+                    _scope))
+            {
+                _refreshDeferredForEnrichment = true;
+                _visibleOrderDirty = true;
+                _pendingVisibleRefreshSource = null;
+                _refreshContinueCts?.Cancel();
+                TraceListLifecycle(
+                    "refresh-continue-parked-enrichment",
+                    BuildListSnapshot("cold=" + coldPopulate),
+                    flush: false);
+                return;
+            }
+
             _refreshContinueCts?.Cancel();
             _refreshContinueCts = new CancellationTokenSource();
             var token = _refreshContinueCts.Token;

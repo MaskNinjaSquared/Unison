@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Park frugal list Continues during enrichment
+
+On PreferFrugal Active, budgeted `ScheduleRefreshVisibleChatsContinue` slices are parked while Groups/Names/Avatars enrichment owns the dispatcher (unless cold first-viewport populate). Dirty flag stays set so one coalesced rebuild runs when enrichment clears — cuts the W10M Continue storm after chat open during sync.
+
 ## Lock Signal sender-key encrypt/decrypt RMW; default async persist
 
 Group sender-key load→crypto→store now holds `_sessionLock` (parity with 1:1 session RMW). Local sender-key init and distribution writes share that lock; disk persist defaults to the per-key async queue instead of `.Wait()`.

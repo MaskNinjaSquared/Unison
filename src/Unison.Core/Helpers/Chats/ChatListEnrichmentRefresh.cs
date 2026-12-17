@@ -75,5 +75,18 @@ namespace Unison.Core.Helpers.Chats
         /// </summary>
         public static readonly TimeSpan EmptyDeferredListPaintDelay =
             TimeSpan.FromMilliseconds(50);
+
+        /// <summary>
+        /// Budgeted Move Continues during Groups/Names/Avatars fight the enrichment dispatcher
+        /// on Mobile (multi-second <c>ScheduleRefreshVisibleChatsContinue</c> stalls). Park
+        /// them unless this is the cold empty-list paint that must still fill the first viewport.
+        /// </summary>
+        public static bool ShouldParkBudgetedContinue(
+            bool preferFrugalUi,
+            bool enrichmentPhase,
+            bool coldPopulate,
+            ChatListScope scope = ChatListScope.Active) =>
+            !coldPopulate &&
+            ShouldDeferVisibleRefresh(preferFrugalUi, enrichmentPhase, scope);
     }
 }
