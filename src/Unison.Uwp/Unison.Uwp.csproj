@@ -183,10 +183,10 @@
     <Compile Include="Services\Socket\UwpWhatsAppTransportFactory.cs" />
     <Compile Include="Services\Socket\IWhatsAppSessionProvider.cs" />
     <Compile Include="Services\WhatsApp\SocketBridgeRemoteHooks.cs" />
-    <Compile Include="Services\WhatsApp\CurrentSocketHealthHost.cs" />
     <Compile Include="Services\WhatsApp\SocketEventHandlerWiring.cs" />
     <Compile Include="Services\WhatsApp\BrokerReconnectConsumeHost.cs" />
-    <Compile Include="Services\WhatsApp\ConnectionHostDependencies.cs" />
+    <Compile Include="Services\WhatsApp\BackgroundReconnectRequiredToast.cs" />
+    <Compile Include="Services\WhatsApp\SessionLoggerPairingTrace.cs" />
     <Compile Include="Services\WhatsApp\UwpSessionStorageWipe.cs" />
     <Compile Include="Services\WhatsApp\UwpConnectionSocketSessionFactory.cs" />
     <Compile Include="Services\Network\WinRtNetworkAccess.cs" />
@@ -297,11 +297,7 @@
     <Compile Include="Services\UiSoundService.cs" />
     <Compile Include="Services\VoicePlaybackRoutingService.cs" />
     <Compile Include="Services\ChatAudioPlaybackService.cs" />
-    <Compile Include="Services\WhatsApp\WhatsAppService.cs" />
-    <Compile Include="Services\WhatsApp\WhatsAppService.Connection.cs" />
-    <Compile Include="Services\WhatsApp\WhatsAppService.Identity.cs" />
     <Compile Include="Services\Diagnostics\WebPSnapshotFields.cs" />
-    <Compile Include="Services\WhatsApp\WhatsAppService.CtorWiring.cs" />
     <Compile Include="Services\LocalContactsService.cs" />
     <Compile Include="Services\WindowsContactListPublisher.cs" />
     <Compile Include="Services\NotificationService.cs" />

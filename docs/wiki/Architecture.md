@@ -127,8 +127,10 @@ Broker transfer and reclaim go through `ConnectionHandler` and answer `true` onl
 1. **Legacy app-state raw events** — `AppStateModule` decodes patches inside the session; changes arrive as callbacks.
 2. **Cold restore of a broker-owned socket** — after process termination the next connect closes that socket and opens a new transport.
 
-## WhatsAppService today
+## WhatsAppService today (`ConnectionHost`)
 
+Renamed `ConnectionHost` and moved to `Unison.WhatsAppClient/Connection`; UWP only supplies
+adapters (`IDispatcher`, `IAppMemoryInfo`, `IReconnectRequiredToast`, `IPairingTraceSink`).
 Still the concrete singleton registered in `App.ConfigureServices` (host ports + lifecycle).
 `IWhatsAppService` is gone — UI uses façades (`IConnectionService`, …). It still owns:
 

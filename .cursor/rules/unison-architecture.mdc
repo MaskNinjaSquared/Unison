@@ -8,7 +8,7 @@ alwaysApply: true
 Read `docs/wiki/Home.md` + `docs/wiki/Architecture.md` before editing. Coding spec: `docs/wiki/Coding-Standards.md`.
 
 - Protocol/session: `Unison.Socket` (`WhatsAppSession` / `ConnectionHandler`). UI talks to **façades**, not raw client events.
-- `WhatsAppService` is a compatibility client. Do not grow it for UI; add members on the façade that owns the subject.
+- `ConnectionHost` (ex-`WhatsAppService`, `Unison.WhatsAppClient/Connection`) is a compatibility client; keep it free of WinRT (UWP bits are ports). Do not grow it for UI; add members on the façade that owns the subject.
 - Live connection: `SocketBridge` → `WhatsAppSession`. The legacy `SocketClient.cs` was deleted — do not bring it back.
 - `Unison.Core`: no XAML/WinRT, no protocol project (not even `Unison.Proto`). `Unison.Background`: no Core/Socket.
 - `ConnectionHandler` never calls use cases and never holds chats. Reconnect stays in the host.

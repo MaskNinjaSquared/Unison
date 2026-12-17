@@ -1735,6 +1735,17 @@ host and still attaches the client for events and the rest of lifecycle.
 
 **Done when:** `.Connection.cs` + a small main file; no façade needs send/history/avatar/group/list methods on the client; leftover `IWhatsAppSocket` drop is [Migration](Migration) item 9, after this.
 
+**Done: the host left UWP.** `WhatsAppService` is now `ConnectionHost` in
+`Unison.WhatsAppClient/Connection` (`ConnectionHost.cs`, `.Connection.cs`, `.CtorWiring.cs`,
+`.Identity.cs`), with `ConnectionHostDependencies` beside it and `CurrentSocketHealthHost` in
+`Helpers/Connection`. Move-only: timers, pump and broker paths are unchanged. The UWP bits it
+used became ports: `IDispatcher` (was `AttachedUiDispatcher`), required `IAppMemoryInfo`,
+`IReconnectRequiredToast` (`BackgroundReconnectRequiredToast` over the background presenter) and
+`IPairingTraceSink` (`SessionLoggerPairingTrace` over `SessionLogger`). The verbose switch and the
+protocol log sink stay on UWP as `VerboseLog.Write` / `VerboseLog.InitializeLoggingSettings`; the
+host logs through `ProtocolRuntimeLog`. `App.ConfigureServices` news `ConnectionHost` directly
+(no static `Create`). Log tags still read `[WhatsAppService]` so existing log greps keep working.
+
 ---
 
 ## Risks (do not skip)

@@ -106,7 +106,7 @@ These match comments in `SocketBridge`, `WhatsAppSession`, and the v6.9 notes, u
 5. **Finish ChatDetail code-behind** (message list host, scroll, MediaElement chrome) into ViewModels. Pin / play / presence / **group run layout + author-avatar resolve** / **group-member info open** already moved. Keep member info on `ChatDetailGroupMemberInfoPane` (not inside the user/group shell).
 6. **Chat list `VisibleChats` mirror** — currently kept in the view for initial-sync safe mode.
 7. **Instantiate `ChatsModule`** from the bridge when presence/privacy/blocklist callers are ready.
-8. **Move remaining clusters off `WhatsAppService` into façades**, then delete the compatibility client once nothing needs it. Step-by-step (phase 0 done): [WhatsAppService extraction](WhatsAppService-Extraction).
+8. **Move remaining clusters off `WhatsAppService` into façades**, then delete the compatibility client once nothing needs it. Step-by-step (phase 0 done): [WhatsAppService extraction](WhatsAppService-Extraction). The connection-only remainder is now `ConnectionHost` in `Unison.WhatsAppClient` (no longer a UWP class).
 9. **Drop `IWhatsAppSocket`** when nothing talks that legacy shape.
 
 ## Invariants to keep while migrating

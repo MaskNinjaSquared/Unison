@@ -7,13 +7,12 @@
 // =============================================================================
 using System;
 using Unison.Core.Contracts;
-using Unison.Uwp.Client;
 using Unison.WhatsAppClient.Abstractions;
 using Unison.WhatsAppClient.Helpers;
 
-namespace Unison.Uwp.Services.WhatsApp
+namespace Unison.WhatsAppClient.Connection
 {
-    internal sealed class ConnectionHostDependencies
+    public sealed class ConnectionHostDependencies
     {
         public ConnectionHostDependencies(
             ConnectionEventHub events,
@@ -36,8 +35,12 @@ namespace Unison.Uwp.Services.WhatsApp
             ConnectionHealthHost health,
             ConnectionResumeHost resume,
             ConnectionBrokerTransferHost brokerTransfer,
-            ConnectionLifecycleHost lifecycle)
+            ConnectionLifecycleHost lifecycle,
+            IReconnectRequiredToast reconnectToast,
+            IPairingTraceSink pairingTrace)
         {
+            ReconnectToast = reconnectToast ?? throw new ArgumentNullException(nameof(reconnectToast));
+            PairingTrace = pairingTrace ?? throw new ArgumentNullException(nameof(pairingTrace));
             Lifecycle = lifecycle ?? throw new ArgumentNullException(nameof(lifecycle));
             BrokerTransfer = brokerTransfer ?? throw new ArgumentNullException(nameof(brokerTransfer));
             Resume = resume ?? throw new ArgumentNullException(nameof(resume));
@@ -109,5 +112,9 @@ namespace Unison.Uwp.Services.WhatsApp
         public ConnectionBrokerTransferHost BrokerTransfer { get; }
 
         public ConnectionLifecycleHost Lifecycle { get; }
+
+        public IReconnectRequiredToast ReconnectToast { get; }
+
+        public IPairingTraceSink PairingTrace { get; }
     }
 }

@@ -1,53 +1,28 @@
 using System;
-using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Diagnostics;
-using System.IO;
-using System.Linq;
-using System.Reflection;
-using System.Threading.Tasks;
-using Unison.Uwp.Client;
-using Unison.Core.Helpers;
-using Unison.Core.Mappers;
-using Unison.Core.Models;
-using Unison.Baileys.Protocol;
-using Unison.Persistence;
-using Unison.Baileys.Crypto;
-using Unison.Uwp.Transport;
-using Proto;
-using Google.Protobuf;
-using System.Threading;
-using System.Runtime.InteropServices.WindowsRuntime;
-
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
-using Unison.Background;
+using System.Threading;
+using System.Threading.Tasks;
 using Unison.Baileys.Diagnostics;
 using Unison.Baileys.Client;
-using Unison.Core.Constants;
 using Unison.Core.Contracts;
 using Unison.Core.Contracts.WhatsApp;
+using Unison.Core.Helpers;
+using Unison.Core.Models;
 using Unison.Core.State;
-using Unison.Core.Contracts.Tuning;
-using Unison.Core.Product;
-using Unison.Uwp.Services;
-using Unison.WhatsAppClient.Chats;
-using Unison.WhatsAppClient.Groups;
-using Unison.WhatsAppClient.History;
-using Unison.WhatsAppClient.Messages;
 using Unison.Socket.Signal;
-using Unison.Socket.UseCases.Contacts;
-using Unison.Uwp.Helpers;
-using Microsoft.Extensions.DependencyInjection;
 using Unison.WhatsAppClient.Abstractions;
-using Unison.WhatsAppClient.Connection;
 using Unison.WhatsAppClient.Helpers;
 
-namespace Unison.Uwp.Services.WhatsApp
+namespace Unison.WhatsAppClient.Connection
 {
-    public partial class WhatsAppService : INotifyPropertyChanged, IConnectionSessionHost, IConnectionEnsureHost, IConnectionPairingStage2Host, IConnectionConnectGateSource, IConnectionConnectPrepareHost, IConnectionSocketAssignment, IConnectionAssignedSocketClearHost, IInitializeConnectionStateHost, IPublishConnectionUpdateHost, IDropCurrentSocketForFastResumeHost, IConnectAsyncHost, IStartupMaintenanceHostPort
+    /// <summary>
+    /// Connection host: owns the live socket slot, the connect / ensure / pairing entry
+    /// points and the session latches. Platform bits (UI dispatcher, memory level,
+    /// reconnect toast, pairing trace) arrive as ports, so the host itself is portable.
+    /// </summary>
+    public partial class ConnectionHost : INotifyPropertyChanged, IConnectionSessionHost, IConnectionEnsureHost, IConnectionPairingStage2Host, IConnectionConnectGateSource, IConnectionConnectPrepareHost, IConnectionSocketAssignment, IConnectionAssignedSocketClearHost, IInitializeConnectionStateHost, IPublishConnectionUpdateHost, IDropCurrentSocketForFastResumeHost, IConnectAsyncHost, IStartupMaintenanceHostPort
     {
         public event PropertyChangedEventHandler PropertyChanged;
         protected void OnPropertyChanged([CallerMemberName] string propertyName = null)
@@ -61,9 +36,9 @@ namespace Unison.Uwp.Services.WhatsApp
             var args = new PropertyChangedEventArgs(propertyName);
             try
             {
-                // AttachedUiDispatcher runs inline on the UI thread and posts otherwise ?
-                // same contract as CoreApplication.MainView.Dispatcher without naming WinRT here.
-                _ui.Post(() => handler(this, args));
+                _ui.RunAsync(() => handler(this, args)).ContinueWith(
+                    t => { _ = t.Exception; },
+                    TaskContinuationOptions.OnlyOnFaulted);
             }
             catch
             {
@@ -74,31 +49,8 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly IAppVisibility _appVisibility;
 
         private bool IsAppWindowVisible => _appVisibility.IsWindowVisible;
-        
-        /// <summary>
-        /// Logs a message to the debug output if <see cref="VerboseLog"/> is on.
-        /// </summary>
-        [Conditional("DEBUG")]
-        public static void Log(string message)
-        {
-            if (VerboseLog.IsEnabled)
-            {
-                Debug.WriteLine(message);
-            }
-        }
 
-        /// <summary>
-        /// Routes protocol diagnostics through <see cref="Log"/> and loads the verbose switch.
-        /// Safe to call multiple times.
-        /// </summary>
-        public static void InitializeLoggingSettings()
-        {
-            // Shared protocol code also runs in the external background host. In the
-            // foreground, keep routing its optional diagnostics through the existing
-            // Unison verbosity gate.
-            ProtocolRuntimeLog.Sink = message => Log(message);
-            VerboseLog.Initialize();
-        }
+        private static void Log(string message) => ProtocolRuntimeLog.Write(message);
 
         /// <summary>Live socket; shared DI slot so connection adapters outside the client see it.</summary>
         private readonly ConnectionSlot<IWhatsAppSocket> _socketSlot;
@@ -126,9 +78,8 @@ namespace Unison.Uwp.Services.WhatsApp
 
         private readonly IAppMemoryInfo _appMemory;
         private readonly ILocalSettings _localSettings;
-
-
-
+        private readonly IReconnectRequiredToast _reconnectToast;
+        private readonly IPairingTraceSink _pairingTrace;
 
         /// <summary>
         /// Libera estruturas que podem ser reconstruidas do disco. A conversa aberta e
@@ -136,15 +87,14 @@ namespace Unison.Uwp.Services.WhatsApp
         /// </summary>
         public Task ReleaseMemoryAsync() => _startupHost.ReleaseMemoryAsync();
 
-
         private readonly ConnectionSlot<AuthState> _authSlot;
         private readonly CurrentSocketHealthHost _currentSocketHealth;
 
         private bool _isConnecting = false;
 
-        internal bool IsConnecting => _isConnecting;
+        public bool IsConnecting => _isConnecting;
 
-        internal DateTime LastConnectionEventUtc =>
+        public DateTime LastConnectionEventUtc =>
             DiagnosticUtcTicks.ToDateTime(Interlocked.Read(ref _diagnosticsLastConnectionEventUtcTicks));
         /// <summary>Reconnect / pairing / logout latches; shared DI singleton.</summary>
         private readonly ConnectionSessionFlags _sessionFlags;
@@ -162,18 +112,18 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly ConnectionBrokerTransferHost _brokerTransfer;
         private readonly ConnectionLifecycleHost _lifecycle;
         /// <summary>
-        /// InitializeConnectionStateAsync SemaphoreSlim ? owned by
+        /// InitializeConnectionStateAsync SemaphoreSlim, owned by
         /// <see cref="InitGateOwner"/>.
         /// </summary>
         private readonly InitGateOwner _initGate;
         private FileKeyStore _sharedKeyStore;
         /// <summary>
-        /// Connect + resume/ensure SemaphoreSlim gates ? owned by
+        /// Connect + resume/ensure SemaphoreSlim gates, owned by
         /// <see cref="ConnectionGateLocks"/>.
         /// </summary>
         private readonly ConnectionGateLocks _connectionGates = new ConnectionGateLocks();
 
-        private readonly AttachedUiDispatcher _ui;
+        private readonly IDispatcher _ui;
         private readonly IRuntimeDiagnostics _diagnostics;
         private readonly ChatStateStore _chatState;
 
@@ -203,11 +153,10 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly PostSyncMaintenanceIo _postSyncIo;
         private readonly SelfProfileState _selfProfile;
 
-
-        /// <summary>UWP transport only; outside this assembly use <see cref="IConnectionService"/> / fa?ades.</summary>
-        internal IWhatsAppSocket Socket => _socketSlot.Current;
+        /// <summary>Live transport for composition; UI goes through <see cref="IConnectionService"/> / façades.</summary>
+        public IWhatsAppSocket Socket => _socketSlot.Current;
         /// <summary>Session keys; the profile the app shows is <see cref="SelfProfileState"/>.</summary>
-        internal AuthState AuthState => _authSlot.Current;
+        public AuthState AuthState => _authSlot.Current;
 
         public bool IsConnected =>
             _socketSlot.Current != null &&
@@ -218,11 +167,8 @@ namespace Unison.Uwp.Services.WhatsApp
             _socketSlot.Current != null &&
             _socketSlot.Current.IsHandshakeComplete;
 
-
-
-
         // The chat list lives in ChatStateStore. This property hands out the same instance so
-        // existing bindings keep working; message timelines are read through the store / fa?ades
+        // existing bindings keep working; message timelines are read through the store / façades
         // (no MessagesByChat alias on the client).
         public ObservableCollection<ChatItem> Chats => _chatState.Chats;
 
@@ -241,7 +187,7 @@ namespace Unison.Uwp.Services.WhatsApp
 
         private string CurrentUserName => _selfProfile.Name;
 
-        /// <summary>Account phone digits ? UI placeholder when the push name is unknown.</summary>
+        /// <summary>Account phone digits: UI placeholder when the push name is unknown.</summary>
         public string CurrentUserPhone => _selfAccount.Phone;
 
         public string CurrentConnectionStatus
@@ -249,47 +195,6 @@ namespace Unison.Uwp.Services.WhatsApp
             get => _events.CurrentConnectionStatus;
             private set => _events.CurrentConnectionStatus = value;
         }
-
-
-
-        /// <summary>
-        /// Builds the singleton around the store the container owns, or returns the one already
-        /// built. Called only from composition; everything else reads <see cref="Instance"/>.
-        /// </summary>
-        internal static WhatsAppService Create(
-            ChatStateStore chatState,
-            ChatRowIndex chatRows,
-            SyncWorkGate syncWork,
-            JidAliasTable jidAlias,
-            ContactDisplayNames displayNames,
-            HistoryOnDemandRegistry historyRequests,
-            SelfProfileState selfProfile,
-            IMessageStore messageStore,
-            ISystemInfoProvider systemInfo,
-            AttachedUiDispatcher ui,
-            LidMappingStore lidMappings = null,
-            IConnectionSocketSessionFactory socketSessions = null,
-            IAppMemoryInfo appMemory = null,
-            ILocalSettings localSettings = null,
-            Func<IContactService> resolveContacts = null,
-            Func<IMessageWireIngress> resolveMessages = null,
-            Func<IChatService> resolveChats = null,
-            Func<IHistoryWireIngress> resolveHistory = null,
-            Func<IDeferredAvatarResolution> resolveDeferredAvatars = null,
-            IRuntimeDiagnostics diagnostics = null,
-            InitGateOwner initGate = null,
-            ConnectionSessionFlags sessionFlags = null,
-            ConnectionSlot<IWhatsAppSocket> socketSlot = null,
-            ConnectionSlot<AuthState> authSlot = null,
-            ConnectionHostDependencies wire = null)
-        {
-            return new WhatsAppService(
-                chatState, chatRows, syncWork, jidAlias, displayNames, historyRequests,
-                selfProfile, messageStore, systemInfo, ui, lidMappings, socketSessions, appMemory, localSettings, resolveContacts, resolveMessages, resolveChats, resolveHistory, resolveDeferredAvatars, diagnostics, initGate, sessionFlags, socketSlot, authSlot, wire);
-        }
-
-
-
 
         /// <summary>
         /// True when ConnectAsync must stand down: the account was refused, or a wipe already
@@ -300,8 +205,5 @@ namespace Unison.Uwp.Services.WhatsApp
                 _sessionFlags.FatalSessionEnded,
                 _authSlot.Current == null,
                 _authSlot.Current != null && _authSlot.Current.Registered);
-
-
-
     }
 }

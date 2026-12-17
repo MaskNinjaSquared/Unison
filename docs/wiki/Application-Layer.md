@@ -35,7 +35,7 @@ Unison.Core/
 | `IHistoryService` | `HistoryFacade` (WhatsAppClient) | Sync status, chunks, on-demand full resync, initial-sync counters + frugal budget |
 | `IStatusService` | `StatusFacade` (WhatsAppClient) | Active Status authors/items, live status@broadcast ingest, on-demand media |
 | `IDebugSendService` | `DebugSendService` (UWP) | File-watch test send (`#if DEBUG`) |
-| *(concrete)* | `WhatsAppService` (UWP) | Compatibility client + host ports (socket, persist); not registered as an aggregating façade contract |
+| *(concrete)* | `ConnectionHost` (WhatsAppClient; ex-`WhatsAppService`) | Compatibility client + host ports (socket, persist); not registered as an aggregating façade contract |
 
 `IPairingService` stays in `Contracts/` (not under `WhatsApp/`). Login talks to `IConnectionService`, which owns pairing.
 
@@ -94,9 +94,11 @@ Unison.WhatsAppClient/          (netstandard — portable façades)
 
 Unison.Uwp/Services/WhatsApp/
   Diagnostics/DebugSendService.cs
-  WhatsAppService.cs         compatibility client (partial)
-  WhatsAppService.*.cs       Connection / Media / Groups / Avatars / Identity /
-                             AppState / Persistence / Receipts / IncomingPump / OutgoingHost
+  BackgroundReconnectRequiredToast.cs / SessionLoggerPairingTrace.cs   host ports
+
+Unison.WhatsAppClient/Connection/
+  ConnectionHost.cs          compatibility client (partial; ex-WhatsAppService)
+  ConnectionHost.*.cs        Connection / CtorWiring / Identity
 ```
 
 `IWhatsAppSessionProvider` / `BridgeSessionProvider` hand the **live** `WhatsAppSession` to facades. They do not cache it: reconnect replaces the session.
@@ -123,14 +125,14 @@ Order that matters:
 
 1. Dispatcher, `ChatStateStore`, navigator, dialogs, settings
 2. `IAuthPersistence` → `AuthStore`; `IKeyStore` → `FileKeyStore`
-3. `IWhatsAppService` → `WhatsAppService.Create(ChatStateStore)`
-4. `IWhatsAppSessionProvider` from `WhatsAppService.Socket` (the `SocketBridge`)
+3. `ConnectionHost` (concrete; `new ConnectionHost(...)`)
+4. `IWhatsAppSessionProvider` from `ConnectionHost.Socket` (the `SocketBridge`)
 5. Facades (`Profile`, `History`, `Status`, `Message`, `Contact`, `Chat`, `Connection`)
 6. Stores + `LidMappingStore`
 7. ViewModel factories and platform adapters
 8. ViewModels: `ShellViewModel` **singleton**; others transient
 
-After `BuildServiceProvider`, Message/Chat/Contact façades resolve lazily via `Func<>` on `WhatsAppService.Create` (no `Attach*`). `IConnectionService` is resolved once so `ConnectionFacade` can subscribe to `IConnectionEventSource` in its ctor. Profile, History, and Status are resolved immediately because they subscribe to client events in their constructors and would otherwise miss the early ones.
+After `BuildServiceProvider`, Message/Chat/Contact façades resolve lazily via `Func<>` in the `ConnectionHost` ctor (no `Attach*`). `IConnectionService` is resolved once so `ConnectionFacade` can subscribe to `IConnectionEventSource` in its ctor. Profile, History, and Status are resolved immediately because they subscribe to client events in their constructors and would otherwise miss the early ones.
 
 `App.GetWhatsAppService()` is the only remaining central resolve for the concrete client.
 

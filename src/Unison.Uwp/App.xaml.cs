@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -129,7 +129,7 @@ namespace Unison.Uwp
             this.Resuming += OnResuming;
             this.EnteredBackground += OnEnteredBackground;
             this.LeavingBackground += OnLeavingBackground;
-            WhatsAppService.InitializeLoggingSettings();
+            VerboseLog.InitializeLoggingSettings();
 
             // --- Monitor de memoria ---------------------------------------------
             // Em Windows 10 Mobile cada app tem um teto de memoria definido pelo
@@ -219,10 +219,10 @@ namespace Unison.Uwp
             services.AddSingleton<AttachedUiDispatcher>();
 
             // Single owner of the in-memory chat state, and built before the service that fills
-            // it: WhatsAppService receives this instance rather than creating one, so the store
+            // it: ConnectionHost receives this instance rather than creating one, so the store
             // outlives it and the view models that read it need nothing from that class.
             //
-            // The concrete type is registered too because WhatsAppService still reaches the
+            // The concrete type is registered too because ConnectionHost still reaches the
             // transitional dictionaries on it. That registration goes away with those.
             services.AddSingleton<IAppDataPaths, WinRtAppDataPaths>();
             services.AddSingleton<ICallLogStore>(sp => new Unison.Persistence.CallLogStore(
@@ -344,7 +344,7 @@ namespace Unison.Uwp
                 sp.GetRequiredService<DecryptedMessageWireOwner>(),
                 sp.GetRequiredService<ConnectionSessionHost>(),
                 sp.GetRequiredService<OfflineReplayWireHost>(),
-                message => sp.GetRequiredService<WhatsAppService>().PairingTrace(message)));
+                message => sp.GetRequiredService<ConnectionHost>().PairingTrace(message)));
             services.AddSingleton<ILidMappingMemory>(sp =>
                 new LidMappingMemoryAdapter(sp.GetRequiredService<LidMappingStore>()));
             services.AddSingleton(sp =>
@@ -418,7 +418,7 @@ namespace Unison.Uwp
             // unlock chats, then load photos).
             services.AddSingleton(sp => new SyncWorkGate(
                 sp.GetRequiredService<HistoryOnDemandRegistry>(),
-                () => (sp.GetRequiredService<WhatsAppService>()).Socket?.IsAwaitingInitialSync ?? false,
+                () => (sp.GetRequiredService<ConnectionHost>()).Socket?.IsAwaitingInitialSync ?? false,
                 () => sp.GetRequiredService<HistoryCatchUpHost>().IsHistoryCatchUpActive,
                 () =>
                 {
@@ -536,13 +536,13 @@ namespace Unison.Uwp
             services.AddSingleton(sp => new ReconnectLifecycleOwner(
                 sp.GetRequiredService<ConnectionSessionHost>(),
                 sp.GetRequiredService<ConnectionHealthHost>(),
-                () => sp.GetRequiredService<WhatsAppService>().IsConnected,
-                () => sp.GetRequiredService<WhatsAppService>().InitializeAsync(),
-                () => sp.GetRequiredService<WhatsAppService>().ConnectAsync(),
-                () => sp.GetRequiredService<WhatsAppService>().RunPairingStage2Async(),
-                status => PublishConnectionUpdateDispatch.Run(sp.GetRequiredService<WhatsAppService>(), status),
-                message => sp.GetRequiredService<WhatsAppService>().PairingTrace(message),
-                reason => sp.GetRequiredService<WhatsAppService>().TraceScheduleAutoReconnectReason(reason)));
+                () => sp.GetRequiredService<ConnectionHost>().IsConnected,
+                () => sp.GetRequiredService<ConnectionHost>().InitializeAsync(),
+                () => sp.GetRequiredService<ConnectionHost>().ConnectAsync(),
+                () => sp.GetRequiredService<ConnectionHost>().RunPairingStage2Async(),
+                status => PublishConnectionUpdateDispatch.Run(sp.GetRequiredService<ConnectionHost>(), status),
+                message => sp.GetRequiredService<ConnectionHost>().PairingTrace(message),
+                reason => sp.GetRequiredService<ConnectionHost>().TraceScheduleAutoReconnectReason(reason)));
             services.AddSingleton<INetworkAccess, WinRtNetworkAccess>();
             services.AddSingleton(sp => new ReconnectHost(
                 () => sp.GetRequiredService<ReconnectLifecycleOwner>(),
@@ -597,7 +597,9 @@ namespace Unison.Uwp
                 sp.GetRequiredService<ConnectionHealthHost>(),
                 sp.GetRequiredService<ConnectionResumeHost>(),
                 sp.GetRequiredService<ConnectionBrokerTransferHost>(),
-                sp.GetRequiredService<ConnectionLifecycleHost>()));
+                sp.GetRequiredService<ConnectionLifecycleHost>(),
+                new BackgroundReconnectRequiredToast(),
+                new SessionLoggerPairingTrace()));
             services.AddSingleton(sp => new ConnectionLifecycleHost(
                 sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>(),
                 sp.GetRequiredService<ConnectionSessionFlags>(),
@@ -610,14 +612,14 @@ namespace Unison.Uwp
                 sp.GetRequiredService<IRuntimeDiagnostics>(),
                 () => sp.GetRequiredService<IContactService>(),
                 () => sp.GetRequiredService<IDeferredAvatarResolution>(),
-                status => PublishConnectionUpdateDispatch.Run(sp.GetRequiredService<WhatsAppService>(), status)));
+                status => PublishConnectionUpdateDispatch.Run(sp.GetRequiredService<ConnectionHost>(), status)));
             services.AddSingleton(sp => new ConnectionBrokerTransferHost(
                 sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>(),
                 sp.GetRequiredService<ConnectionHealthHost>(),
                 sp.GetRequiredService<BackgroundDisplayNamesPersistence>(),
                 sp.GetRequiredService<IRuntimeDiagnostics>(),
                 () => sp.GetRequiredService<ConnectionLifecycleHost>().PrepareForSuspendAsync(),
-                status => PublishConnectionUpdateDispatch.Run(sp.GetRequiredService<WhatsAppService>(), status)));
+                status => PublishConnectionUpdateDispatch.Run(sp.GetRequiredService<ConnectionHost>(), status)));
             services.AddSingleton(sp => new ConnectionResumeHost(
                 sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>(),
                 sp.GetRequiredService<ConnectionSessionFlags>(),
@@ -626,10 +628,10 @@ namespace Unison.Uwp
                 sp.GetRequiredService<ReconnectHost>().Coordinator,
                 sp.GetRequiredService<IRuntimeDiagnostics>(),
                 () => sp.GetRequiredService<BrokerReconnectConsumeHost>().ConsumeAsync(),
-                () => sp.GetRequiredService<WhatsAppService>().IsRegisteredAsync(),
-                (timeoutMs, forceFresh) => sp.GetRequiredService<WhatsAppService>().EnsureConnectedAsync(timeoutMs, forceFresh),
-                () => sp.GetRequiredService<WhatsAppService>().HasSharedKeyStore,
-                status => PublishConnectionUpdateDispatch.Run(sp.GetRequiredService<WhatsAppService>(), status)));
+                () => sp.GetRequiredService<ConnectionHost>().IsRegisteredAsync(),
+                (timeoutMs, forceFresh) => sp.GetRequiredService<ConnectionHost>().EnsureConnectedAsync(timeoutMs, forceFresh),
+                () => sp.GetRequiredService<ConnectionHost>().HasSharedKeyStore,
+                status => PublishConnectionUpdateDispatch.Run(sp.GetRequiredService<ConnectionHost>(), status)));
             services.AddSingleton(sp => new BrokerReconnectConsumeHost(
                 sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>(),
                 sp.GetRequiredService<ConnectionHealthHost>(),
@@ -719,8 +721,8 @@ namespace Unison.Uwp
                 sp.GetRequiredService<IAppMemoryInfo>(),
                 sp.GetRequiredService<IRuntimeDiagnostics>()));
             services.AddSingleton(sp => new HistoryCatchUpHostPortOwner(
-                reason => sp.GetRequiredService<WhatsAppService>().StopConnectionHealthMonitor(reason),
-                status => PublishConnectionUpdateDispatch.Run(sp.GetRequiredService<WhatsAppService>(), status),
+                reason => sp.GetRequiredService<ConnectionHost>().StopConnectionHealthMonitor(reason),
+                status => PublishConnectionUpdateDispatch.Run(sp.GetRequiredService<ConnectionHost>(), status),
                 sp.GetRequiredService<PostSyncMaintenanceIo>(),
                 sp.GetRequiredService<StartupQuietWaits>(),
                 sp.GetRequiredService<ChatCatalogPersistenceHost>()));
@@ -754,7 +756,7 @@ namespace Unison.Uwp
             services.AddSingleton<IConnectionSocketControl>(sp => new SlotConnectionSocketControl(
                 sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>()));
             services.AddSingleton(sp => new ConnectionSessionHost(
-                () => sp.GetRequiredService<WhatsAppService>(),
+                () => sp.GetRequiredService<ConnectionHost>(),
                 () => sp.GetRequiredService<IHistoryWireIngress>(),
                 sp.GetRequiredService<IConnectionSocketControl>(),
                 sp.GetRequiredService<ConnectionSlot<AuthState>>(),
@@ -768,7 +770,7 @@ namespace Unison.Uwp
                 sp.GetRequiredService<AttachedUiDispatcher>(),
                 sp.GetRequiredService<IRuntimeDiagnostics>()));
             services.AddSingleton(sp => new StartupMaintenanceHost(
-                () => sp.GetRequiredService<WhatsAppService>(),
+                () => sp.GetRequiredService<ConnectionHost>(),
                 () => sp.GetRequiredService<PostSyncMaintenanceIo>(),
                 () => sp.GetRequiredService<IContactService>(),
                 () => sp.GetRequiredService<IChatService>(),
@@ -860,7 +862,7 @@ namespace Unison.Uwp
             services.AddSingleton(_ => new PendingMessageState());
             services.AddSingleton(sp => new HeldStatusPersist(
                 sp.GetRequiredService<IHistoryMessageStore>().PromoteOutgoingSendStatesAsync));
-            // Concrete first so host ports resolve WhatsAppService without an aggregating façade contract.
+            // Concrete first so host ports resolve ConnectionHost without an aggregating façade contract.
             // Decrypted inbound queue owns enqueue + drain; the client only forwards health/reset.
             services.AddSingleton(sp => new IncomingMessagePump(
                 () => sp.GetRequiredService<IMessageWireIngress>(),
@@ -875,7 +877,7 @@ namespace Unison.Uwp
                 sp.GetRequiredService<IHistoryMessageStore>()));
             services.AddSingleton<ILiveMessagePersist>(
                 sp => sp.GetRequiredService<LiveMessagePersist>());
-            services.AddSingleton(sp => WhatsAppService.Create(
+            services.AddSingleton(sp => new ConnectionHost(
                 sp.GetRequiredService<ChatStateStore>(),
                 sp.GetRequiredService<ChatRowIndex>(),
                 sp.GetRequiredService<SyncWorkGate>(),
@@ -904,8 +906,8 @@ namespace Unison.Uwp
             services.AddSingleton<IRuntimeSnapshotSource>(sp => new RuntimeSnapshotOwner(
                 new RuntimeSnapshotHostFacts
                 {
-                    IsConnecting = () => sp.GetRequiredService<WhatsAppService>().IsConnecting,
-                    LastConnectionEventUtc = () => sp.GetRequiredService<WhatsAppService>().LastConnectionEventUtc,
+                    IsConnecting = () => sp.GetRequiredService<ConnectionHost>().IsConnecting,
+                    LastConnectionEventUtc = () => sp.GetRequiredService<ConnectionHost>().LastConnectionEventUtc,
                     AddPlatformFields = Unison.Uwp.Services.Diagnostics.WebPSnapshotFields.Apply
                 },
                 sp.GetRequiredService<ConnectionEventHub>(),
@@ -948,7 +950,7 @@ namespace Unison.Uwp
             // The connection is a SocketBridge, so there is always a session to hand out.
             // UWP façades take the bridge-extended provider; Application façades take the portable one.
             services.AddSingleton<BridgeSessionProvider>(sp => new BridgeSessionProvider(
-                () => (sp.GetRequiredService<WhatsAppService>()).Socket));
+                () => (sp.GetRequiredService<ConnectionHost>()).Socket));
             services.AddSingleton<UwpSessionProvider>(sp => sp.GetRequiredService<BridgeSessionProvider>());
             services.AddSingleton<AppSessionProvider>(
                 sp => sp.GetRequiredService<BridgeSessionProvider>());
@@ -961,7 +963,7 @@ namespace Unison.Uwp
                     sp.GetRequiredService<AppSessionProvider>(),
                     () =>
                     {
-                        var bridge = sp.GetRequiredService<WhatsAppService>().Socket as SocketBridge;
+                        var bridge = sp.GetRequiredService<ConnectionHost>().Socket as SocketBridge;
                         return bridge != null ? bridge.TryGetMessages() : null;
                     }));
             services.AddSingleton<Unison.Core.Contracts.WhatsApp.ICallService>(sp =>
@@ -974,7 +976,7 @@ namespace Unison.Uwp
                     ioFactory: sp.GetRequiredService<Unison.Voip.Abstractions.ICallIoFactory>(),
                     // VoIP E2E needs the device-qualified companion LID. IResolvedNameApplyHost.SelfLid
                     // is JidHelper.Normalize'd (strips :device) and would key SRTP as :0.
-                    selfLid: () => sp.GetRequiredService<WhatsAppService>().AuthState?.Me?.Lid);
+                    selfLid: () => sp.GetRequiredService<ConnectionHost>().AuthState?.Me?.Lid);
                 RuntimeDiagnosticsService.Instance.AttachCallDiagnosticsSource(
                     () => facade.CaptureRuntimeDiagnostics());
                 return facade;
@@ -1093,7 +1095,7 @@ namespace Unison.Uwp
             services.AddSingleton<IConnectionLifecycleHost>(
                 sp => sp.GetRequiredService<ConnectionLifecycleHost>());
             services.AddSingleton<IConnectionEnsureHost>(
-                sp => sp.GetRequiredService<WhatsAppService>());
+                sp => sp.GetRequiredService<ConnectionHost>());
             services.AddSingleton<IConnectionResumeHost>(
                 sp => sp.GetRequiredService<ConnectionResumeHost>());
             services.AddSingleton<IConnectionBrokerTransferHost>(
@@ -1101,7 +1103,7 @@ namespace Unison.Uwp
             services.AddSingleton<IConnectionEventSource>(
                 sp => sp.GetRequiredService<ConnectionEventHub>());
             services.AddSingleton<IConnectionSessionHost>(
-                sp => sp.GetRequiredService<WhatsAppService>());
+                sp => sp.GetRequiredService<ConnectionHost>());
             services.AddSingleton<IUsyncAliasHost>(sp => new UsyncAliasHost(
                 sp.GetRequiredService<UsyncAliasFiling>(),
                 sp.GetRequiredService<ISocketAliasRegistrar>()));
@@ -1118,11 +1120,11 @@ namespace Unison.Uwp
                 new DelegateSocketLog(line => Diag.W("[Media] " + line))));
             services.AddSingleton(sp => new MediaDownloadGate(
                 () => sp.GetRequiredService<ISystemInfoProvider>().IsMobile()));
-            // SocketBridge is owned by WhatsAppService (rebuilt on reconnect), not a DI singleton.
+            // SocketBridge is owned by ConnectionHost (rebuilt on reconnect), not a DI singleton.
             services.AddSingleton<IMediaSocketDownload>(sp => new BaileysMediaDownload(
                 () =>
                 {
-                    var bridge = sp.GetRequiredService<WhatsAppService>().Socket as SocketBridge;
+                    var bridge = sp.GetRequiredService<ConnectionHost>().Socket as SocketBridge;
                     return bridge != null ? bridge.TryGetMediaModule() : null;
                 }));
             services.AddSingleton<IMediaAvailability>(sp => new MediaAvailability(
@@ -1307,7 +1309,7 @@ namespace Unison.Uwp
                 sp.GetRequiredService<HistoryCatchUpHost>(),
                 sp.GetRequiredService<ChatCatalogPersistenceHost>(),
                 sp.GetRequiredService<IRuntimeDiagnostics>(),
-                status => PublishConnectionUpdateDispatch.Run(sp.GetRequiredService<WhatsAppService>(), status)));
+                status => PublishConnectionUpdateDispatch.Run(sp.GetRequiredService<ConnectionHost>(), status)));
             services.AddSingleton<IPlaceholderResendSocket>(sp => new PlaceholderResendSocketOwner(sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>()));
             // After IMessageService: ChatFacade forgets repairs when a row is deleted/collapsed.
             services.AddSingleton<IMissingMessageChatHost>(
@@ -1380,7 +1382,7 @@ namespace Unison.Uwp
             services.AddSingleton<IGroupWireActions>(sp => new BridgeGroupWireActions(
                 sp.GetRequiredService<IWhatsAppSocketProvider>()));
             services.AddSingleton<IGroupAvatarActions>(sp => sp.GetRequiredService<AvatarFetcher>());
-            // One applier for GroupFacade and the receipt path (lazy Func on WhatsAppService).
+            // One applier for GroupFacade and the receipt path (lazy Func on ConnectionHost).
             services.AddSingleton(sp =>
             {
                 ISyncLoadMode loadMode = sp.GetRequiredService<ISyncLoadMode>();
@@ -1613,7 +1615,7 @@ namespace Unison.Uwp
 
             Services = services.BuildServiceProvider(validateScopes: true);
             var runtimeDiagnostics = Services.GetRequiredService<IRuntimeDiagnostics>();
-            Services.GetRequiredService<WhatsAppService>();
+            Services.GetRequiredService<ConnectionHost>();
             _ = Services.GetRequiredService<CatalogStoreWarmup>().StartAsync();
             // Subscribes to ActiveChat.Changed in its ctor; must exist before the first chat opens.
             Services.GetRequiredService<ActiveChatCacheSideEffects>();
@@ -1623,8 +1625,8 @@ namespace Unison.Uwp
             // already built by then.
             Services.GetRequiredService<AttachedUiDispatcher>().Attach(rootFrame?.Dispatcher);
             Services.GetRequiredService<UiStallWatchdog>().Start(rootFrame?.Dispatcher);
-            // Message/Chat/Contact façades resolve lazily via Func in WhatsAppService.Create.
-            // ConnectionFacade hooks IConnectionEventSource in its ctor (same WhatsAppService).
+            // Message/Chat/Contact façades resolve lazily via Func in the ConnectionHost ctor.
+            // ConnectionFacade hooks IConnectionEventSource in its ctor (same ConnectionHost).
             Services.GetRequiredService<IConnectionService>();
             // The remaining facades subscribe to client events in their constructors, and they can
             // only hear what they were around for. Build them now rather than when a screen first asks.
@@ -1921,7 +1923,7 @@ namespace Unison.Uwp
         }
 
         /// <summary>
-        /// Same gate as <see cref="WhatsAppService.Log"/> (DEBUG + VerboseLog). That method cannot be
+        /// Same gate as <see cref="VerboseLog.Write"/> (DEBUG + VerboseLog). That method cannot be
         /// bound to an Action because of [Conditional("DEBUG")]; null in Release.
         /// </summary>
         private static Action<string> CreateVerboseLog()

@@ -123,6 +123,6 @@ namespace Unison.Uwp.Services.WhatsApp
             }
         }
 
-        private static void Log(string message) => WhatsAppService.Log("[SessionWipe] " + message);
+        private static void Log(string message) => VerboseLog.Write("[SessionWipe] " + message);
     }
 }

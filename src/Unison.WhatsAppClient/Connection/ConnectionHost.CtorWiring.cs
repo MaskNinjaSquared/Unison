@@ -1,42 +1,25 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
-using Unison.Background;
-using Unison.Uwp.Client;
-using Unison.Core.Helpers;
-using Unison.Core.Models;
-using Unison.Persistence;
-using Unison.Uwp.Transport;
+using Unison.Baileys.Client;
 using Unison.Core.Contracts;
 using Unison.Core.Contracts.WhatsApp;
+using Unison.Core.Helpers;
+using Unison.Core.Models;
 using Unison.Core.State;
-using Unison.Core.Product;
-using Unison.Uwp.Services;
-using Unison.WhatsAppClient.Chats;
-using Unison.WhatsAppClient.Groups;
-using Unison.WhatsAppClient.History;
-using Unison.WhatsAppClient.Messages;
-using Unison.WhatsAppClient.Abstractions;
-using Unison.WhatsAppClient.Connection;
-using Unison.WhatsAppClient.Helpers;
-using Unison.Socket.UseCases.Contacts;
 using Unison.Socket.Signal;
-using Unison.Baileys.Diagnostics;
-using Unison.Baileys.Client;
-using Unison.WhatsAppClient.Contacts;
+using Unison.WhatsAppClient.Abstractions;
+using Unison.WhatsAppClient.Helpers;
 
-namespace Unison.Uwp.Services.WhatsApp
+namespace Unison.WhatsAppClient.Connection
 {
-    public partial class WhatsAppService
+    public partial class ConnectionHost
     {
         /// <summary>
         /// First-sync unlock order: persist/catch-up already idle ? resolve names ?
         /// <c>IsCompleted</c> (list x:Load) ? network photos. Never paints the list on raw JIDs.
         /// </summary>
-        private WhatsAppService(
+        public ConnectionHost(
             ChatStateStore chatState,
             ChatRowIndex chatRows,
             SyncWorkGate syncWork,
@@ -46,7 +29,7 @@ namespace Unison.Uwp.Services.WhatsApp
             SelfProfileState selfProfile,
             IMessageStore messageStore,
             ISystemInfoProvider systemInfo,
-            AttachedUiDispatcher ui,
+            IDispatcher ui,
             LidMappingStore lidMappings = null,
             IConnectionSocketSessionFactory socketSessions = null,
             IAppMemoryInfo appMemory = null,
@@ -111,7 +94,9 @@ namespace Unison.Uwp.Services.WhatsApp
             _lifecycle = wire.Lifecycle;
             _chatState = chatState;
             _messageStore = messageStore ?? throw new ArgumentNullException(nameof(messageStore));
-            _appMemory = appMemory ?? new WinRtAppMemoryInfo();
+            _appMemory = appMemory ?? throw new ArgumentNullException(nameof(appMemory));
+            _reconnectToast = wire.ReconnectToast;
+            _pairingTrace = wire.PairingTrace;
             _localSettings = localSettings ?? throw new ArgumentNullException(nameof(localSettings));
             _resolveContacts = resolveContacts;
             _resolveMessages = resolveMessages;

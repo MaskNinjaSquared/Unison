@@ -1,18 +1,16 @@
 using System;
 using System.Diagnostics;
 using System.Threading.Tasks;
-using Unison.Uwp.Client;
 using Unison.WhatsAppClient.Abstractions;
-using Unison.WhatsAppClient.Helpers;
 using Unison.WhatsAppClient.Messages;
 
-namespace Unison.Uwp.Services.WhatsApp
+namespace Unison.WhatsAppClient.Helpers
 {
     /// <summary>
     /// <see cref="IIsCurrentSocketHealthyHost"/> over the shared socket slot and session flags,
     /// for the on-demand health probe in <see cref="IsCurrentSocketHealthyDispatch"/>.
     /// </summary>
-    internal sealed class CurrentSocketHealthHost : IIsCurrentSocketHealthyHost
+    public sealed class CurrentSocketHealthHost : IIsCurrentSocketHealthyHost
     {
         private readonly ConnectionSlot<IWhatsAppSocket> _socketSlot;
         private readonly ConnectionSessionFlags _flags;

@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Connection host leaves UWP
+
+`WhatsAppService` is now `ConnectionHost` in `Unison.WhatsAppClient/Connection`, together with `ConnectionHostDependencies` and `CurrentSocketHealthHost`. The UWP pieces it used are ports: `IDispatcher` instead of `AttachedUiDispatcher`, a required `IAppMemoryInfo`, `IReconnectRequiredToast` and `IPairingTraceSink` (UWP adapters over the background toast presenter and `SessionLogger`). The verbose log switch and the protocol sink stay on UWP in `VerboseLog`. Move-only: timers, the incoming pump and broker transfer behave as before, and log tags are unchanged.
+
 ## Intake journal for the incoming pump
 
 The socket acks before the app stores a message, and the pump backlog lived only in memory. `IncomingMessagePump.Enqueue` now appends every decrypted message to `IIncomingIntakeJournal` (`IncomingIntakeJournal` in Persistence, epoch folder, 150 ms batched) under the same lock as the queue enqueue. After 2 s idle it flushes the pending-incoming journal and trims its own records up to the last sequence. Records carry a per-process session, so trimming never touches what an earlier process left. Boot recovery replays those as offline (no toast), skipping ids already in SQLite or the pending journal, and drops them only after the new copies are written. Suspend flushes both journals. The ack order and the merger rule are unchanged.

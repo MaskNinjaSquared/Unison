@@ -1,45 +1,24 @@
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Reflection;
-using System.Threading.Tasks;
-using Unison.Uwp.Client;
-using Unison.Core.Helpers;
-using Unison.Core.Mappers;
-using Unison.Core.Models;
-using Unison.Baileys.Protocol;
-using Unison.Baileys.Crypto;
-using Unison.Uwp.Transport;
-using Proto;
-using Google.Protobuf;
 using System.Threading;
-using System.Runtime.InteropServices.WindowsRuntime;
-
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
-using Unison.Background;
+using System.Threading.Tasks;
 using Unison.Baileys.Diagnostics;
-using Unison.Baileys.Client;
 using Unison.Core.Constants;
+using Unison.Baileys.Client;
 using Unison.Core.Contracts;
 using Unison.Core.Contracts.WhatsApp;
+using Unison.Core.Helpers;
+using Unison.Core.Models;
 using Unison.Core.State;
-using Unison.Socket.UseCases.Contacts;
-using Unison.Uwp.Helpers;
-using Microsoft.Extensions.DependencyInjection;
 using Unison.WhatsAppClient.Abstractions;
-using Unison.WhatsAppClient.Connection;
 using Unison.WhatsAppClient.Helpers;
-using Windows.Networking.Sockets;
 
-namespace Unison.Uwp.Services.WhatsApp
+namespace Unison.WhatsAppClient.Connection
 {
-    public partial class WhatsAppService :
+    public partial class ConnectionHost :
         IConnectionSessionHostPort,
         IStartupMaintenanceHostPort
     {
@@ -105,7 +84,7 @@ namespace Unison.Uwp.Services.WhatsApp
         void IPublishConnectionUpdateHost.ClearReconnectRequiredToast(string status)
         {
                 string clearError;
-            bool cleared = BackgroundToastPresenter.ClearReconnectRequired(out clearError);
+            bool cleared = _reconnectToast.TryClear(out clearError);
                 _diagnostics.Write(
                     "notifications",
                     "reconnect-required-toast-cleared",
@@ -133,8 +112,7 @@ namespace Unison.Uwp.Services.WhatsApp
             _offlineReplayWire.SyncWatchdogWithStatus(status);
 
         /// <summary>
-        /// Writes the suppress flag used by the background toast presenter (winmd cannot
-        /// expose new helpers on the internal presenter to this project).
+        /// Writes the suppress flag the background toast presenter reads.
         /// </summary>
         private void SetSuppressReconnectToast(bool suppress)
         {
@@ -153,16 +131,16 @@ namespace Unison.Uwp.Services.WhatsApp
             }
         }
 
-        internal void StopConnectionHealthMonitor(string reason) => _health.Stop(reason);
+        public void StopConnectionHealthMonitor(string reason) => _health.Stop(reason);
 
         private void StartConnectionHealthMonitor(IWhatsAppSocket socket) => _health.Start(socket);
 
-        internal void PairingTrace(string message)
+        public void PairingTrace(string message)
         {
             string line = "[Pairing/WA] " + (message ?? string.Empty);
             try
             {
-                SessionLogger.Instance.WriteAlways(line);
+                _pairingTrace.Write(line);
             }
             catch
             {
@@ -171,13 +149,13 @@ namespace Unison.Uwp.Services.WhatsApp
             Debug.WriteLine(line);
         }
 
-        internal void TraceScheduleAutoReconnectReason(string reason)
+        public void TraceScheduleAutoReconnectReason(string reason)
         {
             try
             {
-                if (SessionLogger.Instance.PairingTraceActive)
+                if (_pairingTrace.IsActive)
                 {
-                    SessionLogger.Instance.WriteAlways(
+                    _pairingTrace.Write(
                         "[Pairing/WA] ScheduleAutoReconnect reason=" + (reason ?? string.Empty));
                 }
             }
@@ -190,7 +168,7 @@ namespace Unison.Uwp.Services.WhatsApp
         /// Reconnects after close code 515 to complete pairing stage 2.
         /// Orchestration lives in <see cref="ConnectionPairingStage2"/>.
         /// </summary>
-        internal Task RunPairingStage2Async() => ConnectionPairingStage2.RunAsync(this);
+        public Task RunPairingStage2Async() => ConnectionPairingStage2.RunAsync(this);
 
         /// <summary>
         /// Loads only the durable session and the storage roots required to connect.
@@ -435,7 +413,7 @@ namespace Unison.Uwp.Services.WhatsApp
         /// </summary>
         public Task ResumeAsync() => _resume.RunAsync();
 
-        internal bool HasSharedKeyStore => _sharedKeyStore != null;
+        public bool HasSharedKeyStore => _sharedKeyStore != null;
 
         /// <summary>
         /// Orchestration lives in <see cref="ConnectionBrokerTransfer"/>. Answers true
@@ -571,7 +549,7 @@ namespace Unison.Uwp.Services.WhatsApp
         {
                     try
                     {
-                        SessionLogger.Instance.WriteAlways(
+                        _pairingTrace.Write(
                             "[Pairing] ConnectAsync forcing fresh socket for QR refresh");
                     }
             catch
