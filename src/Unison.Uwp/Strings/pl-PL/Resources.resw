@@ -932,6 +932,12 @@ Wyłącz po zakończeniu diagnozy: pozostawienie włączonego spowalnia aplikacj
   <data name="Settings_KeepAlive.Text" xml:space="preserve">
     <value>Używa lokalizacji tylko po to, by Windows 10 Mobile nie zawieszał aplikacji (sztuczka Unogram). Pozycja nie jest odczytywana ani wysyłana. Zużywa więcej baterii.</value>
   </data>
+  <data name="Settings_BrokerColdRestore.Header" xml:space="preserve">
+    <value>Wznów połączenie w tle przy uruchomieniu</value>
+  </data>
+  <data name="Settings_BrokerColdRestore.Text" xml:space="preserve">
+    <value>Eksperymentalne. Gdy Windows zamknie aplikację, a zadanie w tle utrzymuje połączenie, zostanie ono użyte ponownie zamiast łączyć się od nowa. Domyślnie wyłączone.</value>
+  </data>
   <data name="Settings_StartupLaunch.Header" xml:space="preserve">
     <value>Start with Windows</value>
   </data>

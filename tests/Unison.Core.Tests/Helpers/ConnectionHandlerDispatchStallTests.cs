@@ -143,6 +143,7 @@ namespace Unison.Core.Tests.Helpers
             public Task<bool> TransferToBrokerAsync(string reason, Func<string, Task> beforeTransfer) =>
                 Task.FromResult(false);
             public Task<bool> ReclaimFromBrokerAsync() => Task.FromResult(false);
+            public Task<bool> AttachBrokerSocketAsync() => Task.FromResult(false);
             public void Dispose() { }
         }
 

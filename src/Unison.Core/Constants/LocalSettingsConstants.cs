@@ -81,6 +81,13 @@ namespace Unison.Core.Constants
         public const string LocationKeepAliveEnabled = "LocationKeepAliveEnabled";
 
         /// <summary>
+        /// On a cold launch, adopt the socket the broker still holds instead of reconnecting.
+        /// Off by default: the gate reads LocalFolder and <c>AllSockets</c> before TLS, which
+        /// has hung Windows 10 Mobile cold starts before.
+        /// </summary>
+        public const string BrokerColdRestoreEnabled = "BrokerColdRestoreEnabled";
+
+        /// <summary>
         /// Selected UI shell (<see cref="AppShell"/> stored as int). Default Unison.
         /// </summary>
         public const string SelectedShell = "SelectedShell";
@@ -183,6 +190,7 @@ namespace Unison.Core.Constants
                 { StartTileMark, (int)Models.StartTileMark.Unison },
                 { StartTileTransparent, false },
                 { LocationKeepAliveEnabled, false },
+                { BrokerColdRestoreEnabled, false },
                 { AutoUnlinkOnLogoutEnabled, false },
                 { SelectedShell, (int)AppShell.Unison },
                 { SelectedLanguage, (int)AppLanguage.System },

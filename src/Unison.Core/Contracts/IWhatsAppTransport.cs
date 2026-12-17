@@ -36,5 +36,11 @@ namespace Unison.Core.Contracts
         Task CloseAsync(ushort code, string reason);
         Task<bool> TransferToBrokerAsync(string reason, Func<string, Task> beforeTransfer);
         Task<bool> ReclaimFromBrokerAsync();
+
+        /// <summary>
+        /// Adopts the socket the broker still held when the previous process ended. False when
+        /// this transport cannot hold a brokered socket or there is none to adopt.
+        /// </summary>
+        Task<bool> AttachBrokerSocketAsync();
     }
 }

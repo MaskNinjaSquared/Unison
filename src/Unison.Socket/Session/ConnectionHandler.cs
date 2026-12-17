@@ -76,6 +76,7 @@ namespace Unison.Socket.Session
         private Exception _endError;
         private bool _closed;
         private bool _closeEmitted;
+        private bool _resuming;
         private bool _disposed;
 
         public ConnectionHandler(
@@ -373,6 +374,86 @@ namespace Unison.Socket.Session
         }
 
         /// <summary>
+        /// Adopts the socket the broker held when the previous process ended, instead of a new
+        /// handshake. True only once the server answered a ping over <paramref name="state"/>.
+        /// </summary>
+        /// <remarks>
+        /// Until then nothing reaches the host: no connection update and no close. A failed
+        /// attempt closes the adopted socket and the caller connects fresh, exactly as if there
+        /// had been nothing to adopt.
+        /// </remarks>
+        public async Task<bool> ResumeFromBrokerAsync(NoiseSessionState state, TimeSpan livenessTimeout)
+        {
+            ThrowIfDisposed();
+            if (state == null || !state.IsValidEstablishedState())
+            {
+                return false;
+            }
+
+            Volatile.Write(ref _resuming, true);
+            try
+            {
+                _noise.ImportState(state);
+                MarkFrameReceived();
+                _transport.MessageReceived += OnTransportMessageAsync;
+                _transport.Closed += OnTransportClosed;
+
+                bool attached;
+                try
+                {
+                    attached = await _transport.AttachBrokerSocketAsync().ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _log.Warn("Broker socket attach failed", ex);
+                    attached = false;
+                }
+
+                if (!attached)
+                {
+                    await AbandonResumeAsync("no broker socket").ConfigureAwait(false);
+                    return false;
+                }
+
+                if (!await AnswersPingAsync(livenessTimeout).ConfigureAwait(false))
+                {
+                    await AbandonResumeAsync("ping unanswered").ConfigureAwait(false);
+                    return false;
+                }
+
+                MarkFrameReceived();
+                StartKeepAlive();
+                _log.Info("Resumed the broker socket");
+                return true;
+            }
+            finally
+            {
+                Volatile.Write(ref _resuming, false);
+            }
+        }
+
+        private async Task<bool> AnswersPingAsync(TimeSpan timeout)
+        {
+            try
+            {
+                return await QueryAsync(BuildPing(), timeout).ConfigureAwait(false) != null;
+            }
+            catch (Exception ex)
+            {
+                _log.Warn("Broker resume ping failed: " + ex.Message);
+                return false;
+            }
+        }
+
+        private Task AbandonResumeAsync(string reason)
+        {
+            _log.Info("Broker resume abandoned: " + reason);
+            return EndAsync(new WaConnectionException(
+                "Broker resume abandoned: " + reason,
+                DisconnectReason.ConnectionLost));
+        }
+
+        /// <summary>
         /// Sends a node and waits for the reply carrying the same id, generating one when absent.
         /// </summary>
         public Task<BinaryNode> QueryAsync(
@@ -499,6 +580,7 @@ namespace Unison.Socket.Session
         {
             bool firstClose;
             bool reemit;
+            bool quiet = false;
             Exception emitError;
 
             lock (_endGate)
@@ -508,6 +590,7 @@ namespace Unison.Socket.Session
                     _closed = true;
                     _endError = error;
                     firstClose = true;
+                    quiet = Volatile.Read(ref _resuming);
                     reemit = false;
                     emitError = error;
                 }
@@ -571,6 +654,13 @@ namespace Unison.Socket.Session
                     {
                         _log.Error("Error in socket end handler", ex);
                     }
+                }
+
+                // A broker resume that did not prove live never told the host it was open,
+                // so it has no close to report either.
+                if (quiet)
+                {
+                    return;
                 }
 
                 Exception latest;
@@ -1058,7 +1148,12 @@ namespace Unison.Socket.Session
 
         private Task SendPingAsync()
         {
-            var ping = new BinaryNode(
+            return QueryAsync(BuildPing(), _config.KeepAliveInterval);
+        }
+
+        private BinaryNode BuildPing()
+        {
+            return new BinaryNode(
                 "iq",
                 new Dictionary<string, string>
                 {
@@ -1068,8 +1163,6 @@ namespace Unison.Socket.Session
                     { "xmlns", "w:p" }
                 },
                 new List<BinaryNode> { new BinaryNode("ping") });
-
-            return QueryAsync(ping, _config.KeepAliveInterval);
         }
 
         private TaskCompletionSource<BinaryNode> ArmWaiter(string msgId)

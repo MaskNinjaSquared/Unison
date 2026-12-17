@@ -108,6 +108,20 @@ namespace Unison.Socket.Session
                 await _events.EmitAsync(WaEventKind.CredsUpdate, _auth).ConfigureAwait(false);
             }
 
+            await OpenAsync().ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// What a successful login triggers, for a session that skipped <c>&lt;success&gt;</c>
+        /// because it resumed the broker's socket. Call only after the socket proved live.
+        /// </summary>
+        public Task CompleteResumedLoginAsync()
+        {
+            return OpenAsync();
+        }
+
+        private async Task OpenAsync()
+        {
             _log.Info("Opened connection to WhatsApp");
             await _events.EmitAsync(
                 WaEventKind.ConnectionUpdate,

@@ -190,6 +190,15 @@ namespace Unison.Uwp.Transport
 
         private static async Task<string> DescribeColdRestoreCandidateAsync()
         {
+            return (await FindColdRestoreCandidateAsync()).Describe();
+        }
+
+        /// <summary>
+        /// The socket the broker held before this process, when it is still registered and its
+        /// Noise snapshot is recent enough for the server to still have the session.
+        /// </summary>
+        internal static async Task<ColdRestoreCandidate> FindColdRestoreCandidateAsync()
+        {
             BrokerOwnershipState ownership = await BrokerOwnershipStore.LoadAsync();
             bool ownerIsBroker = IsBrokerHeldOwner(ownership);
             bool socketStillRegistered =
@@ -203,17 +212,39 @@ namespace Unison.Uwp.Transport
             int snapshotAgeSeconds = snapshot == null
                 ? -1
                 : (int)Math.Max(0, (DateTime.UtcNow - snapshot.SavedUtc).TotalSeconds);
-            bool candidate =
-                ownerIsBroker &&
-                socketStillRegistered &&
-                snapshotAgeSeconds >= 0 &&
-                snapshotAgeSeconds <= ColdRestoreSnapshotMaxAge.TotalSeconds;
 
-            return "ownerIsBroker=" + ownerIsBroker +
-                   "; socketStillRegistered=" + socketStillRegistered +
-                   "; snapshotAgeSec=" + snapshotAgeSeconds +
-                   "; maxAgeSec=" + (int)ColdRestoreSnapshotMaxAge.TotalSeconds +
-                   "; candidate=" + candidate;
+            return new ColdRestoreCandidate
+            {
+                OwnerIsBroker = ownerIsBroker,
+                SocketStillRegistered = socketStillRegistered,
+                SnapshotAgeSeconds = snapshotAgeSeconds,
+                IsCandidate =
+                    ownerIsBroker &&
+                    socketStillRegistered &&
+                    snapshotAgeSeconds >= 0 &&
+                    snapshotAgeSeconds <= ColdRestoreSnapshotMaxAge.TotalSeconds,
+                SocketId = ownership?.SocketId,
+                Snapshot = snapshot
+            };
+        }
+
+        internal sealed class ColdRestoreCandidate
+        {
+            internal bool OwnerIsBroker { get; set; }
+            internal bool SocketStillRegistered { get; set; }
+            internal int SnapshotAgeSeconds { get; set; }
+            internal bool IsCandidate { get; set; }
+            internal string SocketId { get; set; }
+            internal NoiseSessionSnapshot Snapshot { get; set; }
+
+            internal string Describe()
+            {
+                return "ownerIsBroker=" + OwnerIsBroker +
+                       "; socketStillRegistered=" + SocketStillRegistered +
+                       "; snapshotAgeSec=" + SnapshotAgeSeconds +
+                       "; maxAgeSec=" + (int)ColdRestoreSnapshotMaxAge.TotalSeconds +
+                       "; candidate=" + IsCandidate;
+            }
         }
 
         private async Task ConnectTlsWithBudgetAsync(string host, string service, TimeSpan budget)
@@ -806,6 +837,20 @@ namespace Unison.Uwp.Transport
                     await lease.ReleaseAsync();
                 }
                 _ownershipLock.Release();
+            }
+        }
+
+        public async Task<bool> AttachBrokerSocketAsync()
+        {
+            ThrowIfDisposed();
+            try
+            {
+                return await AttachExistingBrokerSocketAsync();
+            }
+            catch (Exception ex)
+            {
+                RuntimeDiagnosticsService.Instance.RecordException("socket-broker", "attach-existing-failed", ex);
+                return false;
             }
         }
 

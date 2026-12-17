@@ -986,6 +986,12 @@ Schakel uit na diagnostiseren: het ingeschakeld laten vertraagd de app.</value>
   <data name="Settings_KeepAlive.Text" xml:space="preserve">
     <value>Je locatie wordt alleen gebruikt om te zorgen dat de app niet wordt bevroren door Windows 10 Mobile (Unogram truck). Je locatie wordt niet gelezen of verzonden. Dit gebruikt meer batterij.</value>
   </data>
+  <data name="Settings_BrokerColdRestore.Header" xml:space="preserve">
+    <value>Achtergrondverbinding hervatten bij starten</value>
+  </data>
+  <data name="Settings_BrokerColdRestore.Text" xml:space="preserve">
+    <value>Experimenteel. Als Windows de app sluit terwijl de achtergrondtaak de verbinding vasthoudt, wordt die hergebruikt in plaats van opnieuw te verbinden. Standaard uit.</value>
+  </data>
   <data name="Settings_StartupLaunch.Header" xml:space="preserve">
     <value>Start with Windows</value>
   </data>

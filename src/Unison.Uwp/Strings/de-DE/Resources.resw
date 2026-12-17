@@ -986,6 +986,12 @@ Nach der Diagnose deaktivieren: Wenn es aktiviert bleibt, wird die App langsamer
   <data name="Settings_KeepAlive.Text" xml:space="preserve">
     <value>Verwendet den Standort nur, damit Windows 10 Mobile die App nicht einfriert (Unogram-Trick). Die Position wird weder gelesen noch gesendet. Verbraucht mehr Akku.</value>
   </data>
+  <data name="Settings_BrokerColdRestore.Header" xml:space="preserve">
+    <value>Hintergrundverbindung beim Start fortsetzen</value>
+  </data>
+  <data name="Settings_BrokerColdRestore.Text" xml:space="preserve">
+    <value>Experimentell. Wenn Windows die App schließt, während die Hintergrundaufgabe die Verbindung hält, wird sie weiterverwendet statt neu verbunden. Standardmäßig aus.</value>
+  </data>
   <data name="Settings_StartupLaunch.Header" xml:space="preserve">
     <value>Start with Windows</value>
   </data>

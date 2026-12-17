@@ -31,6 +31,7 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly PersistedMessageLookup _persistedLookup;
         private readonly SocketRemoteFacades _facades;
         private readonly SocketEventHandlerWiring _eventWiring;
+        private readonly BrokerColdRestore _coldRestore;
 
         public UwpConnectionSocketSessionFactory(
             IWhatsAppTransportFactory transports,
@@ -42,8 +43,10 @@ namespace Unison.Uwp.Services.WhatsApp
             IWaWebClientVersionService waWebVersion,
             PersistedMessageLookup persistedLookup,
             SocketRemoteFacades facades,
-            SocketEventHandlerWiring eventWiring)
+            SocketEventHandlerWiring eventWiring,
+            BrokerColdRestore coldRestore)
         {
+            _coldRestore = coldRestore ?? throw new ArgumentNullException(nameof(coldRestore));
             _eventWiring = eventWiring ?? throw new ArgumentNullException(nameof(eventWiring));
             _facades = facades ?? throw new ArgumentNullException(nameof(facades));
             _persistedLookup = persistedLookup ?? throw new ArgumentNullException(nameof(persistedLookup));
@@ -115,12 +118,12 @@ namespace Unison.Uwp.Services.WhatsApp
             return (socket as SocketBridge)?.PersistentKeyStore;
         }
 
-        public Task ConnectTransportAsync(object session)
+        public async Task ConnectTransportAsync(object session)
         {
             var socket = session as IWireConnection;
             if (socket == null)
             {
-                return Task.CompletedTask;
+                return;
             }
 
             // Host builds WinRT transports; bridge only runs Noise over them (Init shape).
@@ -130,6 +133,11 @@ namespace Unison.Uwp.Services.WhatsApp
                 throw new InvalidOperationException(
                     "ConnectTransportAsync expects SocketBridge (Init IWaTransport); got " +
                     socket.GetType().FullName);
+            }
+
+            if (await _coldRestore.TryResumeAsync(bridge).ConfigureAwait(false))
+            {
+                return;
             }
 
             bool mobile = _systemInfo.IsMobile();
@@ -149,7 +157,7 @@ namespace Unison.Uwp.Services.WhatsApp
                 "; primary=" + (attempt.Primary != null ? attempt.Primary.Name : "null") +
                 "; fallback=" + (attempt.Fallback != null ? attempt.Fallback.Name : "none"));
 
-            return bridge.ConnectWithTransportsAsync(attempt.Primary, attempt.Fallback);
+            await bridge.ConnectWithTransportsAsync(attempt.Primary, attempt.Fallback).ConfigureAwait(false);
         }
 
         public void DisposeSession(object session)

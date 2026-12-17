@@ -761,6 +761,70 @@ namespace Unison.Uwp.Client
                 throw new ArgumentNullException(nameof(innerTransport));
             }
 
+            WhatsAppSession session = AttachSession(innerTransport, expectOfflineBacklog: _authState.Registered);
+            await session.ConnectAsync().ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Adopts the socket the broker held before this process, in place of a connect. True
+        /// only when the server answered a ping over <paramref name="noise"/>; on false nothing
+        /// was reported, the transport is disposed and the caller connects fresh.
+        /// </summary>
+        public async Task<bool> TryResumeFromBrokerAsync(
+            IWhatsAppTransport innerTransport,
+            NoiseSessionState noise,
+            TimeSpan livenessTimeout)
+        {
+            if (innerTransport == null)
+            {
+                throw new ArgumentNullException(nameof(innerTransport));
+            }
+
+            if (!_authState.Registered)
+            {
+                innerTransport.Dispose();
+                return false;
+            }
+
+            if (Current != null)
+            {
+                Disconnect();
+            }
+
+            Raise(OnConnectionUpdate, "connecting");
+
+            // An open session gets no new <ib offline>, so there is no backlog to wait for.
+            WhatsAppSession session = AttachSession(innerTransport, expectOfflineBacklog: false);
+            bool resumed;
+            try
+            {
+                resumed = await session.ResumeFromBrokerAsync(
+                    noise,
+                    livenessTimeout,
+                    () =>
+                    {
+                        _handshakeComplete = true;
+                        Raise(OnConnectionUpdate, "connected");
+                    }).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                RuntimeDiagnosticsService.Instance.RecordException("socket-broker", "cold-restore-failed", ex);
+                resumed = false;
+            }
+
+            if (!resumed)
+            {
+                Disconnect();
+                return false;
+            }
+
+            await NoiseSessionStore.ClearAsync().ConfigureAwait(false);
+            return true;
+        }
+
+        private WhatsAppSession AttachSession(IWhatsAppTransport innerTransport, bool expectOfflineBacklog)
+        {
             var transport = new WaTransportAdapter(innerTransport);
             var session = new WhatsAppSession(transport, _authState, _config, _log, events: _events);
 
@@ -795,12 +859,12 @@ namespace Unison.Uwp.Client
                 _transport = transport;
                 _messages = messages;
                 _offline = offline;
-                _awaitingInitialSync = _authState.Registered;
+                _awaitingInitialSync = expectOfflineBacklog;
             }
 
             // A first pairing has no backlog to buffer, and holding the pairing traffic back
             // would only delay the QR feedback.
-            if (_authState.Registered)
+            if (expectOfflineBacklog)
             {
                 offline.BeginBuffering();
             }
@@ -812,7 +876,7 @@ namespace Unison.Uwp.Client
                 "name=" + (innerTransport.Name ?? "<none>") +
                 "; transportName=" + _activeTransportName);
 
-            await session.ConnectAsync().ConfigureAwait(false);
+            return session;
         }
 
         /// <summary>

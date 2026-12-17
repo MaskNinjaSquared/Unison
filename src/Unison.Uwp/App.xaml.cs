@@ -334,7 +334,11 @@ namespace Unison.Uwp
                     Messages = () => sp.GetRequiredService<IMessageWireIngress>(),
                     Groups = () => sp.GetRequiredService<IGroupService>()
                 },
-                sp.GetRequiredService<SocketEventHandlerWiring>()));
+                sp.GetRequiredService<SocketEventHandlerWiring>(),
+                sp.GetRequiredService<BrokerColdRestore>()));
+            services.AddSingleton(sp => new BrokerColdRestore(
+                sp.GetRequiredService<ILocalSettings>(),
+                sp.GetRequiredService<IRuntimeDiagnostics>()));
             services.AddSingleton(sp => new SocketEventHandlerWiring(
                 sp.GetRequiredService<ConnectionSlot<IWireConnection>>(),
                 sp.GetRequiredService<JidAliasTable>(),

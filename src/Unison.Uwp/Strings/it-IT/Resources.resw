@@ -932,6 +932,12 @@ Disabilita dopo la diagnosi: lasciarlo attivo rallenta l'app.</value>
   <data name="Settings_KeepAlive.Text" xml:space="preserve">
     <value>Usa la posizione solo affinch� Windows 10 Mobile non blocchi l'app (trucco Unogram). La posizione non viene letta n� inviata. Consuma pi� batteria.</value>
   </data>
+  <data name="Settings_BrokerColdRestore.Header" xml:space="preserve">
+    <value>Riprendi la connessione in background all&apos;avvio</value>
+  </data>
+  <data name="Settings_BrokerColdRestore.Text" xml:space="preserve">
+    <value>Sperimentale. Se Windows chiude l&apos;app mentre l&apos;attività in background mantiene la connessione, la riutilizza invece di riconnettersi. Disattivato per impostazione predefinita.</value>
+  </data>
   <data name="Settings_StartupLaunch.Header" xml:space="preserve">
     <value>Start with Windows</value>
   </data>

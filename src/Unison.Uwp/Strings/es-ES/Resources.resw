@@ -927,6 +927,12 @@ Desactívalo tras el diagnóstico: mantenerlo activo ralentiza la aplicación.</
   <data name="Settings_KeepAlive.Text" xml:space="preserve">
     <value>Usa la ubicación solo para que Windows 10 Mobile no congele la aplicación (truco de Unogram). La posición no se lee ni se envía. Consume más batería.</value>
   </data>
+  <data name="Settings_BrokerColdRestore.Header" xml:space="preserve">
+    <value>Reanudar la conexión en segundo plano al abrir</value>
+  </data>
+  <data name="Settings_BrokerColdRestore.Text" xml:space="preserve">
+    <value>Experimental. Si Windows cierra la app mientras la tarea en segundo plano mantiene la conexión, la reutiliza en lugar de reconectar. Desactivado por defecto.</value>
+  </data>
   <data name="Settings_StartupLaunch.Header" xml:space="preserve">
     <value>Start with Windows</value>
   </data>

@@ -352,6 +352,17 @@ namespace Unison.Core.ViewModels
             }
         }
 
+        /// <summary>Read on the first connect of the next launch.</summary>
+        public bool BrokerColdRestoreEnabled
+        {
+            get => _localSettings.Get<bool>(LocalSettingsConstants.BrokerColdRestoreEnabled);
+            set
+            {
+                _localSettings.Set(LocalSettingsConstants.BrokerColdRestoreEnabled, value);
+                OnPropertyChanged();
+            }
+        }
+
         public bool LocationKeepAliveEnabled
         {
             get => _localSettings.Get<bool>(LocalSettingsConstants.LocationKeepAliveEnabled);

@@ -1473,6 +1473,12 @@ Disable after diagnosing: keeping it on slows the app.</value>
   <data name="Settings_KeepAlive.Text" xml:space="preserve">
     <value>Uses location only so Windows 10 Mobile won’t freeze the app (Unogram trick). Position is not read or sent. Uses more battery.</value>
   </data>
+  <data name="Settings_BrokerColdRestore.Header" xml:space="preserve">
+    <value>Resume background connection on launch</value>
+  </data>
+  <data name="Settings_BrokerColdRestore.Text" xml:space="preserve">
+    <value>Experimental. When Windows closes the app while the background task holds the connection, reuse it instead of reconnecting. Off by default.</value>
+  </data>
   <data name="Settings_StartupLaunch.Header" xml:space="preserve">
     <value>Start with Windows</value>
   </data>

@@ -539,6 +539,16 @@
                             </controls:SettingBox.Control>
                         </controls:SettingBox>
 
+                        <controls:SettingBox LocalizationUid="Settings_BrokerColdRestore"
+                                             Margin="5"
+                                             Header="Resume background connection on launch"
+                                             Text="Experimental. When Windows closes the app while the background task holds the connection, reuse it instead of reconnecting. Off by default.">
+                            <controls:SettingBox.Control>
+                                <ToggleSwitch OnContent="" OffContent="" MinWidth="0" Margin="0"
+                                              IsOn="{Binding BrokerColdRestoreEnabled, Mode=TwoWay}"/>
+                            </controls:SettingBox.Control>
+                        </controls:SettingBox>
+
                         <StackPanel Visibility="{Binding IsStartupLaunchSupported, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <controls:SettingBox LocalizationUid="Settings_StartupLaunch"
                                                  Margin="5"

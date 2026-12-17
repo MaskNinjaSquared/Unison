@@ -986,6 +986,12 @@ Matikan setelah diagnosa: menjaga aplikasi tetap lambat.</value>
   <data name="Settings_KeepAlive.Text" xml:space="preserve">
     <value>Memakai lokasi hanya agar Windows 10 Mobile tidak membekukan aplikasi (trik Unogram). Posisi tidak dibaca atau dikirim. Lebih boros baterai.</value>
   </data>
+  <data name="Settings_BrokerColdRestore.Header" xml:space="preserve">
+    <value>Lanjutkan koneksi latar belakang saat dibuka</value>
+  </data>
+  <data name="Settings_BrokerColdRestore.Text" xml:space="preserve">
+    <value>Eksperimental. Jika Windows menutup aplikasi saat tugas latar belakang memegang koneksi, koneksi itu dipakai lagi alih-alih menyambung ulang. Nonaktif secara default.</value>
+  </data>
   <data name="Settings_StartupLaunch.Header" xml:space="preserve">
     <value>Start with Windows</value>
   </data>

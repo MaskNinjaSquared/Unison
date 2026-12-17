@@ -927,6 +927,12 @@
   <data name="Settings_KeepAlive.Text" xml:space="preserve">
     <value>Использует геолокацию, чтобы Windows 10 Mobile не приостанавливала работу приложения (метод Unogram). Геолокация не считывается и не передаётся. Увеличивает расход батареи.</value>
   </data>
+  <data name="Settings_BrokerColdRestore.Header" xml:space="preserve">
+    <value>Возобновлять фоновое подключение при запуске</value>
+  </data>
+  <data name="Settings_BrokerColdRestore.Text" xml:space="preserve">
+    <value>Экспериментально. Если Windows закрыла приложение, пока фоновая задача держит подключение, оно используется повторно вместо переподключения. По умолчанию выключено.</value>
+  </data>
   <data name="Settings_StartupLaunch.Header" xml:space="preserve">
     <value>Start with Windows</value>
   </data>

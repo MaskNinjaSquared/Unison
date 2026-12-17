@@ -189,6 +189,7 @@
     <Compile Include="Services\WhatsApp\BackgroundReconnectRequiredToast.cs" />
     <Compile Include="Services\WhatsApp\SessionLoggerPairingTrace.cs" />
     <Compile Include="Services\WhatsApp\UwpSessionStorageWipe.cs" />
+    <Compile Include="Services\WhatsApp\BrokerColdRestore.cs" />
     <Compile Include="Services\WhatsApp\UwpConnectionSocketSessionFactory.cs" />
     <Compile Include="Services\Network\WinRtNetworkAccess.cs" />
     <Compile Include="Services\WinRtAppMemoryInfo.cs" />
