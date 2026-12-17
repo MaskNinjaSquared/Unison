@@ -1,7 +1,7 @@
 // =============================================================================
 // BridgeHistoryOnDemandSocket
 //
-// Forwards IHistoryOnDemandSocket to the live IWhatsAppSocket from the bridge.
+// Forwards IHistoryOnDemandSocket to the live IHistoryWireSocket from the bridge.
 // HistoryFacade reaches the wire through this port — not WhatsAppService.
 // =============================================================================
 using System;
@@ -13,25 +13,25 @@ namespace Unison.WhatsAppClient.History
 {
     public sealed class BridgeHistoryOnDemandSocket : IHistoryOnDemandSocket
     {
-        private readonly IWhatsAppSocketProvider _sessions;
+        private readonly Func<IHistoryWireSocket> _socket;
 
-        public BridgeHistoryOnDemandSocket(IWhatsAppSocketProvider sessions)
+        public BridgeHistoryOnDemandSocket(Func<IHistoryWireSocket> socket)
         {
-            _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
+            _socket = socket ?? throw new ArgumentNullException(nameof(socket));
         }
 
         public bool IsReady
         {
             get
             {
-                IWhatsAppSocket socket = _sessions.Socket;
+                IHistoryWireSocket socket = _socket();
                 return socket != null && socket.IsHandshakeComplete;
             }
         }
 
         public string GenerateMessageId()
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IHistoryWireSocket socket = _socket();
             if (socket == null)
             {
                 throw new InvalidOperationException("Not connected: no message id for on-demand history.");
@@ -48,7 +48,7 @@ namespace Unison.WhatsAppClient.History
             int count,
             string stanzaId)
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IHistoryWireSocket socket = _socket();
             if (socket == null)
             {
                 throw new InvalidOperationException("Not connected: chat history on-demand was not sent.");
@@ -65,7 +65,7 @@ namespace Unison.WhatsAppClient.History
 
         public Task<string> RequestFullHistoryAsync(string stanzaId, string requestId = null)
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IHistoryWireSocket socket = _socket();
             if (socket == null)
             {
                 throw new InvalidOperationException("Not connected: full history on-demand was not sent.");

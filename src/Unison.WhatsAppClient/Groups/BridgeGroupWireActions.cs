@@ -1,7 +1,7 @@
 // =============================================================================
 // BridgeGroupWireActions
 //
-// Forwards IGroupWireActions to the live IWhatsAppSocket from the bridge.
+// Forwards IGroupWireActions to the live IGroupWireSocket from the bridge.
 // =============================================================================
 using System;
 using System.Collections.Generic;
@@ -19,18 +19,18 @@ namespace Unison.WhatsAppClient.Groups
     /// </summary>
     public sealed class BridgeGroupWireActions : IGroupWireActions
     {
-        private readonly IWhatsAppSocketProvider _sessions;
+        private readonly Func<IGroupWireSocket> _socket;
 
-        public BridgeGroupWireActions(IWhatsAppSocketProvider sessions)
+        public BridgeGroupWireActions(Func<IGroupWireSocket> socket)
         {
-            _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
+            _socket = socket ?? throw new ArgumentNullException(nameof(socket));
         }
 
         public bool IsHandshakeComplete
         {
             get
             {
-                IWhatsAppSocket socket = _sessions.Socket;
+                IGroupWireSocket socket = _socket();
                 return socket != null && socket.IsHandshakeComplete;
             }
         }
@@ -39,7 +39,7 @@ namespace Unison.WhatsAppClient.Groups
             string groupJid,
             CancellationToken cancellationToken = default(CancellationToken))
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IGroupWireSocket socket = _socket();
             if (socket == null || !socket.IsHandshakeComplete)
             {
                 return Task.FromResult<BinaryNode>(null);
@@ -51,7 +51,7 @@ namespace Unison.WhatsAppClient.Groups
         public Task<BinaryNode> QueryParticipatingGroupsAsync(
             CancellationToken cancellationToken = default(CancellationToken))
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IGroupWireSocket socket = _socket();
             if (socket == null || !socket.IsHandshakeComplete)
             {
                 return Task.FromResult<BinaryNode>(null);
@@ -62,7 +62,7 @@ namespace Unison.WhatsAppClient.Groups
 
         public async Task<GroupProfilePictureResult> GetPreviewPictureAsync(string jid)
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IGroupWireSocket socket = _socket();
             if (socket == null || !socket.IsHandshakeComplete)
             {
                 return new GroupProfilePictureResult
@@ -92,7 +92,7 @@ namespace Unison.WhatsAppClient.Groups
 
         public Task LeaveGroupAsync(string groupJid)
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IGroupWireSocket socket = _socket();
             if (socket == null || !socket.IsHandshakeComplete)
             {
                 return Task.FromException(
@@ -106,7 +106,7 @@ namespace Unison.WhatsAppClient.Groups
             string communityOrGroupJid,
             CancellationToken cancellationToken = default(CancellationToken))
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IGroupWireSocket socket = _socket();
             if (socket == null || !socket.IsHandshakeComplete)
             {
                 return Task.FromResult<IReadOnlyList<CommunityLinkedGroupSnapshot>>(
@@ -121,7 +121,7 @@ namespace Unison.WhatsAppClient.Groups
             string inviteCode = null,
             CancellationToken cancellationToken = default(CancellationToken))
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IGroupWireSocket socket = _socket();
             if (socket == null || !socket.IsHandshakeComplete)
             {
                 return Task.FromResult(false);
@@ -132,55 +132,55 @@ namespace Unison.WhatsAppClient.Groups
 
         public Task<string> CreateGroupAsync(string subject, IReadOnlyList<string> participantJids)
         {
-            IWhatsAppSocket socket = RequireSocket("group create");
+            IGroupWireSocket socket = RequireSocket("group create");
             return socket.CreateGroupAsync(subject, participantJids);
         }
 
         public Task<string> CreateCommunityAsync(string subject, string description)
         {
-            IWhatsAppSocket socket = RequireSocket("community create");
+            IGroupWireSocket socket = RequireSocket("community create");
             return socket.CreateCommunityAsync(subject, description);
         }
 
         public Task UpdateGroupEphemeralAsync(string groupJid, int seconds)
         {
-            IWhatsAppSocket socket = RequireSocket("group ephemeral");
+            IGroupWireSocket socket = RequireSocket("group ephemeral");
             return socket.UpdateGroupEphemeralAsync(groupJid, seconds);
         }
 
         public Task UpdateGroupPictureAsync(string groupJid, byte[] jpeg)
         {
-            IWhatsAppSocket socket = RequireSocket("group picture");
+            IGroupWireSocket socket = RequireSocket("group picture");
             return socket.UpdateGroupPictureAsync(groupJid, jpeg);
         }
 
         public Task UpdateGroupLockedAsync(string groupJid, bool adminsOnly)
         {
-            IWhatsAppSocket socket = RequireSocket("group locked");
+            IGroupWireSocket socket = RequireSocket("group locked");
             return socket.UpdateGroupLockedAsync(groupJid, adminsOnly);
         }
 
         public Task UpdateGroupAnnouncementAsync(string groupJid, bool adminsOnly)
         {
-            IWhatsAppSocket socket = RequireSocket("group announcement");
+            IGroupWireSocket socket = RequireSocket("group announcement");
             return socket.UpdateGroupAnnouncementAsync(groupJid, adminsOnly);
         }
 
         public Task UpdateGroupMemberAddModeAsync(string groupJid, bool adminsOnly)
         {
-            IWhatsAppSocket socket = RequireSocket("group member-add");
+            IGroupWireSocket socket = RequireSocket("group member-add");
             return socket.UpdateGroupMemberAddModeAsync(groupJid, adminsOnly);
         }
 
         public Task UpdateGroupJoinApprovalAsync(string groupJid, bool required)
         {
-            IWhatsAppSocket socket = RequireSocket("group join-approval");
+            IGroupWireSocket socket = RequireSocket("group join-approval");
             return socket.UpdateGroupJoinApprovalAsync(groupJid, required);
         }
 
-        private IWhatsAppSocket RequireSocket(string operation)
+        private IGroupWireSocket RequireSocket(string operation)
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IGroupWireSocket socket = _socket();
             if (socket == null || !socket.IsHandshakeComplete)
             {
                 throw new InvalidOperationException("Not connected: " + operation + " was not sent.");

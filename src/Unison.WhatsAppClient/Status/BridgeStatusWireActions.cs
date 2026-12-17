@@ -1,7 +1,7 @@
 // =============================================================================
 // BridgeStatusWireActions
 //
-// Forwards IStatusWireActions to the live IWhatsAppSocket from the bridge.
+// Forwards IStatusWireActions to the live IMessageWireSocket from the bridge.
 // =============================================================================
 using System;
 using System.Collections.Generic;
@@ -12,18 +12,18 @@ namespace Unison.WhatsAppClient.Status
 {
     public sealed class BridgeStatusWireActions : IStatusWireActions
     {
-        private readonly IWhatsAppSocketProvider _sessions;
+        private readonly Func<IMessageWireSocket> _socket;
 
-        public BridgeStatusWireActions(IWhatsAppSocketProvider sessions)
+        public BridgeStatusWireActions(Func<IMessageWireSocket> socket)
         {
-            _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
+            _socket = socket ?? throw new ArgumentNullException(nameof(socket));
         }
 
         public bool CanPublish
         {
             get
             {
-                IWhatsAppSocket socket = _sessions.Socket;
+                IMessageWireSocket socket = _socket();
                 return socket != null && socket.IsConnected;
             }
         }
@@ -35,7 +35,7 @@ namespace Unison.WhatsAppClient.Status
             int font,
             IList<string> statusJidList)
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IMessageWireSocket socket = _socket();
             if (socket == null || !socket.IsConnected)
             {
                 throw new InvalidOperationException("Not connected: the Status was not published.");

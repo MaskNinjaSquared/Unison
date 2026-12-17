@@ -982,14 +982,14 @@ namespace Unison.Uwp
                 return facade;
             });
             services.AddSingleton<IHistoryOnDemandSocket>(sp => new BridgeHistoryOnDemandSocket(
-                sp.GetRequiredService<IWhatsAppSocketProvider>()));
+                LiveSocket(sp)));
             services.AddSingleton<ISelfIdentityHealHost>(sp => new SelfIdentityHealOwner(
                 sp.GetRequiredService<ConnectionSlot<AuthState>>(),
                 sp.GetRequiredService<JidAliasTable>(),
                 reason => sp.GetRequiredService<ConnectionSessionHost>().PersistAuthState.RunAsync(null, reason),
                 CreateVerboseLog()));
             services.AddSingleton<ISocketAliasRegistrar>(sp => new BridgeSocketAliasRegistrar(
-                sp.GetRequiredService<IWhatsAppSocketProvider>(),
+                LiveSocket(sp),
                 sp.GetRequiredService<ISelfIdentityHealHost>()));
 
             services.AddSingleton<IProfileService>(sp => new AppProfileFacade(
@@ -1050,7 +1050,7 @@ namespace Unison.Uwp
             services.AddSingleton<IHistoryWireIngress>(sp => sp.GetRequiredService<HistoryFacade>());
 
             services.AddSingleton<IStatusWireActions>(sp => new BridgeStatusWireActions(
-                sp.GetRequiredService<IWhatsAppSocketProvider>()));
+                LiveSocket(sp)));
             services.AddSingleton(sp => new StatusFacade(
                 sp.GetRequiredService<IHistoryStatusStore>(),
                 sp.GetRequiredService<IPersonStore>(),
@@ -1141,7 +1141,7 @@ namespace Unison.Uwp
                 sp.GetRequiredService<ISessionLogger>(),
                 sp.GetRequiredService<IMediaSocketDownload>()));
             services.AddSingleton<IMessageWireActions>(sp => new BridgeMessageWireActions(
-                sp.GetRequiredService<IWhatsAppSocketProvider>()));
+                LiveSocket(sp)));
             services.AddSingleton<IOutgoingReceiptHost>(sp => new OutgoingReceiptHost(
                 sp.GetRequiredService<JidAliasTable>(),
                 sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>()));
@@ -1248,7 +1248,7 @@ namespace Unison.Uwp
                 sp.GetRequiredService<AttachedUiDispatcher>(),
                 sp.GetRequiredService<IChatCatalogPersistence>()));
             services.AddSingleton<IContactBlockActions>(sp => new BridgeContactBlockActions(
-                sp.GetRequiredService<IWhatsAppSocketProvider>()));
+                LiveSocket(sp)));
             services.AddSingleton<IContactService>(sp => new ContactFacade(
                 sp.GetRequiredService<AppSessionProvider>(),
                 sp.GetRequiredService<ILocalContactsService>(),
@@ -1315,7 +1315,7 @@ namespace Unison.Uwp
             services.AddSingleton<IMissingMessageChatHost>(
                 sp => sp.GetRequiredService<MessageFacade>());
             services.AddSingleton<IChatAccountActions>(sp => new BridgeChatAccountActions(
-                sp.GetRequiredService<IWhatsAppSocketProvider>()));
+                LiveSocket(sp)));
             services.AddSingleton<SessionTipAuthorCache>();
             services.AddSingleton(sp => new ChatFacade(
                 sp.GetRequiredService<IChatAccountActions>(),
@@ -1380,7 +1380,7 @@ namespace Unison.Uwp
                 sp.GetRequiredService<IStringResources>(),
                 sp.GetRequiredService<ChatStateStore>().GroupSubjects));
             services.AddSingleton<IGroupWireActions>(sp => new BridgeGroupWireActions(
-                sp.GetRequiredService<IWhatsAppSocketProvider>()));
+                LiveSocket(sp)));
             services.AddSingleton<IGroupAvatarActions>(sp => sp.GetRequiredService<AvatarFetcher>());
             // One applier for GroupFacade and the receipt path (lazy Func on ConnectionHost).
             services.AddSingleton(sp =>
@@ -1451,7 +1451,7 @@ namespace Unison.Uwp
                 uiHolds: sp.GetRequiredService<IUiWorkHolds>()));
             services.AddSingleton<IProfilePictureEncoder, ProfilePictureEncoder>();
             services.AddSingleton<IChannelWireActions>(sp => new BridgeChannelWireActions(
-                sp.GetRequiredService<IWhatsAppSocketProvider>()));
+                LiveSocket(sp)));
             services.AddSingleton<IChannelService>(sp => new ChannelFacade(
                 sp.GetRequiredService<IChannelWireActions>(),
                 sp.GetRequiredService<AttachedUiDispatcher>(),
@@ -1920,6 +1920,13 @@ namespace Unison.Uwp
                     "close-hook-failed",
                     "reason=" + ex.GetType().Name);
             }
+        }
+
+        /// <summary>The live socket, read on every call: it is replaced on each reconnect.</summary>
+        private static Func<IWhatsAppSocket> LiveSocket(IServiceProvider sp)
+        {
+            var provider = sp.GetRequiredService<IWhatsAppSocketProvider>();
+            return () => provider.Socket;
         }
 
         /// <summary>

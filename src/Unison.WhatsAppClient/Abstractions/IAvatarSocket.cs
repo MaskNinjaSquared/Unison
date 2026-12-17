@@ -1,8 +1,8 @@
 // =============================================================================
 // IAvatarSocket
 //
-// The slice of the live socket that picture lookups need. The UWP socket
-// interface extends it, so the bridge answers these calls unchanged.
+// The slice of the live socket that picture and metadata lookups need. The group
+// and channel slices extend it; SocketBridge answers all of them.
 // =============================================================================
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,10 +11,8 @@ using Unison.Socket.UseCases.Newsletter;
 
 namespace Unison.WhatsAppClient.Abstractions
 {
-    public interface IAvatarSocket
+    public interface IAvatarSocket : IWireSocket
     {
-        bool IsHandshakeComplete { get; }
-
         Task<BinaryNode> QueryGroupMetadataAsync(
             string groupJid,
             CancellationToken cancellationToken = default(CancellationToken));

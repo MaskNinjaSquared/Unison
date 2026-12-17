@@ -1,7 +1,7 @@
 // =============================================================================
 // BridgeChatAccountActions
 //
-// Forwards IChatAccountActions to the live IWhatsAppSocket from the bridge.
+// Forwards IChatAccountActions to the live IChatAccountSocket from the bridge.
 // =============================================================================
 using System;
 using System.Collections.Generic;
@@ -18,18 +18,18 @@ namespace Unison.WhatsAppClient.Chats
     /// </summary>
     public sealed class BridgeChatAccountActions : IChatAccountActions
     {
-        private readonly IWhatsAppSocketProvider _sessions;
+        private readonly Func<IChatAccountSocket> _socket;
 
-        public BridgeChatAccountActions(IWhatsAppSocketProvider sessions)
+        public BridgeChatAccountActions(Func<IChatAccountSocket> socket)
         {
-            _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
+            _socket = socket ?? throw new ArgumentNullException(nameof(socket));
         }
 
-        public bool IsAvailable => _sessions.Socket != null;
+        public bool IsAvailable => _socket() != null;
 
         public Task SetPinnedAsync(string jid, bool pinned)
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IChatAccountSocket socket = _socket();
             if (socket == null)
             {
                 return Task.CompletedTask;
@@ -40,7 +40,7 @@ namespace Unison.WhatsAppClient.Chats
 
         public Task SetFavoritesListAsync(IEnumerable<string> jids, bool add)
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IChatAccountSocket socket = _socket();
             if (socket == null)
             {
                 // Do not pretend success — ChatFacade.IsAvailable can race a drop between
@@ -54,7 +54,7 @@ namespace Unison.WhatsAppClient.Chats
 
         public Task DeleteChatAsync(string jid, IEnumerable<RangeMessage> lastMessages)
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IChatAccountSocket socket = _socket();
             if (socket == null)
             {
                 return Task.CompletedTask;
@@ -65,7 +65,7 @@ namespace Unison.WhatsAppClient.Chats
 
         public Task MarkChatReadAsync(string jid, IEnumerable<RangeMessage> lastMessages)
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IChatAccountSocket socket = _socket();
             if (socket == null)
             {
                 return Task.CompletedTask;
@@ -76,7 +76,7 @@ namespace Unison.WhatsAppClient.Chats
 
         public Task MarkMessagesReadAsync(IEnumerable<ReceiptTarget> targets)
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IChatAccountSocket socket = _socket();
             if (socket == null)
             {
                 return Task.CompletedTask;

@@ -1,7 +1,8 @@
 // =============================================================================
 // IGroupWireSocket
 //
-// Group and community IQs on the live socket.
+// Group and community IQs on the live socket, plus the metadata and picture
+// reads they share with avatars.
 // =============================================================================
 using System.Collections.Generic;
 using System.Threading;
@@ -11,7 +12,7 @@ using Unison.Core.Models;
 
 namespace Unison.WhatsAppClient.Abstractions
 {
-    public interface IGroupWireSocket : IWireSocket
+    public interface IGroupWireSocket : IAvatarSocket
     {
         Task<BinaryNode> QueryParticipatingGroupsAsync(
             CancellationToken cancellationToken = default(CancellationToken));

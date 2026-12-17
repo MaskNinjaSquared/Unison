@@ -92,6 +92,10 @@ namespace Unison.Core.Tests.Helpers
 
             public bool IsHandshakeComplete { get; set; } = true;
 
+            public bool IsConnected => IsHandshakeComplete;
+
+            public string GenerateMessageId() => throw new NotSupportedException();
+
             public Task<ProfilePictureResult> GetProfilePictureUrlResultAsync(string jid, string type = "preview", bool revalidate = false)
             {
                 Asked.Add(jid + ":" + type + ":" + revalidate);

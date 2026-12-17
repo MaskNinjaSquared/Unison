@@ -1,7 +1,7 @@
 // =============================================================================
 // BridgeMessageWireActions
 //
-// Forwards IMessageWireActions to the live IWhatsAppSocket from the bridge.
+// Forwards IMessageWireActions to the live IMessageWireSocket from the bridge.
 // =============================================================================
 using System;
 using System.Threading.Tasks;
@@ -15,35 +15,35 @@ namespace Unison.WhatsAppClient.Messages
     /// </summary>
     public sealed class BridgeMessageWireActions : IMessageWireActions
     {
-        private readonly IWhatsAppSocketProvider _sessions;
+        private readonly Func<IMessageWireSocket> _socket;
 
-        public BridgeMessageWireActions(IWhatsAppSocketProvider sessions)
+        public BridgeMessageWireActions(Func<IMessageWireSocket> socket)
         {
-            _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
+            _socket = socket ?? throw new ArgumentNullException(nameof(socket));
         }
 
         public bool CanSubscribePresence
         {
             get
             {
-                IWhatsAppSocket socket = _sessions.Socket;
+                IMessageWireSocket socket = _socket();
                 return socket != null && socket.IsConnected;
             }
         }
 
-        public bool CanSendPin => _sessions.Socket != null;
+        public bool CanSendPin => _socket() != null;
 
-        public bool CanSendDeleteForMe => _sessions.Socket != null;
+        public bool CanSendDeleteForMe => _socket() != null;
 
-        public bool CanSendDeleteForEveryone => _sessions.Socket != null;
+        public bool CanSendDeleteForEveryone => _socket() != null;
 
-        public bool CanSendEdit => _sessions.Socket != null;
+        public bool CanSendEdit => _socket() != null;
 
-        public bool CanSendReaction => _sessions.Socket != null;
+        public bool CanSendReaction => _socket() != null;
 
         public Task PresenceSubscribeAsync(string jid)
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IMessageWireSocket socket = _socket();
             if (socket == null || !socket.IsConnected)
             {
                 return Task.CompletedTask;
@@ -54,7 +54,7 @@ namespace Unison.WhatsAppClient.Messages
 
         public Task SendOwnAvailabilityAsync(bool available)
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IMessageWireSocket socket = _socket();
             if (socket == null || !socket.IsConnected)
             {
                 return Task.CompletedTask;
@@ -69,7 +69,7 @@ namespace Unison.WhatsAppClient.Messages
             bool pin,
             uint durationSeconds)
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IMessageWireSocket socket = _socket();
             if (socket == null)
             {
                 throw new InvalidOperationException("Not connected: the message pin was not sent.");
@@ -85,7 +85,7 @@ namespace Unison.WhatsAppClient.Messages
             long messageTimestampUnixSeconds,
             bool deleteMedia)
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IMessageWireSocket socket = _socket();
             if (socket == null)
             {
                 return Task.CompletedTask;
@@ -101,7 +101,7 @@ namespace Unison.WhatsAppClient.Messages
 
         public Task SendDeleteForEveryoneAsync(string chatJid, MessageKey targetKey)
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IMessageWireSocket socket = _socket();
             if (socket == null)
             {
                 throw new InvalidOperationException("Not connected: the message revoke was not sent.");
@@ -112,7 +112,7 @@ namespace Unison.WhatsAppClient.Messages
 
         public Task SendEditAsync(string chatJid, MessageKey targetKey, string newText)
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IMessageWireSocket socket = _socket();
             if (socket == null)
             {
                 throw new InvalidOperationException("Not connected: the message edit was not sent.");
@@ -123,7 +123,7 @@ namespace Unison.WhatsAppClient.Messages
 
         public Task SendReactionMessageAsync(string chatJid, MessageKey targetKey, string emoji)
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IMessageWireSocket socket = _socket();
             if (socket == null)
             {
                 throw new InvalidOperationException("Not connected: the reaction was not sent.");

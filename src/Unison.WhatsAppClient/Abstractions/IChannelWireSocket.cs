@@ -1,14 +1,15 @@
 // =============================================================================
 // IChannelWireSocket
 //
-// Channel (@newsletter) writes on the live socket.
+// Channel (@newsletter) writes on the live socket; metadata reads come from the
+// avatar slice.
 // =============================================================================
 using System.Threading.Tasks;
 using Unison.Socket.UseCases.Newsletter;
 
 namespace Unison.WhatsAppClient.Abstractions
 {
-    public interface IChannelWireSocket : IWireSocket
+    public interface IChannelWireSocket : IAvatarSocket
     {
         /// <summary>
         /// Baileys <c>newsletterCreate</c>. Returns the new channel (id + viewer role);

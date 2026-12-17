@@ -15,7 +15,7 @@ namespace Unison.Core.Tests.Helpers
         public void RegisterPairs_copies_a_read_only_map_case_insensitively()
         {
             var socket = RecordingWhatsAppSocket.Create(out var recorder);
-            var registrar = new BridgeSocketAliasRegistrar(new Provider(socket), new NoHeal());
+            var registrar = new BridgeSocketAliasRegistrar(() => socket, new NoHeal());
             var aliases = new ReadOnlyDictionary<string, string>(
                 new Dictionary<string, string> { ["111@s.whatsapp.net"] = "222@lid" });
 
@@ -31,7 +31,7 @@ namespace Unison.Core.Tests.Helpers
         [Fact]
         public void RegisterPair_without_a_socket_does_nothing()
         {
-            var registrar = new BridgeSocketAliasRegistrar(new Provider(null), new NoHeal());
+            var registrar = new BridgeSocketAliasRegistrar(() => null, new NoHeal());
 
             registrar.RegisterPair("a@s.whatsapp.net", "b@lid", "test");
         }
@@ -41,18 +41,11 @@ namespace Unison.Core.Tests.Helpers
         {
             var socket = RecordingWhatsAppSocket.Create(out var recorder);
             recorder.Answers["IsConnected"] = false;
-            var status = new BridgeStatusWireActions(new Provider(socket));
+            var status = new BridgeStatusWireActions(() => socket);
 
             Assert.False(status.CanPublish);
             await Assert.ThrowsAsync<InvalidOperationException>(
                 () => status.SendTextStatusAsync("hi", 0, 0, 0, new List<string>()));
-        }
-
-        private sealed class Provider : IWhatsAppSocketProvider
-        {
-            public Provider(IWhatsAppSocket socket) => Socket = socket;
-
-            public IWhatsAppSocket Socket { get; }
         }
 
         private sealed class NoHeal : ISelfIdentityHealHost

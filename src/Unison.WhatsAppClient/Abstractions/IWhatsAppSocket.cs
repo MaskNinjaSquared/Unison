@@ -31,8 +31,7 @@ namespace Unison.WhatsAppClient.Abstractions
         IChatAccountSocket,
         IChannelWireSocket,
         IHistoryWireSocket,
-        IContactWireSocket,
-        IAvatarSocket
+        IContactWireSocket
     {
         // -- Events ----------------------------------------------------------
 
@@ -78,9 +77,6 @@ namespace Unison.WhatsAppClient.Abstractions
         event Func<object, string, Task> OnServerSyncCollectionReceived;
 
         // -- Not on any slice ---------------------------------------------------
-
-        /// <summary>Same flag as the slices; restated so the avatar slice does not make it ambiguous.</summary>
-        new bool IsHandshakeComplete { get; }
 
         IKeyStore KeyStore { get; }
 

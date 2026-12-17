@@ -13,20 +13,20 @@ namespace Unison.WhatsAppClient.Contacts
 {
     public sealed class BridgeSocketAliasRegistrar : ISocketAliasRegistrar
     {
-        private readonly IWhatsAppSocketProvider _sessions;
+        private readonly Func<IContactWireSocket> _socket;
         private readonly ISelfIdentityHealHost _heal;
 
         public BridgeSocketAliasRegistrar(
-            IWhatsAppSocketProvider sessions,
+            Func<IContactWireSocket> socket,
             ISelfIdentityHealHost heal)
         {
-            _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
+            _socket = socket ?? throw new ArgumentNullException(nameof(socket));
             _heal = heal ?? throw new ArgumentNullException(nameof(heal));
         }
 
         public void RegisterPair(string jidA, string jidB, string source)
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IContactWireSocket socket = _socket();
             socket?.RegisterJidAlias(jidA, jidB, source);
         }
 
@@ -39,7 +39,7 @@ namespace Unison.WhatsAppClient.Contacts
                 return;
             }
 
-            IWhatsAppSocket socket = _sessions.Socket;
+            IContactWireSocket socket = _socket();
             if (socket == null)
             {
                 return;

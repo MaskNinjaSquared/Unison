@@ -11,25 +11,25 @@ namespace Unison.WhatsAppClient.Contacts
 {
     public sealed class BridgeContactBlockActions : IContactBlockActions
     {
-        private readonly IWhatsAppSocketProvider _sessions;
+        private readonly Func<IContactWireSocket> _socket;
 
-        public BridgeContactBlockActions(IWhatsAppSocketProvider sessions)
+        public BridgeContactBlockActions(Func<IContactWireSocket> socket)
         {
-            _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
+            _socket = socket ?? throw new ArgumentNullException(nameof(socket));
         }
 
         public bool CanBlock
         {
             get
             {
-                IWhatsAppSocket socket = _sessions.Socket;
+                IContactWireSocket socket = _socket();
                 return socket != null && socket.IsHandshakeComplete;
             }
         }
 
         public Task BlockAsync(string jid)
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IContactWireSocket socket = _socket();
             if (socket == null || !socket.IsHandshakeComplete)
             {
                 return Task.FromException(

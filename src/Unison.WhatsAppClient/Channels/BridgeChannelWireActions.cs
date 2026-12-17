@@ -1,7 +1,7 @@
 // =============================================================================
 // BridgeChannelWireActions
 //
-// Forwards IChannelWireActions to the live IWhatsAppSocket from the bridge.
+// Forwards IChannelWireActions to the live IChannelWireSocket from the bridge.
 // =============================================================================
 using System;
 using System.Threading.Tasks;
@@ -15,25 +15,25 @@ namespace Unison.WhatsAppClient.Channels
     /// </summary>
     public sealed class BridgeChannelWireActions : IChannelWireActions
     {
-        private readonly IWhatsAppSocketProvider _sessions;
+        private readonly Func<IChannelWireSocket> _socket;
 
-        public BridgeChannelWireActions(IWhatsAppSocketProvider sessions)
+        public BridgeChannelWireActions(Func<IChannelWireSocket> socket)
         {
-            _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
+            _socket = socket ?? throw new ArgumentNullException(nameof(socket));
         }
 
         public bool IsHandshakeComplete
         {
             get
             {
-                IWhatsAppSocket socket = _sessions.Socket;
+                IChannelWireSocket socket = _socket();
                 return socket != null && socket.IsHandshakeComplete;
             }
         }
 
         public async Task<ChannelCreatedSnapshot> CreateChannelAsync(string name, string description)
         {
-            IWhatsAppSocket socket = RequireSocket("channel create");
+            IChannelWireSocket socket = RequireSocket("channel create");
             Unison.Socket.UseCases.Newsletter.NewsletterMetadataResult created =
                 await socket.CreateNewsletterAsync(name, description).ConfigureAwait(false);
             return new ChannelCreatedSnapshot
@@ -45,13 +45,13 @@ namespace Unison.WhatsAppClient.Channels
 
         public Task UpdateChannelPictureAsync(string channelJid, byte[] jpeg)
         {
-            IWhatsAppSocket socket = RequireSocket("channel picture");
+            IChannelWireSocket socket = RequireSocket("channel picture");
             return socket.UpdateNewsletterPictureAsync(channelJid, jpeg);
         }
 
         public async Task<string> FetchViewerRoleAsync(string channelJid)
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IChannelWireSocket socket = _socket();
             if (socket == null || !socket.IsHandshakeComplete)
             {
                 return null;
@@ -62,9 +62,9 @@ namespace Unison.WhatsAppClient.Channels
             return meta?.ViewerRole;
         }
 
-        private IWhatsAppSocket RequireSocket(string operation)
+        private IChannelWireSocket RequireSocket(string operation)
         {
-            IWhatsAppSocket socket = _sessions.Socket;
+            IChannelWireSocket socket = _socket();
             if (socket == null || !socket.IsHandshakeComplete)
             {
                 throw new InvalidOperationException("Not connected: " + operation + " was not sent.");
