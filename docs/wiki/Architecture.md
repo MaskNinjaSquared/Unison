@@ -7,27 +7,33 @@ Unison is split so that **WhatsApp protocol and session** live in a portable lib
 1. **Wire ≠ domain.** `ConnectionHandler` connects, handshakes, frames, and correlates IQs. It never calls a use case and never holds chats or messages.
 2. **Session ≠ host.** `WhatsAppSession` is the small composition root (`makeWASocket` over `makeSocket`). Feature modules attach to its dispatcher. Reconnect policy lives in the UWP host.
 3. **Facades own policy.** Screens subscribe to `IConnectionService`, `IMessageService`, `IContactService`, and the other WhatsApp contracts — not to raw client events.
-4. **Core has no XAML.** `Unison.Core` is netstandard2.0. WinRT types stay in `Unison.Uwp` behind interfaces.
-5. **Background has no Core.** The out-of-process task references only `Unison.Baileys` (plus the generated `Unison.Proto`), so it can decode frames and show toasts without pulling in ViewModels.
+4. **Core has no XAML.** `Unison.Core` and `Unison.Domain` are netstandard2.0. WinRT types stay in `Unison.Uwp` behind interfaces.
+5. **The client never sees ViewModels.** `Unison.WhatsAppClient` and `Unison.Persistence` reference `Unison.Domain` only. `Unison.Core` (ViewModels, factories, navigation, presentation helpers) sits on top of Domain. A type the client or a store needs belongs in Domain; a type only the UI reads stays in Core.
+6. **Background has no Core.** The out-of-process task references only `Unison.Baileys` (plus the generated `Unison.Proto`), so it can decode frames and show toasts without pulling in ViewModels.
 
 ## Project graph
 
 ```mermaid
 flowchart TB
     Uwp["Unison.Uwp<br/>UWP app, facades today, SocketBridge"]
-    Core["Unison.Core<br/>contracts, models, ViewModels"]
-    App["Unison.WhatsAppClient<br/>facades + domain helpers scaffold"]
+    Core["Unison.Core<br/>ViewModels, presentation"]
+    Domain["Unison.Domain<br/>contracts, models, state"]
+    Persist["Unison.Persistence<br/>SQLite stores"]
+    App["Unison.WhatsAppClient<br/>facades + domain helpers"]
     Socket["Unison.Socket<br/>session, use cases, events"]
     Baileys["Unison.Baileys<br/>Noise, Signal, binary XML, proto"]
     Bg["Unison.Background<br/>SocketActivity task"]
 
     Uwp --> Core
+    Uwp --> App
+    Uwp --> Persist
     Uwp --> Socket
     Uwp --> Baileys
     Uwp --> Bg
-    App --> Core
+    Core --> Domain
+    Persist --> Domain
+    App --> Domain
     App --> Socket
-    Core --> Baileys
     Socket --> Baileys
     Bg --> Baileys
 ```
@@ -35,8 +41,10 @@ flowchart TB
 | Project | Target | Role |
 |---|---|---|
 | `Unison.Uwp` | UAP 10.0.16299+ | App, views, DI, stores, `SocketBridge` (façades still here until phase C move) |
-| `Unison.Core` | netstandard2.0 | Contracts, models, ViewModels, presentation helpers |
-| `Unison.WhatsAppClient` | netstandard2.0 | Facades + domain helpers (scaffold; see [Netstandard WhatsApp client](Netstandard-WhatsApp-Client)) |
+| `Unison.Core` | netstandard2.0 | ViewModels, factories, navigation, presentation helpers; references Domain |
+| `Unison.Domain` | netstandard2.0 | Contracts, models, state, product policy and pure helpers shared by Core, client and stores (namespaces stay `Unison.Core.*`) |
+| `Unison.WhatsAppClient` | netstandard2.0 | Facades + domain helpers over Domain and Socket (see [Netstandard WhatsApp client](Netstandard-WhatsApp-Client)) |
+| `Unison.Persistence` | netstandard2.0 | SQLite stores over `IAppDataPaths`; references Domain |
 | `Unison.Socket` | netstandard2.0 | Baileys 7.0.0-rc14 session and protocol |
 | `Unison.Baileys` | netstandard2.0 | Crypto, Noise, Signal, protobuf, `AuthState` |
 | `Unison.Background` | UAP winmdobj | Out-of-process broker; **no** Core / Socket / Application reference |

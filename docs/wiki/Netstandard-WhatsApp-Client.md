@@ -51,7 +51,8 @@ flowchart TB
 
 | Piece | Location | Portable? |
 |---|---|---|
-| Contracts (`IMessageService`, …), ViewModels, shared state helpers | `Unison.Core` | Yes (`netstandard2.0`) |
+| Contracts (`IMessageService`, …), models, shared state helpers | `Unison.Domain` | Yes (`netstandard2.0`) |
+| ViewModels, presentation helpers | `Unison.Core` (over Domain) | Yes (`netstandard2.0`) |
 | Session, use cases, `IWaTransport` | `Unison.Socket` | Yes |
 | Noise / Signal / proto | `Unison.Baileys` | Yes |
 | Facades, `WhatsAppService`, `SocketBridge` | `Unison.Uwp` | No — still mixed with WinRT |
@@ -302,7 +303,7 @@ Step 5 (drop the csproj reference) is the done check — Opus or a reviewed pass
 missed `using` only shows up when the reference is gone.
 
 **Dependency direction (decided):** contracts stay in Core through P (WhatsAppClient → Core),
-tier-free. Phase E was closed at the mutation envelopes without the flip; see § Phase E — closed at mutations.
+tier-free. Those contracts now live in `Unison.Domain`, and WhatsAppClient references Domain instead of Core; see § Phase E — flip done as an assembly split.
 
 **Risk:** the History FULL chain and deferred startup are the paths Mobile is most sensitive
 to. P2/P3 there need on-device runs (first sync, reconnect with stale tips, frugal on/off),
@@ -374,7 +375,8 @@ marked **Opus / human** stays out of that session unless the developer explicitl
 | Move **incoming pump** or **auto-reconnect / health timers** off `WhatsAppService` | **Opus + on-device + explicit ask** | Mobile hot path; wiki already forbids without confirmation |
 | Broker transfer / `SocketBridge` ownership / fake handoff | **Never invent** | True only when ownership moved; cold restore (opt-in) opens nothing before a ping round-trip |
 | Change silent FULL / periodic FULL / catch-up finish behaviour (not just knob injection) | **Opus + on-device** | Highest Mobile risk; knobs already extracted — do not retune numbers without a device run |
-| Phase E dependency flip (Core → WhatsAppClient) | **Opus, staged** — § Phase E — reopen plan | E1/E2 (bubble and chat-row ownership) need a device run each; DTO copies break live timeline updates |
+| Phase E dependency flip (WhatsAppClient off Core) | **Done** (Opus) — `Unison.Domain` split | Move-only; namespaces unchanged. Moving a type between Core and Domain is **OK** for a cheaper model when the build says which side needs it |
+| Phase E bubble / chat-row ownership (E1/E2) | **Opus + on-device, not scheduled** | Behaviour redesign of live timeline and list updates; DTO copies break them silently |
 | Bring back the deleted `SocketClient.cs` or put WinRT in Core / WhatsAppClient | **Forbidden** | Architecture hard rule |
 | `ConnectionHandler` calling use cases or holding chats | **Forbidden** | Architecture hard rule |
 
@@ -675,7 +677,7 @@ The move-only path ends here. Further shrink needs a socket abstraction or a fea
 
 Long-term goal: `Unison.WhatsAppClient` publishable / reusable without dragging Unison UI models — a portable WhatsApp **policy** library whose **entry and exit** types live on the client (or a thin contracts package next to it), not on Unison.Core ViewModel-shaped models.
 
-Until the csproj flip, façades **keep** exposing Core `I*` contracts to ViewModels (dependency arrow `WhatsAppClient` → `Core` stays). That is portable vs WinRT; it is **not** yet portable vs Unison’s app domain.
+Façades still expose the same `I*` contracts to ViewModels, but those contracts now live in `Unison.Domain`, and WhatsAppClient no longer references `Unison.Core` (§ Phase E — flip done as an assembly split). The client is portable vs WinRT and vs Unison’s ViewModels. It still shares the bindable `ChatMessage` / `ChatItem` models with the UI (§ Phase E — closed at mutations).
 
 #### Phase E — Auto batch (envelopes, no csproj flip)
 
@@ -693,7 +695,7 @@ Owners and façades speak requests/DTOs on the client side; Core `IMessageServic
 
 #### Phase E — closed at mutations (decided)
 
-Phase E stops at the envelopes above. The rest stays on Core `ChatMessage` / `ChatItem` on purpose, and the csproj flip is **not** scheduled.
+Mutations stop at the envelopes above. The rest stays on the shared `ChatMessage` / `ChatItem` on purpose. The csproj flip happened anyway, as a move (next section), so this decision no longer blocks it.
 
 **Why:** the timeline cache and the UI share the same `ChatMessage` instances. Receipts, status, media hydration (`Ensure*Available`, `PrepareLocalPlaybackInBackground`) and inbound appliers mutate those instances, and XAML updates through property change. A request → DTO → `ToBubble` round trip hands out a **copy**, so anything written afterwards never reaches the screen. The first send batch hit exactly that: audio playback prep ran on a copy until it moved inside `OutgoingMediaSend`, onto the bubble the timeline accepted.
 
@@ -701,9 +703,26 @@ Phase E stops at the envelopes above. The rest stays on Core `ChatMessage` / `Ch
 
 **Stays Core-shaped:** load/timeline APIs, `Ensure*Available`, inbound wire appliers (`AcceptIncoming*`, `ApplyIncoming*`), receipt/status apply, persist, other façades’ list/projection helpers.
 
-**Reopening it** means a UI-owned bubble model fed by client change events (not DTO copies), then the flip. That is a redesign; plan it first, do not slice it mechanically. The plan is below (§ Phase E — reopen plan).
+**Reopening it** means a UI-owned bubble model fed by client change events (not DTO copies). That is a redesign; plan it first, do not slice it mechanically. Stages E1 and E2 of the plan below are that redesign.
 
-#### Phase E — reopen plan
+#### Phase E — flip done as an assembly split
+
+The flip shipped without waiting for E1/E2. Everything the client and the stores read moved, unchanged, from `src/Unison.Core` into a new `src/Unison.Domain` project:
+
+| Project | Holds | References |
+|---|---|---|
+| `Unison.Domain` (343 files) | Models, contracts (including `Contracts/WhatsApp`), state, mappers, product policy, pure helpers | Nothing in Unison |
+| `Unison.Core` (226 files) | ViewModels, factories, navigation, the helpers, models and contracts only the UI reads | `Unison.Domain` |
+| `Unison.WhatsAppClient` | Façades and owners | `Unison.Domain`, `Unison.Socket` |
+| `Unison.Persistence` | SQLite stores | `Unison.Domain` |
+
+Namespaces stay `Unison.Core.*` (Domain sets `RootNamespace` to `Unison.Core`), so no `using` changed, and moving a type across later is a file move. The set was the transitive closure of every Core type WhatsAppClient names. The compiler then added the extension-method classes and the four types Persistence needed.
+
+What this settles: the client cannot reach a ViewModel, a factory or navigation, and a test host can compile WhatsAppClient + Socket + Baileys + Domain with no Core. That is the E6 exit check, with Domain standing in for the planned Contracts package.
+
+What it does not settle: Domain still carries the bindable `ChatMessage` / `ChatItem` and `ObservableCollection<ChatItem>` state, because the UI and the client share those instances. E3 and E4 (separate Contracts package, client-only models moved into the client) become optional tidy-ups, and E5 is met as far as assemblies go. E1/E2 stay a behaviour redesign, not scheduled.
+
+#### Phase E — reopen plan (historical; E3–E6 met by the split)
 
 Measured before planning: 412 of 737 WhatsAppClient files use `Unison.Core`. 91 Core model types are referenced, led by `ChatItem` (71 files) and `ChatMessage` (70). The client implements the façade interfaces in `Core.Contracts.WhatsApp` (135 files). It also uses `Core.State` (97) and `Core.Helpers` (193). The flip is therefore a change of ownership, not a reference edit. Each stage below lands alone, keeps the suite green and the UWP build passing, and has an exit grep.
 
@@ -717,6 +736,8 @@ Measured before planning: 412 of 737 WhatsAppClient files use `Unison.Core`. 91 
 | E6 — helpers and the flip | Pure helpers the client uses move to the client or Contracts. WhatsAppClient drops `Unison.Core` from its csproj | A test-host project compiles against WhatsAppClient + Socket + Baileys + Contracts with no Core | Full regression |
 
 Rules while it runs: no dual model trees between stages (move, never copy), and pacing knobs are untouched. E1 and E2 are where live updates can silently break, so neither ships without its device run.
+
+Status: E3–E6 met by the `Unison.Domain` split above (no Contracts package; Domain plays that role). E1 and E2 are not started and not scheduled; they need an explicit ask and a device run each.
 
 | Now (C/D) | Later (E) |
 |---|---|

@@ -10,15 +10,17 @@ Agents: read this before adding a view, service, façade, or socket use case.
 
 | Project | May reference | Must not |
 |---|---|---|
-| `Unison.Core` | No project references | XAML, WinRT, `Unison.Proto`, `Unison.Baileys`, `Unison.Socket`, `Unison.Uwp`, `Unison.WhatsAppClient` |
-| `Unison.WhatsAppClient` | `Unison.Core`, `Unison.Socket` | XAML, WinRT, `Unison.Uwp` |
+| `Unison.Domain` | No project references | XAML, WinRT, ViewModels, every other Unison project |
+| `Unison.Core` | `Unison.Domain` | XAML, WinRT, `Unison.Proto`, `Unison.Baileys`, `Unison.Socket`, `Unison.Uwp`, `Unison.WhatsAppClient` |
+| `Unison.WhatsAppClient` | `Unison.Domain`, `Unison.Socket` | `Unison.Core` (ViewModels), XAML, WinRT, `Unison.Uwp` |
+| `Unison.Persistence` | `Unison.Domain` | `Unison.Core`, XAML, WinRT |
 | `Unison.Socket` | `Unison.Baileys` | WinRT, SQLite, Core ViewModels |
 | `Unison.Baileys` | `Unison.Proto` | Other Unison projects |
 | `Unison.Proto` | `Google.Protobuf` only (generated `WAProto.cs`) | Every Unison project |
 | `Unison.Background` | `Unison.Baileys`, `Unison.Proto` | Core, Socket, Application, XAML |
 | `Unison.Uwp` | All of the above | Protocol logic that belongs in Socket |
 
-- Contracts and ViewModels live in **Core** (presentation helpers only under `Helpers/`).
+- ViewModels live in **Core** (presentation helpers only under `Helpers/`). Contracts, models, state and rules that the client or a store reads live in **Domain** under the same folders and the same `Unison.Core.*` namespaces, so moving a file between the two never changes a `using`. Rule of thumb: if `Unison.WhatsAppClient` or `Unison.Persistence` needs it, it goes in Domain.
 - WhatsApp façades and **domain** helpers live in **Application** (scaffold today; move is [Netstandard WhatsApp client](Netstandard-WhatsApp-Client) phase C).
 - WinRT implementations live in **UWP** (`Services/`, `Data/`, `Transport/`, `UI/`).
 - WhatsApp wire logic lives in **Socket** (`UseCases/`, `Session/`, modules).
@@ -157,7 +159,7 @@ Composition root: `App.ConfigureServices` in `Unison.Uwp/App.xaml.cs`.
 
 **Required:**
 
-- New service → interface in `Unison.Core/Contracts` (WhatsApp façade a ViewModel consumes → `Contracts/WhatsApp/`). Host ports, `*Host` / `*Socket` interfaces and dispatch helpers only the client and UWP use go in `Unison.WhatsAppClient/Abstractions` — `Core/Contracts/WhatsApp` keeps only what Core itself references.
+- New service → interface in `Contracts/` (WhatsApp façade a ViewModel consumes → `Contracts/WhatsApp/`): in `Unison.Domain` when the client or a store implements or calls it, otherwise in `Unison.Core`. Host ports, `*Host` / `*Socket` interfaces and dispatch helpers only the client and UWP use go in `Unison.WhatsAppClient/Abstractions` — `Core/Contracts/WhatsApp` keeps only what Core itself references.
 - Implementation in UWP `Services/` (WhatsApp → `Services/WhatsApp/<Area>/` as a **Facade**).
 - Register in `ConfigureServices`. Constructor-inject everywhere else.
 - After adding a façade that listens to client events, resolve it once at startup (see Profile/History) so it does not miss the first events.
@@ -190,7 +192,7 @@ Do not grow the compatibility client for UI features. Add the member on the faç
 
 `SocketBridge` implements the client's socket slices (`IWireConnection` + one per role). New protocol features go on Socket use cases / modules, then a façade. Only add to a slice when a wire adapter still must reach the bridge, and put it on the slice of that role — never one interface for everything.
 
-Core rules lifted out of the client live in `Unison.Core/Helpers/<Domain>/`, with the same folder names as `Services/WhatsApp/` (`Chats`, `Contacts`, `Groups`, `Messages`, `History`, `Connection`, `Status`, plus `Diagnostics`). The namespace stays `Unison.Core.Helpers`: the folders are for finding a rule, not module boundaries, because the rules call across domains. Generic helpers (`RelayCommand`, `Observable`, `JidHelper`, `UnixTime`, …) stay at the root.
+Core rules lifted out of the client live in `Helpers/<Domain>/` (in `Unison.Domain` when the client calls them, in `Unison.Core` when only ViewModels do), with the same folder names as `Services/WhatsApp/` (`Chats`, `Contacts`, `Groups`, `Messages`, `History`, `Connection`, `Status`, plus `Diagnostics`). The namespace stays `Unison.Core.Helpers`: the folders are for finding a rule, not module boundaries, because the rules call across domains. Generic helpers (`RelayCommand`, `Observable`, `JidHelper`, `UnixTime`, …) stay at the root.
 
 Background work that touches the UI waits through `IUiWorkHolds.BeginRun(...).WaitAsync(kind)`. Do not add a new `while (gate) await Task.Delay(...)` loop; per-key update storms go through `KeyedLatestCoalescer`. Spec: [UI work scheduling](Ui-Work-Scheduling).
 

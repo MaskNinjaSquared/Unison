@@ -17,9 +17,10 @@ Cursor project rules in `.cursor/rules/` repeat the must-not-break bits. The wik
 
 ## Do not
 
-- Put WinRT or XAML in `Unison.Core` or `Unison.Voip`.
+- Put WinRT or XAML in `Unison.Core`, `Unison.Domain` or `Unison.Voip`.
+- Reference `Unison.Core` from `Unison.WhatsAppClient` or `Unison.Persistence`. They see `Unison.Domain` only; a type they need moves to Domain (same folder, same `Unison.Core.*` namespace).
 - Reference Core or Socket from `Unison.Background`.
-- Reference `Unison.Baileys`, `Unison.Socket` or `Unison.Proto` from `Unison.Core`. Core has no protocol reference; proto-shaped contracts live in `Unison.WhatsAppClient`.
+- Reference `Unison.Baileys`, `Unison.Socket` or `Unison.Proto` from `Unison.Core` or `Unison.Domain`. Core has no protocol reference; proto-shaped contracts live in `Unison.WhatsAppClient`.
 - Call use cases from `ConnectionHandler` or store chats there.
 - Subscribe ViewModels to raw client / host-port events (façades only).
 - Add `Foo.Instance` services; use constructor DI in `App.ConfigureServices`.
@@ -31,7 +32,8 @@ Cursor project rules in `.cursor/rules/` repeat the must-not-break bits. The wik
 | Path | Role |
 |---|---|
 | `src/Unison.Uwp` | App, views, DI, façades, SocketBridge |
-| `src/Unison.Core` | Contracts, models, ViewModels |
+| `src/Unison.Core` | ViewModels, factories, navigation (over Domain) |
+| `src/Unison.Domain` | Contracts, models, state, product policy shared by Core, client and Persistence |
 | `src/Unison.WhatsAppClient` | Facades + domain helpers |
 | `src/Unison.Voip` | Call session + media I/O ports (meowcaller map; no WinRT) |
 | `src/Unison.Persistence` | SQLite stores over `IAppDataPaths` (Core only; no WinRT; migration in progress) |

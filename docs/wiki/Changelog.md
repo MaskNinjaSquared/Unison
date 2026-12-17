@@ -2,6 +2,12 @@
 
 Newest first.
 
+## Phase E flip: Unison.Domain
+
+- New `src/Unison.Domain` (netstandard2.0, no project references) holds everything WhatsAppClient and Persistence read from Core: models, contracts, state, mappers, product policy and pure helpers (343 files). `Unison.Core` keeps ViewModels, factories, navigation and UI-only helpers (226 files) and references Domain.
+- WhatsAppClient and Persistence now reference Domain instead of Core, so neither can reach a ViewModel. The move changed no code and no namespace (`Unison.Core.*` stays). Pacing, broker and timeline behaviour are untouched.
+- E3–E6 of the Phase E plan are met by this split. E1/E2 (UI-owned bubble and chat row fed by deltas) remain a behaviour redesign and are not scheduled. See [Netstandard WhatsApp client](Netstandard-WhatsApp-Client) § Phase E — flip done as an assembly split.
+
 ## ConnectionHost end state
 
 - `ConnectionHost` lost its dead compatibility surface: `Chats` / `ContactNames` / `PhoneContactNamesByJid` aliases, `INotifyPropertyChanged` (no subscriber; the phone change already notifies through `SelfProfileState`), and the public `ResumeAsync` / `TransferActiveSocketToBrokerAsync` / `PrepareForSuspendAsync` / `ShutdownAsync` / `Disconnect` / `IsTransportReady` that `ConnectionFacade` already reaches through their own hosts. `ConnectionHostDependencies` no longer carries the resume, broker and lifecycle hosts.

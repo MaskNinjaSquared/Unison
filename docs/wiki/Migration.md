@@ -111,7 +111,7 @@ These match comments in `SocketBridge`, `WhatsAppSession`, and the v6.9 notes, u
 
 ## Invariants to keep while migrating
 
-- `Unison.Core` must not reference XAML or `Unison.Uwp`.
+- `Unison.Core` and `Unison.Domain` must not reference XAML or `Unison.Uwp`. WhatsAppClient and Persistence reference Domain, not Core.
 - `Unison.Background` must not reference Core or Socket.
 - `ConnectionHandler` must not call use cases or hold domain collections.
 - Reconnect policy stays in the host (`ConnectionUpdate`).

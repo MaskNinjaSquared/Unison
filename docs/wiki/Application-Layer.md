@@ -4,21 +4,21 @@ UWP hosts the app. Core holds contracts and ViewModels. WhatsApp **facades** are
 
 Rules for new code (MVVM, DI, folders): [Coding standards](Coding-Standards).
 
-## Unison.Core
+## Unison.Core and Unison.Domain
 
-netstandard2.0, no XAML, no WinRT.
+Both netstandard2.0, no XAML, no WinRT, same `Unison.Core.*` namespaces. Domain holds what WhatsAppClient and Persistence read; Core sits on top with the UI-only parts. The same folder exists on both sides; the type lives on the side that needs it.
 
 ```
-Unison.Core/
-  Contracts/           platform adapters + stores
+Unison.Domain/
+  Contracts/           platform adapters + stores the client or Persistence touches
   Contracts/WhatsApp/  domain façades ViewModels consume (host ports live in WhatsAppClient/Abstractions)
+  Models/  State/  Mappers/  Product/  Helpers/  Constants/
+
+Unison.Core/
   ViewModels/
-  Models/
   Factories/
-  State/               IChatStateStore
-  Mappers/
-  Helpers/
-  Constants/           NavigationRoutes, LocalSettingsConstants
+  Navigation/
+  Contracts/  Models/  State/  Helpers/  Constants/   UI-only leftovers (NavigationRoutes, …)
 ```
 
 ### WhatsApp contracts
