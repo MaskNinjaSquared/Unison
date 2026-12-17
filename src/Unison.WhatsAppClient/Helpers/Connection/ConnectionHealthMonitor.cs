@@ -83,7 +83,9 @@ namespace Unison.WhatsAppClient.Helpers
                         string deferReason = ConnectionHealthPolicy.DeferForceReconnectReason(
                             stalled,
                             host.IsUsyncGateHeld,
-                            host.IsHistoryCatchUpActive);
+                            host.IsHistoryCatchUpActive,
+                            host.IsOfflineDrainActive,
+                            host.IsOfflineDrainStalled);
                         if (deferReason != null)
                         {
                             host.LogHealth("Health monitor deferred (" + deferReason + ")");
@@ -122,7 +124,9 @@ namespace Unison.WhatsAppClient.Helpers
                         string deferAfterProbe = ConnectionHealthPolicy.DeferForceReconnectReason(
                             stalled,
                             host.IsUsyncGateHeld,
-                            host.IsHistoryCatchUpActive);
+                            host.IsHistoryCatchUpActive,
+                            host.IsOfflineDrainActive,
+                            host.IsOfflineDrainStalled);
                         if (deferAfterProbe != null)
                         {
                             host.LogHealth(
@@ -145,6 +149,8 @@ namespace Unison.WhatsAppClient.Helpers
                         "; pendingIq=" + host.PendingQueryCount +
                         "; lastDispatchMs=" + host.LastDispatchDurationMs +
                         "; lastDispatchTag=" + (host.LastDispatchNodeTag ?? string.Empty) +
+                        "; offlinePending=" + (host.IsOfflineDrainActive ? "1" : "0") +
+                        "; offlineStalled=" + (host.IsOfflineDrainStalled ? "1" : "0") +
                         "; structure=" + structureLabel);
 
                     host.ForceDisconnectMonitoredSocket();

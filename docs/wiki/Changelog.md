@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Defer force-reconnect while offline stanza drain progresses
+
+Offline handlers run off the serial dispatch chain, so a quiet inbound path during replay used to look like `socket-no-inbound-response`. Health now defers while `IsDrainingOffline` unless offline progress itself stalled (same 75 s budget as node-queue stall). SocketBridge exposes drain depth / stall; journal records offlinePending/offlineStalled on force-reconnect.
+
 ## Soft reconnect network-up, dispatch duration metrics, Signal RMW lock
 
 Reconnect backoff is cancellable while the soft-reconnect slot is held: WinRT `NetworkStatusChanged` → `INetworkAccess.InternetBecameAvailable` → `SoftReconnectCoordinator.NotifyNetworkAvailable` cuts the delay so connect runs without waiting the ladder. ConnectionHandler records last dispatch duration/tag into the health journal and runtime snapshot. Signal `DecryptWithExistingSession` keeps `_sessionLock` for the full load→crypto→store cycle so encrypt∥decrypt cannot race the same JID session (disk persist stays async).

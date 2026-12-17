@@ -13,6 +13,7 @@
 // =============================================================================
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Unison.Baileys.Protocol;
 using Unison.Socket.Abstractions;
@@ -41,6 +42,7 @@ namespace Unison.Socket.Messages
         private readonly object _gate = new object();
 
         private bool _draining;
+        private long _lastProgressTicks;
 
         /// <param name="isConnected">
         /// Checked between nodes: when the socket drops mid-burst the rest of the queue is
@@ -92,6 +94,35 @@ namespace Unison.Socket.Messages
         }
 
         /// <summary>
+        /// True when the offline drain has held a handler (or empty wait) longer than
+        /// <paramref name="maximumStall"/> without completing another stanza. Distinct from
+        /// the serial dispatch stall: offline work runs off that chain.
+        /// </summary>
+        public bool HasStalled(TimeSpan maximumStall)
+        {
+            lock (_gate)
+            {
+                if (!_draining)
+                {
+                    return false;
+                }
+            }
+
+            if (maximumStall <= TimeSpan.Zero)
+            {
+                return true;
+            }
+
+            long progress = Interlocked.Read(ref _lastProgressTicks);
+            if (progress <= 0)
+            {
+                return false;
+            }
+
+            return (DateTime.UtcNow.Ticks - progress) >= maximumStall.Ticks;
+        }
+
+        /// <summary>
         /// Queues a stanza and starts draining if nothing else is. Returns immediately: the
         /// caller is the read loop and must not be held up by handler work.
         /// </summary>
@@ -112,6 +143,7 @@ namespace Unison.Socket.Messages
                 }
 
                 _draining = true;
+                Interlocked.Exchange(ref _lastProgressTicks, DateTime.UtcNow.Ticks);
             }
 
             var _ = DrainAsync();
@@ -129,6 +161,7 @@ namespace Unison.Socket.Messages
                     if (_queue.Count == 0 || !_isConnected())
                     {
                         _draining = false;
+                        Interlocked.Exchange(ref _lastProgressTicks, 0);
                         return;
                     }
 
@@ -139,6 +172,7 @@ namespace Unison.Socket.Messages
                 if (!_handlers.TryGetValue(next.Kind, out handler) || handler == null)
                 {
                     _log.Warn("[Offline] No handler for " + next.Kind + " nodes");
+                    MarkProgress();
                     continue;
                 }
 
@@ -152,6 +186,8 @@ namespace Unison.Socket.Messages
                     _log.Error("[Offline] Failed to process a " + next.Kind + " node", ex);
                 }
 
+                MarkProgress();
+
                 processedInBatch++;
                 if (processedInBatch >= _batchSize)
                 {
@@ -163,6 +199,9 @@ namespace Unison.Socket.Messages
                 }
             }
         }
+
+        private void MarkProgress() =>
+            Interlocked.Exchange(ref _lastProgressTicks, DateTime.UtcNow.Ticks);
 
         private struct QueuedNode
         {

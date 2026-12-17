@@ -77,6 +77,33 @@ namespace Unison.Core.Tests.Helpers
             Assert.Contains("health-defer-usync-held", host.LastJournal);
         }
 
+        [Fact]
+        public async Task Defers_force_reconnect_while_offline_drain_is_active()
+        {
+            var host = new FakeHost
+            {
+                Connected = true,
+                Stalled = false,
+                Fresh = false,
+                OfflineDrain = true,
+                ProbeResult = false,
+                MaxTicks = 2
+            };
+            using (var cts = new CancellationTokenSource())
+            {
+                host.OnTickLimit = () => cts.Cancel();
+                try
+                {
+                    await ConnectionHealthMonitor.RunDeferAwareAsync(host, cts.Token);
+                }
+                catch (TaskCanceledException)
+                {
+                }
+            }
+
+            Assert.Equal(0, host.Disconnects);
+            Assert.Contains("health-defer-offline-drain", host.LastJournal);
+        }
         private sealed class FakeHost : IConnectionHealthMonitorHost
         {
             public bool Connected { get; set; } = true;
@@ -100,6 +127,10 @@ namespace Unison.Core.Tests.Helpers
             public bool HasFreshBackgroundConnection => Fresh;
             public bool IsUsyncGateHeld => UsyncHeld;
             public bool IsHistoryCatchUpActive => false;
+            public bool IsOfflineDrainActive => OfflineDrain;
+            public bool IsOfflineDrainStalled => OfflineDrainStalled;
+            public bool OfflineDrain { get; set; }
+            public bool OfflineDrainStalled { get; set; }
             public int QueuedNodeProcessingCount => Stalled ? 9 : 0;
             public int PendingQueryCount => 0;
             public long LastDispatchDurationMs => Stalled ? 1200 : 0;

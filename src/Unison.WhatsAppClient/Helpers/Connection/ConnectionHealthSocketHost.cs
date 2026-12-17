@@ -81,6 +81,11 @@ namespace Unison.WhatsAppClient.Helpers
 
         public bool IsHistoryCatchUpActive => _owner.IsHistoryCatchUpActive;
 
+        public bool IsOfflineDrainActive => _socket.IsDrainingOffline;
+
+        public bool IsOfflineDrainStalled =>
+            _socket.HasStalledOfflineProcessing(ConnectionHealthPolicy.NodeProcessingStallLimit);
+
         public Task<bool> ProbeBackgroundAsync() =>
             _socket.ProbeConnectionAsync(ConnectionHealthProfile.Background.ProbeTimeoutMs);
 

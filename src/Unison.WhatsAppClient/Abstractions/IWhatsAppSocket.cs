@@ -87,6 +87,16 @@ namespace Unison.WhatsAppClient.Abstractions
 
         bool HasStalledNodeProcessing(TimeSpan maximumStall);
 
+        /// <summary>
+        /// True while the offline stanza queue is draining (handlers run off the serial
+        /// dispatch chain). Health uses this to avoid tearing down mid-replay.
+        /// </summary>
+        bool IsDrainingOffline { get; }
+
+        int PendingOfflineCount { get; }
+
+        bool HasStalledOfflineProcessing(TimeSpan maximumStall);
+
         // -- Diagnostics -----------------------------------------------------
 
         int QueuedNodeProcessingCount { get; }

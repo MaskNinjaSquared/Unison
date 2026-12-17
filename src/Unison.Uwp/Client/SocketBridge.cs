@@ -497,6 +497,34 @@ namespace Unison.Uwp.Client
                 session.Connection.HasStalledNodeProcessing(maximumStall);
         }
 
+        public bool IsDrainingOffline
+        {
+            get
+            {
+                MessageModule messages = TryGetMessages();
+                return messages != null && messages.Nodes != null && messages.Nodes.IsDrainingOffline;
+            }
+        }
+
+        public int PendingOfflineCount
+        {
+            get
+            {
+                MessageModule messages = TryGetMessages();
+                return messages != null && messages.Nodes != null
+                    ? messages.Nodes.PendingOfflineCount
+                    : 0;
+            }
+        }
+
+        public bool HasStalledOfflineProcessing(TimeSpan maximumStall)
+        {
+            MessageModule messages = TryGetMessages();
+            return messages != null &&
+                messages.Nodes != null &&
+                messages.Nodes.HasStalledOfflineProcessing(maximumStall);
+        }
+
         // -- Diagnostics -----------------------------------------------------
 
         public int QueuedNodeProcessingCount
