@@ -2,6 +2,11 @@
 
 Newest first.
 
+## ConnectionHost end state
+
+- `ConnectionHost` lost its dead compatibility surface: `Chats` / `ContactNames` / `PhoneContactNamesByJid` aliases, `INotifyPropertyChanged` (no subscriber; the phone change already notifies through `SelfProfileState`), and the public `ResumeAsync` / `TransferActiveSocketToBrokerAsync` / `PrepareForSuspendAsync` / `ShutdownAsync` / `Disconnect` / `IsTransportReady` that `ConnectionFacade` already reaches through their own hosts. `ConnectionHostDependencies` no longer carries the resume, broker and lifecycle hosts.
+- Wire owners were already DI singletons; the host builds only `ConnectionOpenHost` and `ClearSessionOwner`. What remains is the connection owner, so it stays. FULL pacing, broker cold restore and the Phase E flip are behaviour or redesign work, not refactor, and stay out (see [Netstandard WhatsApp client](Netstandard-WhatsApp-Client) § Agent execution boundaries).
+
 ## Chat search, jump to day, location, photo/video Status, stickers
 
 - **Search in chat:** `IHistoryMessageStore.SearchMessagesInChatKeysAsync` (`Body LIKE`, escaped, revoked rows skipped, no FTS) behind `IMessageService.SearchMessagesInChatAsync`. `ChatDetailViewModel.Search` debounces 300 ms, steps hits newest-first and reaches them through `NavigateToQuotedMessageAsync`; the Search menu item is live in all four shells.

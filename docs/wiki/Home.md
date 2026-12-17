@@ -19,7 +19,7 @@ Day-to-day chat on a linked session:
 - Localized UI (nine shipped languages plus System)
 - Settings clock: 12-hour (AM/PM) or 24-hour after device time-zone conversion (UTC in storage)
 
-The **Unison.Socket** stack (Baileys **7.0.0-rc14**) is now the foundation for WhatsApp communication. `WhatsAppService` is still the compatibility client; shrinking it to connection-only is [WhatsAppService extraction](WhatsAppService-Extraction) (phase 0 done: dead code + partials).
+The **Unison.Socket** stack (Baileys **7.0.0-rc14**) is now the foundation for WhatsApp communication. The former `WhatsAppService` is now `ConnectionHost` (`Unison.WhatsAppClient/Connection`), connection-only: wire owners are DI singletons and UI reaches it through façades ([WhatsAppService extraction](WhatsAppService-Extraction)).
 
 ## Wiki map
 
