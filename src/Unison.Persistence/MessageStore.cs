@@ -501,6 +501,17 @@ namespace Unison.Persistence
             }
         }
 
+        /// <summary>The current epoch folder, for files that must follow the account like the journals here.</summary>
+        public async Task<string> GetStoreRootPathAsync()
+        {
+            if (!_initialized)
+            {
+                await InitializeAsync();
+            }
+
+            return _storeRootPath;
+        }
+
         public async Task<List<PendingIncomingRecord>> LoadPendingIncomingAsync()
         {
             if (!_initialized)

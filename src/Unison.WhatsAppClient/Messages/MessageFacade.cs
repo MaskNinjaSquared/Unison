@@ -3494,13 +3494,28 @@ namespace Unison.WhatsAppClient.Messages
         /// <inheritdoc />
         public async Task RecoverPendingIncomingJournalAsync()
         {
+            HashSet<string> recoveredIds = await RecoverPendingIncomingRecordsAsync().ConfigureAwait(false);
+
+            // The intake journal also holds messages that already reached the pending journal
+            // or SQLite before the process died; replaying those would count them unread twice.
+            await _incomingEnqueue.ReplayIntakeJournalAsync(
+                    async request =>
+                        recoveredIds.Contains(request.MessageId) ||
+                        await FindPersistedMessageAsync(request.FromJid, request.MessageId)
+                            .ConfigureAwait(false) != null)
+                .ConfigureAwait(false);
+        }
+
+        private async Task<HashSet<string>> RecoverPendingIncomingRecordsAsync()
+        {
+            var recoveredIds = new HashSet<string>(StringComparer.Ordinal);
             try
             {
                 List<PendingIncomingRecord> pending =
                     await _messageStore.LoadPendingIncomingAsync().ConfigureAwait(false);
                 if (pending == null || pending.Count == 0)
                 {
-                    return;
+                    return recoveredIds;
                 }
 
                 int recovered = 0;
@@ -3522,6 +3537,11 @@ namespace Unison.WhatsAppClient.Messages
                     }
 
                     _pendingMessages.Add(group.Key, messages, DateTime.UtcNow, scheduleFlush: false);
+                    foreach (ChatMessage message in messages)
+                    {
+                        recoveredIds.Add(message.Id);
+                    }
+
                     latestByChat.Add(new KeyValuePair<string, ChatMessage>(
                         group.Key,
                         messages[messages.Count - 1]));
@@ -3571,6 +3591,8 @@ namespace Unison.WhatsAppClient.Messages
                     "incoming-journal-recovery-failed",
                     ex);
             }
+
+            return recoveredIds;
         }
 
         /// <inheritdoc />

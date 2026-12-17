@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Intake journal for the incoming pump
+
+The socket acks before the app stores a message, and the pump backlog lived only in memory. `IncomingMessagePump.Enqueue` now appends every decrypted message to `IIncomingIntakeJournal` (`IncomingIntakeJournal` in Persistence, epoch folder, 150 ms batched) under the same lock as the queue enqueue. After 2 s idle it flushes the pending-incoming journal and trims its own records up to the last sequence. Records carry a per-process session, so trimming never touches what an earlier process left. Boot recovery replays those as offline (no toast), skipping ids already in SQLite or the pending journal, and drops them only after the new copies are written. Suspend flushes both journals. The ack order and the merger rule are unchanged.
+
 ## Measure cold-restore candidates
 
 First connect per process journals `cold-restore-probe` with the previous owner, whether its socket is still registered, the Noise snapshot age and a `candidate` verdict, read before the clear overwrites them. This is the measurement the cold-restore design asks for before any code; behaviour is unchanged.

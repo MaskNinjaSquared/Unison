@@ -262,12 +262,16 @@ namespace Unison.Uwp
             services.AddSingleton<IKeyStore>(sp => new FileKeyStore(
                 sp.GetRequiredService<IAppDataPaths>(),
                 sp.GetRequiredService<IRuntimeDiagnostics>()));
-            services.AddSingleton<IMessageStore>(sp => new MessageStore(
+            services.AddSingleton(sp => new MessageStore(
                 sp.GetRequiredService<IAppDataPaths>(),
                 sp.GetRequiredService<ILocalSettings>(),
                 sp.GetRequiredService<IRuntimeDiagnostics>(),
                 CreateVerboseLog(),
                 () => Unison.Uwp.Helpers.LocalizedStrings.Get("Chat_SelfFallbackName", "You")));
+            services.AddSingleton<IMessageStore>(sp => sp.GetRequiredService<MessageStore>());
+            services.AddSingleton<IIncomingIntakeJournal>(sp => new IncomingIntakeJournal(
+                sp.GetRequiredService<MessageStore>().GetStoreRootPathAsync,
+                sp.GetRequiredService<IRuntimeDiagnostics>()));
             services.AddSingleton<IPersonStore, PersonStore>();
             services.AddSingleton<IGroupRosterStore>(sp =>
                 new GroupRosterStore(
@@ -860,7 +864,9 @@ namespace Unison.Uwp
             // Decrypted inbound queue owns enqueue + drain; the client only forwards health/reset.
             services.AddSingleton(sp => new IncomingMessagePump(
                 () => sp.GetRequiredService<IMessageWireIngress>(),
-                sp.GetRequiredService<IRuntimeDiagnostics>()));
+                sp.GetRequiredService<IRuntimeDiagnostics>(),
+                intakeJournal: sp.GetRequiredService<IIncomingIntakeJournal>(),
+                flushHandedOff: sp.GetRequiredService<IMessageStore>().FlushPendingIncomingJournalAsync));
             services.AddSingleton<IIncomingMessageEnqueueHost>(
                 sp => sp.GetRequiredService<IncomingMessagePump>());
             services.AddSingleton<IIncomingPumpControl>(

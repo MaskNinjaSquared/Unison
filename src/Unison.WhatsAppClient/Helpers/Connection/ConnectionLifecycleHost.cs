@@ -62,8 +62,11 @@ namespace Unison.WhatsAppClient.Helpers
 
         public Task ShutdownAsync(bool persist) => ConnectionLifecycle.ShutdownAsync(this, persist);
 
-        Task IConnectionLifecycleHost.FlushIncomingJournalForSuspendAsync() =>
-            _messageStore.FlushPendingIncomingJournalAsync();
+        async Task IConnectionLifecycleHost.FlushIncomingJournalForSuspendAsync()
+        {
+            await _incomingPump.FlushIntakeJournalAsync().ConfigureAwait(false);
+            await _messageStore.FlushPendingIncomingJournalAsync().ConfigureAwait(false);
+        }
 
         void IConnectionLifecycleHost.WriteLifecycleJournal(string eventName, string detail) =>
             _diagnostics.Write("lifecycle", eventName, detail);
