@@ -69,5 +69,18 @@ namespace Unison.Voip.Abstractions
             string transportMessageType,
             string p2pCandRound,
             CancellationToken cancellationToken);
+
+        /// <summary>
+        /// Mid-call <c>&lt;video state&gt;</c> (meowcaller BuildVideoState). Used for
+        /// audio→video upgrade, accept/reject, stop, and camera on/off.
+        /// </summary>
+        Task SendVideoStateAsync(
+            string callId,
+            string toJid,
+            string callCreatorJid,
+            int state,
+            string dec,
+            int? deviceOrientation,
+            CancellationToken cancellationToken);
     }
 }

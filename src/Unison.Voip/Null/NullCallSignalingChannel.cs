@@ -159,5 +159,28 @@ namespace Unison.Voip.Null
             LastP2pCandRound = p2pCandRound;
             return Task.CompletedTask;
         }
+
+        public int VideoStateCount { get; private set; }
+
+        public int LastVideoState { get; private set; }
+
+        public string LastVideoDec { get; private set; }
+
+        public Task SendVideoStateAsync(
+            string callId,
+            string toJid,
+            string callCreatorJid,
+            int state,
+            string dec,
+            int? deviceOrientation,
+            CancellationToken cancellationToken)
+        {
+            VideoStateCount++;
+            LastCallId = callId;
+            LastToJid = toJid;
+            LastVideoState = state;
+            LastVideoDec = dec;
+            return Task.CompletedTask;
+        }
     }
 }

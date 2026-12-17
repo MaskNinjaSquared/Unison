@@ -775,6 +775,16 @@ namespace Unison.Core.Tests.Voip
                 string p2pCandRound,
                 CancellationToken cancellationToken) =>
                 Task.CompletedTask;
+
+            public Task SendVideoStateAsync(
+                string callId,
+                string toJid,
+                string callCreatorJid,
+                int state,
+                string dec,
+                int? deviceOrientation,
+                CancellationToken cancellationToken) =>
+                Task.CompletedTask;
         }
     }
 }

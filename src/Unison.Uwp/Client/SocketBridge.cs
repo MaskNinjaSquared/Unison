@@ -3623,7 +3623,10 @@ namespace Unison.Uwp.Client
                     DurationSeconds = call.DurationSeconds,
                     IsSignalingControl = control,
                     CallCreatorJid = call.CallCreator,
-                    MediaHints = Unison.WhatsAppClient.Calls.CallMediaHintsMapper.From(call)
+                    MediaHints = Unison.WhatsAppClient.Calls.CallMediaHintsMapper.From(call),
+                    VideoState = call.VideoState,
+                    VideoOrientation = call.VideoOrientation,
+                    VideoDec = call.VideoDec
                 });
             }
 

@@ -72,6 +72,18 @@ namespace Unison.Core.ViewModels
             MessageCommand = new RelayCommand(() => _ = DeclineAndOpenChatAsync());
             ReplyWithMessageCommand = new RelayCommand(() => _ = DeclineAndOpenChatAsync());
             PipCommand = new RelayCommand(RequestPipToggle, () => CanUsePip);
+            UpgradeToVideoCommand = new RelayCommand(
+                () => _ = _calls.RequestVideoUpgradeAsync(),
+                () => CanUpgradeToVideo);
+            StopVideoCommand = new RelayCommand(
+                () => _ = _calls.StopVideoAsync(),
+                () => CanStopVideo);
+            AcceptVideoUpgradeCommand = new RelayCommand(
+                () => _ = _calls.AcceptVideoUpgradeAsync(),
+                () => IsUpgradeRequested);
+            RejectVideoUpgradeCommand = new RelayCommand(
+                () => _ = _calls.RejectVideoUpgradeAsync(),
+                () => IsUpgradeRequested);
 
             _calls.ActiveCallChanged += OnActiveCallChanged;
             Apply(_calls.ActiveCall);
@@ -105,6 +117,16 @@ namespace Unison.Core.ViewModels
 
         /// <summary>Picture-in-picture: CompactOverlay on PC, in-app mini on Mobile.</summary>
         public ICommand PipCommand { get; }
+
+        /// <summary>Audio→video upgrade request (meowcaller StartVideo).</summary>
+        public ICommand UpgradeToVideoCommand { get; }
+
+        /// <summary>Stop our outbound camera while keeping the call.</summary>
+        public ICommand StopVideoCommand { get; }
+
+        public ICommand AcceptVideoUpgradeCommand { get; }
+
+        public ICommand RejectVideoUpgradeCommand { get; }
 
         public bool IsOpen => _call != null;
 
@@ -145,6 +167,29 @@ namespace Unison.Core.ViewModels
         public bool IsSpeakerOn => _call != null && _call.IsSpeakerOn;
 
         public bool IsBluetoothOn => _call != null && _call.IsBluetoothOn;
+
+        public bool IsVideo => _call != null && _call.IsVideo;
+
+        public bool ShowsRemoteVideo => _call != null && _call.ShowsRemoteVideo;
+
+        public bool IsSendingVideo => _call != null && _call.IsSendingVideo;
+
+        public bool IsUpgradePending => _call != null && _call.IsUpgradePending;
+
+        public bool IsUpgradeRequested => _call != null && _call.IsUpgradeRequested;
+
+        public int PeerVideoOrientation => _call != null ? _call.PeerVideoOrientation : 0;
+
+        /// <summary>Upgrade button: live audio call without our camera / pending request.</summary>
+        public bool CanUpgradeToVideo =>
+            CanUseMediaControls &&
+            _call != null &&
+            !_call.IsSendingVideo &&
+            !_call.IsUpgradePending &&
+            !_call.IsUpgradeRequested;
+
+        public bool CanStopVideo =>
+            CanUseMediaControls && _call != null && _call.IsSendingVideo;
 
         public string StatusText
         {
@@ -273,7 +318,19 @@ namespace Unison.Core.ViewModels
             OnPropertyChanged(nameof(IsMuted));
             OnPropertyChanged(nameof(IsSpeakerOn));
             OnPropertyChanged(nameof(IsBluetoothOn));
+            OnPropertyChanged(nameof(IsVideo));
+            OnPropertyChanged(nameof(ShowsRemoteVideo));
+            OnPropertyChanged(nameof(IsSendingVideo));
+            OnPropertyChanged(nameof(IsUpgradePending));
+            OnPropertyChanged(nameof(IsUpgradeRequested));
+            OnPropertyChanged(nameof(PeerVideoOrientation));
+            OnPropertyChanged(nameof(CanUpgradeToVideo));
+            OnPropertyChanged(nameof(CanStopVideo));
             (PipCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (UpgradeToVideoCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (StopVideoCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (AcceptVideoUpgradeCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (RejectVideoUpgradeCommand as RelayCommand)?.RaiseCanExecuteChanged();
         }
 
         private void SyncPreferredCallRoute(bool speakerOn)

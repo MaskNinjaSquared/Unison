@@ -80,12 +80,6 @@ namespace Unison.Core.Helpers.Calls
                 return sameCall ? ActiveCallEventAction.End : ActiveCallEventAction.Ignore;
             }
 
-            // Video: toast-only on the companion — answer on the primary phone.
-            if (callEvent.IsVideo)
-            {
-                return ActiveCallEventAction.Ignore;
-            }
-
             if (callerIsSelf || (current != null && current.Phase != ActiveCallPhase.Ended))
             {
                 return ActiveCallEventAction.Ignore;

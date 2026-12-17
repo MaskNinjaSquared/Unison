@@ -51,6 +51,7 @@ namespace Unison.Socket.Notifications
                 case "mute_v2":
                 case "relaylatency":
                 case "relay":
+                case "video":
                     return CallStatus.Control;
 
                 default:

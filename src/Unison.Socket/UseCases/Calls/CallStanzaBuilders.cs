@@ -302,16 +302,17 @@ namespace Unison.Socket.UseCases.Calls
             children.Add(AudioOpus("16000"));
             if (isVideo)
             {
+                // meowcaller videoOfferNode: 1:1 uses 0×0 and enc=h.264 (1920×1080
+                // makes the peer answer without rendering).
                 children.Add(new BinaryNode(
                     "video",
                     new Dictionary<string, string>
                     {
-                        { "orientation", "0" },
-                        { "screen_width", "1920" },
-                        { "screen_height", "1080" },
-                        { "device_orientation", "0" },
+                        { "enc", "h.264" },
                         { "dec", "H264" },
-                        { "enc", "H264" }
+                        { "screen_width", "0" },
+                        { "screen_height", "0" },
+                        { "device_orientation", "0" }
                     }));
             }
 
@@ -399,6 +400,99 @@ namespace Unison.Socket.UseCases.Calls
                     { "count", "0" }
                 },
                 dk.Ciphertext ?? new byte[0]);
+        }
+
+        /// <summary>
+        /// Mid-call <c>&lt;call&gt;&lt;video state=…/&gt;&lt;/call&gt;</c> (meowcaller
+        /// <c>BuildVideoStateWithParams</c>). Upgrade request v2 sets <c>voip_settings=video</c>.
+        /// </summary>
+        public static BinaryNode BuildVideoState(
+            string callId,
+            string toJid,
+            string callCreatorJid,
+            string stanzaId,
+            int state,
+            string dec = null,
+            int? deviceOrientation = null)
+        {
+            Require(callId, nameof(callId));
+            Require(toJid, nameof(toJid));
+            Require(callCreatorJid, nameof(callCreatorJid));
+            Require(stanzaId, nameof(stanzaId));
+
+            var attrs = new Dictionary<string, string>
+            {
+                { "call-id", callId },
+                { "call-creator", callCreatorJid },
+                { "state", state.ToString(System.Globalization.CultureInfo.InvariantCulture) }
+            };
+            if (!string.IsNullOrEmpty(dec))
+            {
+                attrs["dec"] = dec;
+            }
+
+            if (state == 11)
+            {
+                attrs["voip_settings"] = "video";
+            }
+
+            if (deviceOrientation.HasValue)
+            {
+                int turns = deviceOrientation.Value;
+                if (turns < 0 || turns > 3)
+                {
+                    turns = 0;
+                }
+
+                attrs["device_orientation"] = turns.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            var action = new BinaryNode("video", attrs);
+            return WrapCall(toJid, action, meJid: null, stanzaId: stanzaId);
+        }
+
+        /// <summary>
+        /// Typed ack for an inbound mid-call video stanza (meowcaller <c>BuildVideoAck</c>).
+        /// </summary>
+        public static bool TryBuildVideoAck(BinaryNode original, out BinaryNode ack)
+        {
+            ack = null;
+            if (original == null ||
+                !string.Equals(original.Tag, "call", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            string id = original.GetAttribute("id");
+            string from = original.GetAttribute("from");
+            if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(from))
+            {
+                return false;
+            }
+
+            var attrs = new Dictionary<string, string>
+            {
+                { "class", "call" },
+                { "id", id },
+                { "to", from },
+                { "type", "video" }
+            };
+            string participant = original.GetAttribute("participant");
+            if (!string.IsNullOrEmpty(participant) &&
+                !string.Equals(participant, from, StringComparison.OrdinalIgnoreCase))
+            {
+                attrs["participant"] = participant;
+            }
+
+            string recipient = original.GetAttribute("recipient");
+            if (!string.IsNullOrEmpty(recipient))
+            {
+                attrs["recipient"] = recipient;
+            }
+
+            ack = new BinaryNode("ack", attrs);
+            return true;
         }
 
         /// <summary>

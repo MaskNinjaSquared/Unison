@@ -158,6 +158,27 @@ namespace Unison.WhatsAppClient.Calls
                 p2pCandRound);
         }
 
+        public Task SendVideoStateAsync(
+            string callId,
+            string toJid,
+            string callCreatorJid,
+            int state,
+            string dec,
+            int? deviceOrientation,
+            CancellationToken cancellationToken)
+        {
+            ConnectionHandler connection;
+            ISocketLog log;
+            Require(out connection, out log);
+            return new VideoStateCallUseCase(connection, log).ExecuteAsync(
+                callId,
+                toJid,
+                callCreatorJid,
+                state,
+                dec,
+                deviceOrientation);
+        }
+
         private void Require(out ConnectionHandler connection, out ISocketLog log)
         {
             WhatsAppSession session = _sessions.Current;

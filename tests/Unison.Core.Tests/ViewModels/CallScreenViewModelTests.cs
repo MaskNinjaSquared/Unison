@@ -385,6 +385,21 @@ namespace Unison.Core.Tests.ViewModels
 
             public Task HangupAsync(string callId, string peerJid, string callCreatorJid, string reason = null, CancellationToken cancellationToken = default(CancellationToken)) =>
                 Task.CompletedTask;
+
+            public Task RequestVideoUpgradeAsync(CancellationToken cancellationToken = default(CancellationToken)) =>
+                Task.CompletedTask;
+
+            public Task AcceptVideoUpgradeAsync(CancellationToken cancellationToken = default(CancellationToken)) =>
+                Task.CompletedTask;
+
+            public Task RejectVideoUpgradeAsync(CancellationToken cancellationToken = default(CancellationToken)) =>
+                Task.CompletedTask;
+
+            public Task StopVideoAsync(CancellationToken cancellationToken = default(CancellationToken)) =>
+                Task.CompletedTask;
+
+            public Task SetVideoEnabledAsync(bool enabled, CancellationToken cancellationToken = default(CancellationToken)) =>
+                Task.CompletedTask;
         }
 
         private sealed class InlineDispatcher : IDispatcher

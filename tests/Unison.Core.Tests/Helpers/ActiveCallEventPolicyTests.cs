@@ -31,12 +31,12 @@ namespace Unison.Core.Tests.Helpers
         }
 
         [Fact]
-        public void Fresh_video_offer_does_not_ring_on_companion()
+        public void Fresh_video_offer_rings_like_audio()
         {
             var video = Offer();
             video.IsVideo = true;
             Assert.Equal(
-                ActiveCallEventAction.Ignore,
+                ActiveCallEventAction.Ring,
                 ActiveCallEventPolicy.Decide(video, callerIsSelf: false, current: null, nowUtc: Now));
         }
 

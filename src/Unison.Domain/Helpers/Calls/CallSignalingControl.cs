@@ -19,7 +19,8 @@ namespace Unison.Core.Helpers.Calls
                    string.Equals(actionTag, "relaylatency", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(actionTag, "transport", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(actionTag, "preaccept", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(actionTag, "relay", StringComparison.OrdinalIgnoreCase);
+                   string.Equals(actionTag, "relay", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(actionTag, "video", StringComparison.OrdinalIgnoreCase);
         }
     }
 }

@@ -2437,6 +2437,24 @@ Disable after diagnosing: keeping it on slows the app.</value>
   <data name="CallScreen_Pip" xml:space="preserve">
     <value>Picture in picture</value>
   </data>
+  <data name="CallScreen_Video.Text" xml:space="preserve">
+    <value>video</value>
+  </data>
+  <data name="CallScreen_StopVideo.Text" xml:space="preserve">
+    <value>stop video</value>
+  </data>
+  <data name="CallScreen_VideoUpgradeRequest.Text" xml:space="preserve">
+    <value>Switch to video call?</value>
+  </data>
+  <data name="CallScreen_AcceptVideo.Text" xml:space="preserve">
+    <value>accept</value>
+  </data>
+  <data name="CallScreen_DeclineVideo.Text" xml:space="preserve">
+    <value>decline</value>
+  </data>
+  <data name="CallScreen_VideoUpgradePending.Text" xml:space="preserve">
+    <value>Waiting for video…</value>
+  </data>
   <data name="StickerBox_StickerHint.Text" xml:space="preserve">
     <value>Pick a WebP, JPG or PNG image to send as a sticker.</value>
   </data>

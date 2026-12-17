@@ -64,5 +64,14 @@ namespace Unison.Core.Models
 
         /// <summary>callKey / relay carried by this stanza; null when it carried none.</summary>
         public CallMediaHints MediaHints { get; set; }
+
+        /// <summary>Mid-call <c>&lt;video state&gt;</c> when <see cref="ActionTag"/> is video.</summary>
+        public int VideoState { get; set; }
+
+        /// <summary>Peer orientation from a video stanza (0..3).</summary>
+        public int VideoOrientation { get; set; }
+
+        /// <summary><c>dec</c> on a mid-call video stanza.</summary>
+        public string VideoDec { get; set; }
     }
 }

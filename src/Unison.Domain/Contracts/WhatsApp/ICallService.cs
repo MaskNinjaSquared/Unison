@@ -83,5 +83,28 @@ namespace Unison.Core.Contracts.WhatsApp
 
         /// <summary>Bluetooth applies once dialing or connected.</summary>
         void SetBluetoothOn(bool on);
+
+        /// <summary>
+        /// Request audio→video upgrade (meowcaller StartVideo / state 11). No-op unless
+        /// Connecting or Active on an audio call.
+        /// </summary>
+        Task RequestVideoUpgradeAsync(CancellationToken cancellationToken = default(CancellationToken));
+
+        /// <summary>Accept a peer upgrade request (state 4). Does not turn our camera on.</summary>
+        Task AcceptVideoUpgradeAsync(CancellationToken cancellationToken = default(CancellationToken));
+
+        /// <summary>Reject a peer upgrade request (state 5).</summary>
+        Task RejectVideoUpgradeAsync(CancellationToken cancellationToken = default(CancellationToken));
+
+        /// <summary>Stop our outbound video (state 6) while keeping the audio call.</summary>
+        Task StopVideoAsync(CancellationToken cancellationToken = default(CancellationToken));
+
+        /// <summary>
+        /// Toggle camera on an already-video call (state 0/1). For from-start video or
+        /// after an accepted upgrade.
+        /// </summary>
+        Task SetVideoEnabledAsync(
+            bool enabled,
+            CancellationToken cancellationToken = default(CancellationToken));
     }
 }

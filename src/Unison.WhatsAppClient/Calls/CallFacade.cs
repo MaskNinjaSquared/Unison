@@ -451,6 +451,64 @@ namespace Unison.WhatsAppClient.Calls
         public void SetBluetoothOn(bool on) =>
             UpdateAudio(call => call.With(isBluetoothOn: on), mediaControlsOnly: true);
 
+        public Task RequestVideoUpgradeAsync(
+            CancellationToken cancellationToken = default(CancellationToken)) =>
+            TransitionVideoAsync(
+                CallVideoStates.UpgradeRequestV2,
+                CallVideoStates.DecRequest,
+                deviceOrientation: 0,
+                after: call => call.With(
+                    isSendingVideo: true,
+                    isUpgradePending: true,
+                    isVideo: true,
+                    localVideoOrientation: 0),
+                cancellationToken);
+
+        public Task AcceptVideoUpgradeAsync(
+            CancellationToken cancellationToken = default(CancellationToken)) =>
+            TransitionVideoAsync(
+                CallVideoStates.UpgradeAccept,
+                CallVideoStates.DecAccept,
+                deviceOrientation: null,
+                after: call => call.With(
+                    isUpgradeRequested: false,
+                    isVideo: true,
+                    isPeerVideoActive: true),
+                cancellationToken);
+
+        public Task RejectVideoUpgradeAsync(
+            CancellationToken cancellationToken = default(CancellationToken)) =>
+            TransitionVideoAsync(
+                CallVideoStates.UpgradeReject,
+                dec: null,
+                deviceOrientation: null,
+                after: call => call.With(isUpgradeRequested: false),
+                cancellationToken);
+
+        public Task StopVideoAsync(
+            CancellationToken cancellationToken = default(CancellationToken)) =>
+            TransitionVideoAsync(
+                CallVideoStates.Stopped,
+                dec: null,
+                deviceOrientation: 0,
+                after: call => call.With(
+                    isSendingVideo: false,
+                    isUpgradePending: false),
+                cancellationToken);
+
+        public Task SetVideoEnabledAsync(
+            bool enabled,
+            CancellationToken cancellationToken = default(CancellationToken)) =>
+            TransitionVideoAsync(
+                enabled ? CallVideoStates.Enabled : CallVideoStates.Disabled,
+                enabled ? CallVideoStates.DecH264 : null,
+                deviceOrientation: enabled ? (int?)0 : null,
+                after: call => call.With(
+                    isSendingVideo: enabled,
+                    isVideo: call.IsVideo || enabled,
+                    isUpgradePending: false),
+                cancellationToken);
+
         public Task RejectAsync(
             string callId,
             string peerJid,
@@ -728,6 +786,12 @@ namespace Unison.WhatsAppClient.Calls
             {
                 // meowcaller: onMuteStateFn on every mute_v2.
                 ApplyRemoteMuteState(callEvent.MuteState, callEvent.CallId);
+                return;
+            }
+
+            if (string.Equals(callEvent.ActionTag, "video", StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyPeerVideoState(callEvent);
                 return;
             }
 
@@ -1074,6 +1138,119 @@ namespace Unison.WhatsAppClient.Calls
             {
                 Note("accept failed callId=" + pending.CallId + " — " + ex.Message);
             }
+        }
+
+        /// <summary>meowcaller OnVideoState — peer mid-call video stanza.</summary>
+        private void ApplyPeerVideoState(CallEventNotifyRequest callEvent)
+        {
+            if (callEvent == null)
+            {
+                return;
+            }
+
+            int state = callEvent.VideoState;
+            bool upgrade = CallVideoStates.IsUpgradeRequest(state);
+            bool peerOn = CallVideoStates.IsPeerCameraOn(state) ||
+                          state == CallVideoStates.UpgradeAccept;
+            bool peerOff = state == CallVideoStates.Disabled ||
+                           state == CallVideoStates.Stopped ||
+                           state == CallVideoStates.UpgradeReject ||
+                           state == CallVideoStates.UpgradeCancel;
+
+            bool changed;
+            lock (_gate)
+            {
+                if (_active == null ||
+                    (!string.IsNullOrWhiteSpace(callEvent.CallId) &&
+                     !string.Equals(_active.CallId, callEvent.CallId, StringComparison.Ordinal)))
+                {
+                    Note(
+                        "video ignored state=" + state +
+                        " callId=" + (callEvent.CallId ?? "-") +
+                        " active=" + (_active != null ? _active.CallId : "-"));
+                    return;
+                }
+
+                ActiveCallSnapshot next = _active.With(
+                    isVideo: _active.IsVideo || upgrade || peerOn,
+                    isPeerVideoActive: peerOff ? false : (peerOn || _active.IsPeerVideoActive),
+                    isUpgradeRequested: upgrade,
+                    isUpgradePending: state == CallVideoStates.UpgradeAccept ||
+                                      state == CallVideoStates.UpgradeReject ||
+                                      state == CallVideoStates.UpgradeCancel
+                        ? false
+                        : _active.IsUpgradePending,
+                    isSendingVideo: state == CallVideoStates.UpgradeReject ||
+                                    state == CallVideoStates.UpgradeCancel
+                        ? false
+                        : _active.IsSendingVideo,
+                    peerVideoOrientation: callEvent.VideoOrientation);
+                changed = !ReferenceEquals(next, _active);
+                _active = next;
+            }
+
+            Note(
+                "video peer state=" + state +
+                " callId=" + (callEvent.CallId ?? "-") +
+                " upgrade=" + upgrade +
+                " peerOn=" + peerOn);
+            if (changed)
+            {
+                RaiseChanged();
+            }
+        }
+
+        private async Task TransitionVideoAsync(
+            int state,
+            string dec,
+            int? deviceOrientation,
+            Func<ActiveCallSnapshot, ActiveCallSnapshot> after,
+            CancellationToken cancellationToken)
+        {
+            ActiveCallSnapshot call;
+            lock (_gate)
+            {
+                call = _active;
+                if (call == null ||
+                    (call.Phase != ActiveCallPhase.Connecting &&
+                     call.Phase != ActiveCallPhase.Active &&
+                     call.Phase != ActiveCallPhase.Dialing))
+                {
+                    Note("video transition skipped — no live call state=" + state);
+                    return;
+                }
+            }
+
+            Note("video transition state=" + state + " callId=" + call.CallId);
+            try
+            {
+                await _signaling.SendVideoStateAsync(
+                    call.CallId,
+                    WireTo(call),
+                    WireCreator(call),
+                    state,
+                    dec,
+                    deviceOrientation,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Note("video transition failed state=" + state + " — " + ex.Message);
+                return;
+            }
+
+            lock (_gate)
+            {
+                if (_active == null ||
+                    !string.Equals(_active.CallId, call.CallId, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                _active = after(_active);
+            }
+
+            RaiseChanged();
         }
 
         /// <summary>meowcaller onMuteStateFn — peer mute-state from any inbound mute_v2.</summary>
