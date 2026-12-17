@@ -1524,6 +1524,48 @@ namespace Unison.WhatsAppClient.Messages
         }
 
         /// <inheritdoc />
+        public async Task RetryFailedOutgoingAsync(string chatJid, string messageId)
+        {
+            if (string.IsNullOrWhiteSpace(chatJid) || string.IsNullOrWhiteSpace(messageId))
+            {
+                return;
+            }
+
+            string canonical = _jids.GetCanonicalJid(JidHelper.Normalize(chatJid));
+            ChatMessage bubble = null;
+            if (_chatState.MessagesByChat.TryGet(canonical, out List<ChatMessage> messages) &&
+                messages != null)
+            {
+                for (int i = 0; i < messages.Count; i++)
+                {
+                    ChatMessage candidate = messages[i];
+                    if (candidate != null &&
+                        string.Equals(candidate.Id, messageId, StringComparison.Ordinal))
+                    {
+                        bubble = candidate;
+                        break;
+                    }
+                }
+            }
+
+            if (bubble == null)
+            {
+                bubble = await FindPersistedMessageAsync(canonical, messageId).ConfigureAwait(true);
+            }
+
+            if (bubble == null ||
+                !bubble.IsFromMe ||
+                !bubble.IsSendFailed ||
+                string.IsNullOrWhiteSpace(bubble.Content))
+            {
+                return;
+            }
+
+            bubble.Status = ChatMessage.StatusPending;
+            await _textSend.RetryPendingAsync(canonical, bubble).ConfigureAwait(true);
+        }
+
+        /// <inheritdoc />
         public Task<ChatMessageDto> SendTextAsync(SendTextRequest request) =>
             _textSend.SendAsync(request);
 

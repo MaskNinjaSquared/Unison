@@ -109,6 +109,47 @@ namespace Unison.Core.Tests.ViewModels
         }
 
         [Fact]
+        public void A_failed_send_offers_only_copy_delete_and_resend()
+        {
+            var selection = new MessageActionSelection();
+            var message = new ChatMessageViewModel(
+                new ChatMessage
+                {
+                    Id = "1",
+                    Content = "oi",
+                    IsFromMe = true,
+                    Status = ChatMessage.StatusFailed
+                },
+                copy: new FakeCopy());
+
+            selection.Select(message);
+
+            Assert.True(selection.CanCopy);
+            Assert.True(selection.CanDeleteForMe);
+            Assert.True(selection.CanResend);
+            Assert.False(selection.CanReply);
+            Assert.False(selection.CanForward);
+            Assert.False(selection.CanPin);
+            Assert.False(selection.CanUnpin);
+            Assert.False(selection.CanEdit);
+            Assert.False(selection.CanDeleteForEveryone);
+        }
+
+        [Fact]
+        public void Resend_is_hidden_when_the_send_did_not_fail()
+        {
+            var selection = new MessageActionSelection();
+            var message = Bubble("1", "oi");
+            message.Model.IsFromMe = true;
+            message.Model.Status = ChatMessage.StatusSent;
+
+            selection.Select(message);
+
+            Assert.False(selection.CanResend);
+            Assert.True(selection.CanReply);
+        }
+
+        [Fact]
         public void Delete_for_everyone_follows_the_two_day_and_admin_rules()
         {
             DateTime now = new DateTime(2026, 10, 27, 12, 0, 0, DateTimeKind.Utc);

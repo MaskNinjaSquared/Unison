@@ -6,7 +6,7 @@ using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Helpers;
 using Unison.Core.Models;
 using Unison.Core.ViewModels;
-using Unison.WhatsAppClient.Helpers;
+using Unison.WhatsAppClient.Helpers;
 using Unison.WhatsAppClient.Messages;
 
 namespace Unison.Core.Tests.ViewModels
@@ -200,6 +200,7 @@ namespace Unison.Core.Tests.ViewModels
             public bool TryConsumeSessionOpenOnDemandClaim(string jid) => false;
             public Task<ChatMessage> SendTextMessageAsync(string jid, string text) => throw new NotImplementedException();
             public Task<ChatMessage> SendTextMessageAsync(string jid, OutgoingTextMentions message) => throw new NotImplementedException();
+            public Task RetryFailedOutgoingAsync(string chatJid, string messageId) => Task.CompletedTask;
             public Task<ChatMessage> ForwardMessageAsync(
                 string sourceChatJid,
                 string messageId,

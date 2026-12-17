@@ -2112,6 +2112,10 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   <data name="ChatDetail_ForwardMessage" xml:space="preserve">
     <value>Encaminhar</value>
   </data>
+  <data name="ChatDetail_ResendMessage" xml:space="preserve">
+    <value>Reenviar</value>
+  </data>
+
   <data name="ChatDetail_DeleteMessage" xml:space="preserve">
     <value>Excluir</value>
   </data>

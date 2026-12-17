@@ -1245,7 +1245,8 @@
                     <AppBarButton x:Name="ReplyMessageButton"
                                   Style="{StaticResource LegacyAppBarButtonStyle}"
                                   Label="Reply"
-                                  Command="{Binding ReplySelectedMessageCommand}">
+                                  Command="{Binding ReplySelectedMessageCommand}"
+                                  Visibility="{Binding CanReplySelectedMessage, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <TextBlock Text="&#xE97A;"
                                    FontFamily="{StaticResource IconFont}"
                                    FontSize="{StaticResource LegacyAppBarGlyphSize}"
@@ -1268,10 +1269,23 @@
                     <AppBarButton x:Name="ForwardMessageButton"
                                   Style="{StaticResource LegacyAppBarButtonStyle}"
                                   Label="Forward"
-                                  Command="{Binding ForwardSelectedMessageCommand}">
+                                  Command="{Binding ForwardSelectedMessageCommand}"
+                                  Visibility="{Binding CanForwardSelectedMessage, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <!-- Same forward glyph as bubble Forwarded label; Segoe MDL2 (not Fluent). -->
                         <TextBlock Text="&#xEA54;"
                                    FontFamily="Segoe MDL2 Assets"
+                                   FontSize="{StaticResource LegacyAppBarGlyphSize}"
+                                   TextLineBounds="Tight"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"/>
+                    </AppBarButton>
+                    <AppBarButton x:Name="ResendMessageButton"
+                                  Style="{StaticResource LegacyAppBarButtonStyle}"
+                                  Label="Resend"
+                                  Command="{Binding ResendSelectedMessageCommand}"
+                                  Visibility="{Binding CanResendSelectedMessage, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <TextBlock Text="&#xE72C;"
+                                   FontFamily="{StaticResource IconFont}"
                                    FontSize="{StaticResource LegacyAppBarGlyphSize}"
                                    TextLineBounds="Tight"
                                    HorizontalAlignment="Center"

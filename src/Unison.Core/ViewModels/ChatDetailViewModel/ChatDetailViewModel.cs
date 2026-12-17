@@ -379,6 +379,9 @@ namespace Unison.Core.ViewModels
             DeleteSelectedMessageCommand = new RelayCommand(
                 () => _ = PromptDeleteSelectedAsync(),
                 () => _messageActions.CanDeleteForMe);
+            ResendSelectedMessageCommand = new RelayCommand(
+                () => _ = ResendSelectedAsync(),
+                () => _messageActions.CanResend);
             MuteFor8HoursCommand = new RelayCommand(
                 () => _ = SetLocalMuteAsync(_chatService.MuteUntilEightHoursFromNow()),
                 () => CanMuteActiveChat());
@@ -603,6 +606,12 @@ namespace Unison.Core.ViewModels
 
         public bool CanEditSelectedMessage => _messageActions.CanEdit;
 
+        public bool CanReplySelectedMessage => _messageActions.CanReply;
+
+        public bool CanForwardSelectedMessage => _messageActions.CanForward;
+
+        public bool CanResendSelectedMessage => _messageActions.CanResend;
+
         public ICommand EditSelectedMessageCommand { get; }
 
         public ICommand CopySelectedMessageCommand { get; }
@@ -612,6 +621,8 @@ namespace Unison.Core.ViewModels
         public ICommand ForwardSelectedMessageCommand { get; }
 
         public ICommand DeleteSelectedMessageCommand { get; }
+
+        public ICommand ResendSelectedMessageCommand { get; }
 
         public ICommand PinSelectedFor24HoursCommand { get; }
 
@@ -645,6 +656,9 @@ namespace Unison.Core.ViewModels
             OnPropertyChanged(nameof(CanUnpinSelectedMessage));
             OnPropertyChanged(nameof(CanDeleteSelectedMessage));
             OnPropertyChanged(nameof(CanEditSelectedMessage));
+            OnPropertyChanged(nameof(CanReplySelectedMessage));
+            OnPropertyChanged(nameof(CanForwardSelectedMessage));
+            OnPropertyChanged(nameof(CanResendSelectedMessage));
             (EditSelectedMessageCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (CopySelectedMessageCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (ReplySelectedMessageCommand as RelayCommand)?.RaiseCanExecuteChanged();
@@ -654,6 +668,24 @@ namespace Unison.Core.ViewModels
             (PinSelectedFor30DaysCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (UnpinSelectedMessageCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (DeleteSelectedMessageCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (ResendSelectedMessageCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        }
+
+        private async Task ResendSelectedAsync()
+        {
+            ChatMessageViewModel message = SelectedMessage;
+            if (message?.Model == null ||
+                ActiveChat == null ||
+                string.IsNullOrWhiteSpace(ActiveChat.JID) ||
+                !_messageActions.CanResend)
+            {
+                return;
+            }
+
+            string chatJid = ActiveChat.JID;
+            string messageId = message.Model.Id;
+            DismissMessageActions();
+            await _messageService.RetryFailedOutgoingAsync(chatJid, messageId);
         }
 
         private async Task PinSelectedAsync(bool pin, uint durationSeconds)

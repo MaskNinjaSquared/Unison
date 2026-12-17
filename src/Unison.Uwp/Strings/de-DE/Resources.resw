@@ -1650,6 +1650,10 @@ Nach der Diagnose deaktivieren: Wenn es aktiviert bleibt, wird die App langsamer
   <data name="ChatDetail_ForwardMessage" xml:space="preserve">
     <value>Forward</value>
   </data>
+  <data name="ChatDetail_ResendMessage" xml:space="preserve">
+    <value>Erneut senden</value>
+  </data>
+
   <data name="ChatDetail_ImageBatchInfo" xml:space="preserve">
     <value>{0} images ({1} KB)</value>
   </data>

@@ -3772,11 +3772,16 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
                 vm = ViewModel.CreateMessageVm(message);
             }
 
-            MessageReactionContextChrome.Show(
-                anchor,
-                message,
-                ViewModel,
-                openFullPicker: OpenReactionEmojiDock);
+            // A failed send has no peer copy yet — no reactions, only copy / delete / resend.
+            if (!message.IsSendFailed)
+            {
+                MessageReactionContextChrome.Show(
+                    anchor,
+                    message,
+                    ViewModel,
+                    openFullPicker: OpenReactionEmojiDock);
+            }
+
             ViewModel.SelectMessage(vm);
         }
 
@@ -3960,6 +3965,10 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             ReplyMessageButton.Label = LocalizedStrings.Get("ChatDetail_ReplyMessage", "Reply");
             EditMessageButton.Label = LocalizedStrings.Get("ChatDetail_EditMessage", "Edit");
             ForwardMessageButton.Label = LocalizedStrings.Get("ChatDetail_ForwardMessage", "Forward");
+            if (ResendMessageButton != null)
+            {
+                ResendMessageButton.Label = LocalizedStrings.Get("ChatDetail_ResendMessage", "Resend");
+            }
             if (DeleteMessageButton != null)
             {
                 DeleteMessageButton.Label = LocalizedStrings.Get(

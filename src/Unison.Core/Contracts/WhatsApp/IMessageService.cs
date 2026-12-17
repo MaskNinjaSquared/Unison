@@ -159,6 +159,12 @@ namespace Unison.Core.Contracts.WhatsApp
         Task<ChatMessage> SendTextMessageAsync(string jid, OutgoingTextMentions message);
 
         /// <summary>
+        /// Re-attempts an own text bubble that settled <c>failed</c>, keeping the same message id.
+        /// No-op when the bubble is missing, not ours, or not failed.
+        /// </summary>
+        Task RetryFailedOutgoingAsync(string chatJid, string messageId);
+
+        /// <summary>
         /// Forwards a stored message to another chat (Baileys-style isForwarded).
         /// MVP: text body or media caption only — full media re-upload lands later.
         /// </summary>

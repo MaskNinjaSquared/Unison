@@ -1650,6 +1650,10 @@
   <data name="ChatDetail_ForwardMessage" xml:space="preserve">
     <value>Forward</value>
   </data>
+  <data name="ChatDetail_ResendMessage" xml:space="preserve">
+    <value>Надіслати знову</value>
+  </data>
+
   <data name="ChatDetail_ImageBatchInfo" xml:space="preserve">
     <value>{0} images ({1} KB)</value>
   </data>

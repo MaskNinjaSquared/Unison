@@ -1650,6 +1650,10 @@ Schakel uit na diagnostiseren: het ingeschakeld laten vertraagd de app.</value>
   <data name="ChatDetail_ForwardMessage" xml:space="preserve">
     <value>Forward</value>
   </data>
+  <data name="ChatDetail_ResendMessage" xml:space="preserve">
+    <value>Opnieuw verzenden</value>
+  </data>
+
   <data name="ChatDetail_ImageBatchInfo" xml:space="preserve">
     <value>{0} images ({1} KB)</value>
   </data>
