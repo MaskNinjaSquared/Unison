@@ -93,6 +93,12 @@ namespace Unison.WhatsAppClient.Abstractions
 
         int PendingQueryCount { get; }
 
+        /// <summary>Duration of the last finished serial dispatch pass, in milliseconds.</summary>
+        long LastDispatchDurationMs { get; }
+
+        /// <summary>Tag of the node that last finished dispatch.</summary>
+        string LastDispatchNodeTag { get; }
+
         long DecodedNodeCount { get; }
 
         long InboundFrameCount { get; }

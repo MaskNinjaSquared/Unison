@@ -539,13 +539,15 @@ namespace Unison.Uwp
                 status => PublishConnectionUpdateDispatch.Run(sp.GetRequiredService<WhatsAppService>(), status),
                 message => sp.GetRequiredService<WhatsAppService>().PairingTrace(message),
                 reason => sp.GetRequiredService<WhatsAppService>().TraceScheduleAutoReconnectReason(reason)));
+            services.AddSingleton<INetworkAccess, WinRtNetworkAccess>();
             services.AddSingleton(sp => new ReconnectHost(
                 () => sp.GetRequiredService<ReconnectLifecycleOwner>(),
                 sp.GetRequiredService<ConnectionSessionFlags>(),
                 sp.GetRequiredService<ConnectionSlot<AuthState>>(),
                 sp.GetRequiredService<CurrentSocketHealthHost>(),
                 sp.GetRequiredService<ConnectionEventHub>(),
-                sp.GetRequiredService<IRuntimeDiagnostics>()));
+                sp.GetRequiredService<IRuntimeDiagnostics>(),
+                sp.GetRequiredService<INetworkAccess>()));
             services.AddSingleton<ISessionStorageWipe>(sp => new UwpSessionStorageWipe(
                 sp.GetRequiredService<AuthStore>(),
                 sp.GetRequiredService<ConnectionSlot<IWhatsAppSocket>>(),
@@ -1481,7 +1483,6 @@ namespace Unison.Uwp
             services.AddSingleton<IChatMessagePayloadMapper, ChatMessageMapper>();
             services.AddSingleton<IChatMessageMapper>(sp => sp.GetRequiredService<IChatMessagePayloadMapper>());
             services.AddSingleton<IStringResources, StringResourcesService>();
-            services.AddSingleton<INetworkAccess, WinRtNetworkAccess>();
             services.AddSingleton<ConnectionFacade>(sp => new ConnectionFacade(
                 sp.GetRequiredService<ILocalSettings>(),
                 sp.GetRequiredService<INotificationService>(),

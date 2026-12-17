@@ -74,7 +74,17 @@ namespace Unison.WhatsAppClient.Helpers
 
                 try
                 {
-                    await Task.Delay(delay).ConfigureAwait(false);
+                    try
+                    {
+                        await host.DelayForReconnectAsync(delay).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        host.LogAutoReconnect(
+                            "Reconnect backoff cut short by network-up (trigger=" +
+                            trigger + ")");
+                    }
+
                     if (ConnectionSoftReconnectGates.ShouldAbortAfterDelay(
                             host.SuppressReconnect,
                             host.FatalSessionEnded,

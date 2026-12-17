@@ -88,6 +88,10 @@ namespace Unison.WhatsAppClient.Helpers
 
         public int PendingQueryCount => _socket.PendingQueryCount;
 
+        public long LastDispatchDurationMs => _socket.LastDispatchDurationMs;
+
+        public string LastDispatchNodeTag => _socket.LastDispatchNodeTag ?? string.Empty;
+
         public void ForceDisconnectMonitoredSocket() =>
             ForceDisconnectMonitoredSocketDispatch.Run(this);
 

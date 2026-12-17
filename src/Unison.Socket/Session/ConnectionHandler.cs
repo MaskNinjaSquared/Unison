@@ -64,6 +64,8 @@ namespace Unison.Socket.Session
         private Task _dispatchChain = Task.FromResult(true);
         private int _dispatchQueued;
         private long _dispatchBusySinceTicks;
+        private long _lastDispatchDurationMs;
+        private string _lastDispatchNodeTag = string.Empty;
 
         private TaskCompletionSource<bool> _handshakeCompletion;
         private KeepAlive _keepAlive;
@@ -861,6 +863,12 @@ namespace Unison.Socket.Session
         /// <summary>Outstanding IQ waiters correlated by id.</summary>
         public int PendingQueryCount => _waiters.Count;
 
+        /// <summary>Wall-clock duration of the last finished dispatch handler pass.</summary>
+        public long LastDispatchDurationMs => Interlocked.Read(ref _lastDispatchDurationMs);
+
+        /// <summary>Tag of the node that last finished dispatch (empty when none yet).</summary>
+        public string LastDispatchNodeTag => Volatile.Read(ref _lastDispatchNodeTag) ?? string.Empty;
+
         /// <summary>
         /// True when the dispatch chain has held work longer than
         /// <paramref name="maximumStall"/> without draining to empty. Distinct from
@@ -909,6 +917,7 @@ namespace Unison.Socket.Session
 
         private async Task DispatchQueuedAsync(BinaryNode node, bool answeredAQuery)
         {
+            var started = DateTime.UtcNow;
             try
             {
                 var triggered = await Dispatcher.DispatchAsync(node).ConfigureAwait(false);
@@ -927,6 +936,15 @@ namespace Unison.Socket.Session
             }
             finally
             {
+                long elapsedMs = (long)(DateTime.UtcNow - started).TotalMilliseconds;
+                if (elapsedMs < 0)
+                {
+                    elapsedMs = 0;
+                }
+
+                Interlocked.Exchange(ref _lastDispatchDurationMs, elapsedMs);
+                Volatile.Write(ref _lastDispatchNodeTag, node != null ? (node.Tag ?? string.Empty) : string.Empty);
+
                 int remaining = Interlocked.Decrement(ref _dispatchQueued);
                 if (remaining <= 0)
                 {

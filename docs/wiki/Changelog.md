@@ -2,6 +2,10 @@
 
 Newest first.
 
+## Soft reconnect network-up, dispatch duration metrics, Signal RMW lock
+
+Reconnect backoff is cancellable while the soft-reconnect slot is held: WinRT `NetworkStatusChanged` → `INetworkAccess.InternetBecameAvailable` → `SoftReconnectCoordinator.NotifyNetworkAvailable` cuts the delay so connect runs without waiting the ladder. ConnectionHandler records last dispatch duration/tag into the health journal and runtime snapshot. Signal `DecryptWithExistingSession` keeps `_sessionLock` for the full load→crypto→store cycle so encrypt∥decrypt cannot race the same JID session (disk persist stays async).
+
 ## Wire real node-dispatch stall metrics; unblock Signal decrypt persist
 
 ConnectionHandler exposes QueuedNodeProcessingCount, PendingQueryCount and HasStalledNodeProcessing from the serial dispatch chain; SocketBridge stops stubbing them so health can see stuck handlers. Signal decrypt session disk writes enqueue per-JID instead of .Wait() on the dispatch path.

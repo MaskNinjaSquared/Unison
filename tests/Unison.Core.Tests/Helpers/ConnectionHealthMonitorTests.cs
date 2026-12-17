@@ -102,6 +102,8 @@ namespace Unison.Core.Tests.Helpers
             public bool IsHistoryCatchUpActive => false;
             public int QueuedNodeProcessingCount => Stalled ? 9 : 0;
             public int PendingQueryCount => 0;
+            public long LastDispatchDurationMs => Stalled ? 1200 : 0;
+            public string LastDispatchNodeTag => Stalled ? "iq" : string.Empty;
 
             public Task DelayCheckIntervalAsync(CancellationToken token)
             {

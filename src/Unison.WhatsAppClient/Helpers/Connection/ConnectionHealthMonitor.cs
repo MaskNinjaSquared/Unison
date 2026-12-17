@@ -143,6 +143,8 @@ namespace Unison.WhatsAppClient.Helpers
                         reason +
                         "; nodeQueue=" + host.QueuedNodeProcessingCount +
                         "; pendingIq=" + host.PendingQueryCount +
+                        "; lastDispatchMs=" + host.LastDispatchDurationMs +
+                        "; lastDispatchTag=" + (host.LastDispatchNodeTag ?? string.Empty) +
                         "; structure=" + structureLabel);
 
                     host.ForceDisconnectMonitoredSocket();

@@ -53,6 +53,8 @@ namespace Unison.Core.Models
         public int OfflineIncomingQueueDepth { get; set; }
         public int SocketNodeQueueDepth { get; set; }
         public int PendingQueryCount { get; set; }
+        public long LastDispatchDurationMs { get; set; }
+        public string LastDispatchNodeTag { get; set; }
         public int OfflinePersistPendingMessageCount { get; set; }
         public int LoadedChatCount { get; set; }
         public int LoadedMessageCount { get; set; }
@@ -262,6 +264,9 @@ namespace Unison.Core.Models
             sb.AppendLine("  Incoming pump stage time: " + FormatUtc(IncomingPumpStageUtc));
             sb.AppendLine("  Protocol nodes: " + SocketNodeQueueDepth);
             sb.AppendLine("  Pending IQ queries: " + PendingQueryCount);
+            sb.AppendLine(
+                "  Last dispatch: " + LastDispatchDurationMs + " ms tag=" +
+                (string.IsNullOrEmpty(LastDispatchNodeTag) ? "<none>" : LastDispatchNodeTag));
             sb.AppendLine("  Pending persistence messages: " + OfflinePersistPendingMessageCount);
             sb.AppendLine("  History sync: " + YesNo(HistorySyncProcessing));
             sb.AppendLine("  History catch-up banner: " + YesNo(HistoryCatchUpBannerActive));

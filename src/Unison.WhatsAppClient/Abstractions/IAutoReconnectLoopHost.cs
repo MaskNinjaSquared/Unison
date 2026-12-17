@@ -28,6 +28,12 @@ namespace Unison.WhatsAppClient.Abstractions
 
         TimeSpan ReconnectDelayForAttempt(int attempt);
 
+        /// <summary>
+        /// Backoff before the next connect attempt. May complete early when the
+        /// host reports network-up while this reconnect slot is held.
+        /// </summary>
+        Task DelayForReconnectAsync(TimeSpan delay);
+
         void PublishReconnectingStatus();
 
         void LogAutoReconnect(string message);

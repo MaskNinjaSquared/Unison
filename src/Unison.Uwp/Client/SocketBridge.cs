@@ -521,6 +521,28 @@ namespace Unison.Uwp.Client
             }
         }
 
+        public long LastDispatchDurationMs
+        {
+            get
+            {
+                WhatsAppSession session = Current;
+                return session != null && session.Connection != null
+                    ? session.Connection.LastDispatchDurationMs
+                    : 0;
+            }
+        }
+
+        public string LastDispatchNodeTag
+        {
+            get
+            {
+                WhatsAppSession session = Current;
+                return session != null && session.Connection != null
+                    ? session.Connection.LastDispatchNodeTag
+                    : string.Empty;
+            }
+        }
+
         public long DecodedNodeCount
         {
             get { return Interlocked.Read(ref _decodedNodeCount); }

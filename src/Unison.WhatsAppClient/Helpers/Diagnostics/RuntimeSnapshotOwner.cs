@@ -160,6 +160,8 @@ namespace Unison.WhatsAppClient.Helpers
                 snapshot.LastNodeProgressUtc = socket.LastNodeProcessingProgressUtc;
                 snapshot.SocketNodeQueueDepth = socket.QueuedNodeProcessingCount;
                 snapshot.PendingQueryCount = socket.PendingQueryCount;
+                snapshot.LastDispatchDurationMs = socket.LastDispatchDurationMs;
+                snapshot.LastDispatchNodeTag = socket.LastDispatchNodeTag;
                 snapshot.InboundFrameCount = socket.InboundFrameCount;
                 snapshot.DecodedNodeCount = socket.DecodedNodeCount;
             }

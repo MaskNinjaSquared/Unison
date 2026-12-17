@@ -38,6 +38,8 @@ namespace Unison.Core.Tests.Helpers
             release.TrySetResult(true);
             await WaitUntilAsync(() => handler.QueuedNodeProcessingCount == 0).ConfigureAwait(false);
             Assert.False(handler.HasStalledNodeProcessing(TimeSpan.FromMilliseconds(1)));
+            Assert.Equal("iq", handler.LastDispatchNodeTag);
+            Assert.True(handler.LastDispatchDurationMs >= 0);
         }
 
         [Fact]

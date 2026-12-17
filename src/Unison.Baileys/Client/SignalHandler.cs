@@ -1415,6 +1415,17 @@ namespace Unison.Baileys.Client
 
         private byte[] DecryptWithExistingSession(SignalMessage msg, string senderJid)
         {
+            // Hold _sessionLock for the full RMW: EncryptMessage already keeps the lock across
+            // ratchet crypto, so releasing here between load and store let encrypt∥decrypt race
+            // the same JID session (lost chain advances). Disk persist stays off-lock.
+            lock (_sessionLock)
+            {
+                return DecryptWithExistingSessionUnderLock(msg, senderJid);
+            }
+        }
+
+        private byte[] DecryptWithExistingSessionUnderLock(SignalMessage msg, string senderJid)
+        {
             var sessionCandidates = BuildSessionCandidatesForSender(senderJid);
             if (sessionCandidates.Count == 0)
             {
@@ -1423,14 +1434,11 @@ namespace Unison.Baileys.Client
             }
 
             var storedCandidates = new List<string>();
-            lock (_sessionLock)
+            foreach (var candidate in sessionCandidates)
             {
-                foreach (var candidate in sessionCandidates)
+                if (_authState.Sessions.ContainsKey(candidate))
                 {
-                    if (_authState.Sessions.ContainsKey(candidate))
-                    {
-                        storedCandidates.Add(candidate);
-                    }
+                    storedCandidates.Add(candidate);
                 }
             }
 
@@ -1448,12 +1456,9 @@ namespace Unison.Baileys.Client
             foreach (var candidate in sessionCandidates)
             {
                 byte[] sessionJson;
-                lock (_sessionLock)
+                if (!_authState.Sessions.TryGetValue(candidate, out sessionJson))
                 {
-                    if (!_authState.Sessions.TryGetValue(candidate, out sessionJson))
-                    {
-                        continue;
-                    }
+                    continue;
                 }
 
                 SessionData session;
@@ -1534,14 +1539,11 @@ namespace Unison.Baileys.Client
                 // Save updated session state (chain advancement and ratchet)
                 var updatedSessionJson = JsonConvert.SerializeObject(sessionToPersist);
                 byte[] updatedBytes = System.Text.Encoding.UTF8.GetBytes(updatedSessionJson);
-                lock (_sessionLock)
+                _authState.Sessions[candidate] = updatedBytes;
+                // If we decrypted via an alias/device variant, memoize under original senderJid too.
+                if (!string.Equals(candidate, senderJid, StringComparison.OrdinalIgnoreCase))
                 {
-                    _authState.Sessions[candidate] = updatedBytes;
-                    // If we decrypted via an alias/device variant, memoize under original senderJid too.
-                    if (!string.Equals(candidate, senderJid, StringComparison.OrdinalIgnoreCase))
-                    {
-                        _authState.Sessions[senderJid] = updatedBytes;
-                    }
+                    _authState.Sessions[senderJid] = updatedBytes;
                 }
 
                 EnqueueSessionPersist(candidate, updatedBytes);

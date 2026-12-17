@@ -1,3 +1,5 @@
+using System;
+
 namespace Unison.Core.Contracts
 {
     /// <summary>
@@ -7,5 +9,11 @@ namespace Unison.Core.Contracts
     public interface INetworkAccess
     {
         bool HasInternetAccess { get; }
+
+        /// <summary>
+        /// Raised when connectivity flips from offline (or unknown) to online.
+        /// Soft reconnect may cut a pending backoff delay; idle sessions ignore it.
+        /// </summary>
+        event EventHandler InternetBecameAvailable;
     }
 }

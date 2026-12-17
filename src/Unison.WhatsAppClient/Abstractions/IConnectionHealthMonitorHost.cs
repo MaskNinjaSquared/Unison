@@ -36,6 +36,10 @@ namespace Unison.WhatsAppClient.Abstractions
 
         int PendingQueryCount { get; }
 
+        long LastDispatchDurationMs { get; }
+
+        string LastDispatchNodeTag { get; }
+
         void ForceDisconnectMonitoredSocket();
 
         void RequestSoftReconnect(string reason);
