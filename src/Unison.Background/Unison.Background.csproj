@@ -123,8 +123,11 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="WhatsAppSocketActivityTask.cs" />
+    <Compile Include="WhatsAppPeriodicCatchUpTask.cs" />
     <Compile Include="VoipCallResourceTask.cs" />
     <Compile Include="Broker\SocketBrokerConstants.cs" />
+    <Compile Include="..\Unison.Domain\Helpers\Background\PeriodicCatchUpDecision.cs" Link="Helpers\PeriodicCatchUpDecision.cs" />
+
     <Compile Include="Broker\BrokerFrameJournal.cs" />
     <Compile Include="Broker\BrokerInterprocessLock.cs" />
     <Compile Include="Broker\BrokerLog.cs" />

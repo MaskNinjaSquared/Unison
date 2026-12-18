@@ -4,6 +4,16 @@
     {
         public const string TaskName = "Unison WhatsApp Socket Activity";
         public const string TaskEntryPoint = "Unison.Background.WhatsAppSocketActivityTask";
+        /// <summary>Spike C: TimeTrigger wakeup (no WA login in winmd — pending flag only).</summary>
+        public const string PeriodicCatchUpTaskName = "Unison WhatsApp Periodic Catch-Up";
+        public const string PeriodicCatchUpTaskEntryPoint =
+            "Unison.Background.WhatsAppPeriodicCatchUpTask";
+        /// <summary>UWP TimeTrigger floor is 15 minutes.</summary>
+        public const uint PeriodicCatchUpMinutes = 15;
+        /// <summary>Same key as LocalSettingsConstants.PeriodicCatchUpPending.</summary>
+        public const string PeriodicCatchUpPendingKey = "PeriodicCatchUpPending";
+        /// <summary>Same key as LocalSettingsConstants.PeriodicCatchUpLastTickUtc.</summary>
+        public const string PeriodicCatchUpLastTickUtcKey = "PeriodicCatchUpLastTickUtc";
         public const string LegacySocketId = "UnisonWhatsAppSocketV67";
         public const string RegressionInProcessTaskName =
             "Unison WhatsApp Socket Activity InProcess v2";
