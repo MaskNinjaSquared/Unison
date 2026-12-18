@@ -68,10 +68,10 @@ namespace Unison.Background
             bool socketRegistered = BrokerSocketStillRegistered(ownership);
             bool keepAliveEnabled = ReadBoolSetting(
                 SocketBrokerConstants.LocationKeepAliveEnabledKey);
-            bool processAlive = ForegroundAliveHeartbeat.IsAlive(
+            bool processAlive = PeriodicCatchUpAliveProbe.IsAlive(
                 ReadStringSetting(SocketBrokerConstants.ForegroundAliveUtcKey),
                 nowUtc,
-                ForegroundAliveHeartbeat.GraceSeconds);
+                PeriodicCatchUpAliveProbe.GraceSeconds);
             bool keepAliveProcessAlive = keepAliveEnabled && processAlive;
             bool alreadyPending = ReadBoolSetting(
                 SocketBrokerConstants.PeriodicCatchUpPendingKey);

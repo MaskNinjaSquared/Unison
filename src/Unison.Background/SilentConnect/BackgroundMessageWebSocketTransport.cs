@@ -191,7 +191,7 @@ namespace Unison.Background
             }
         }
 
-        private async void OnMessageReceived(
+        private void OnMessageReceived(
             MessageWebSocket sender,
             MessageWebSocketMessageReceivedEventArgs args)
         {

@@ -2351,7 +2351,7 @@ namespace Unison.Uwp
         {
             try
             {
-                ForegroundAliveHeartbeat.Touch(LocalSettingsAccess.Current);
+                ForegroundAliveHeartbeat.Touch(Helpers.LocalSettingsAccess.Current);
             }
             catch (Exception ex)
             {
@@ -2364,7 +2364,7 @@ namespace Unison.Uwp
         {
             try
             {
-                ForegroundAliveHeartbeat.Clear(LocalSettingsAccess.Current);
+                ForegroundAliveHeartbeat.Clear(Helpers.LocalSettingsAccess.Current);
             }
             catch (Exception ex)
             {
