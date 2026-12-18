@@ -11,6 +11,7 @@
 using System;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Unison.Core.Helpers.Background;
@@ -100,8 +101,18 @@ namespace Unison.Background
                 return;
             }
 
-            // DrainBrokerSocket / StartSilentConnect: until silent MD login ships in the
-            // winmd, mark pending so open → Resume reclaim (journal) + FULL → SQLite.
+            if (action == PeriodicCatchUpTickAction.StartSilentConnect)
+            {
+                bool connected = await PeriodicSilentConnect
+                    .TryConnectAsync(CancellationToken.None)
+                    .ConfigureAwait(false);
+                await BrokerLog.AppendAsync(
+                    "periodic-catch-up",
+                    "silent-connect-result ok=" + connected).ConfigureAwait(false);
+            }
+
+            // Always mark pending so open → EnsureConnected + FULL history → SQLite
+            // (Background never writes SQLite; journal frames are best-effort).
             WriteLocalSetting(SocketBrokerConstants.PeriodicCatchUpPendingKey, true);
             await BrokerLog.AppendAsync(
                 "periodic-catch-up",
