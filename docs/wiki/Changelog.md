@@ -2,6 +2,11 @@
 
 Newest first.
 
+## Periodic silent MD connect (spike C2)
+
+- Architecture exception: `Unison.Background` references `Unison.Socket` for `PeriodicSilentConnect` only (TimeTrigger when process dead / not keep-alive).
+- `BackgroundMessageWebSocketTransport` + `BackgroundAuthLoader` open a short `WhatsAppSession`, journal raw frames, then set `PeriodicCatchUpPending` so open → FULL history fills SQLite (no SQLite in the winmd).
+
 ## Periodic catch-up C2 gates (keep-alive early return)
 
 - `ForegroundAliveUtc` heartbeat while the UWP process holds the in-process path (launch/resume/visibility, LocationKeepAlive ticks, entered-background hold). Cleared on broker transfer / full suspend.

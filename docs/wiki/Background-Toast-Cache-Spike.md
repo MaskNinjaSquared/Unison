@@ -156,16 +156,16 @@ Enquanto o broker está dono do socket:
 - [ ] Com broker dono do socket: tick **não** marca pending
 - [ ] Sem sessão ligada: tick no-op
 
-### C2 (gates feitos; login Socket no winmd ainda stub)
+### C2 (gates + silent connect)
 
 | Peça | Papel |
 |---|---|
 | `ForegroundAliveUtc` | Heartbeat enquanto o processo vive (incl. LocationKeepAlive) |
-| `SkipKeepAliveAlive` | Keep-alive on + heartbeat fresco → **early return** (socket in-process já actualiza) |
-| `DrainBrokerSocket` / `StartSilentConnect` | Sem processo vivo: marca `PeriodicCatchUpPending` (login MD no winmd ainda não; FG faz o trabalho) |
-| Open path | `EnsureConnected` (reclaim/drain journal) + `RequestFullHistoryOnDemand` → preenche SQLite; **sem** SQLite na task BG |
+| `SkipKeepAliveAlive` | Keep-alive on + heartbeat fresco → **early return** |
+| `PeriodicSilentConnect` | `StartSilentConnect`: MessageWebSocket + `WhatsAppSession` (~22s), journal raw frames, depois **sempre** `MarkPending` |
+| Open path | `EnsureConnected` + `RequestFullHistoryOnDemand` → SQLite; **sem** SQLite na task BG |
 
-Login MD silencioso completo no Background (Socket + transport) continua exceção de arquitetura — próximo commit quando a excepção for aceite no código.
+Excepção documentada: Background → `Unison.Socket` só para este caminho. Dual-session: gates + `BrokerInterprocessLock`.
 
 ---
 
