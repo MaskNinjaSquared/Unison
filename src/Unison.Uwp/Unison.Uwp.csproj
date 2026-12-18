@@ -282,6 +282,8 @@
     <Compile Include="Transport\StreamSocketWebSocketTransport.cs" />
     <Compile Include="Transport\NoiseSessionStore.cs" />
     <Compile Include="Services\SocketBrokerCoordinator.cs" />
+    <Compile Include="Services\PeriodicCatchUpOnWakeService.cs" />
+
     <Compile Include="Services\BackgroundAccessService.cs" />
     <Compile Include="Services\AppLifecycleService.cs" />
     <Compile Include="Services\AppVisibilityService.cs" />

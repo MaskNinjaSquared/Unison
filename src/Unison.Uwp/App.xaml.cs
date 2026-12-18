@@ -1472,6 +1472,8 @@ namespace Unison.Uwp
             services.AddSingleton<IRuntimeDiagnostics>(_ => RuntimeDiagnosticsService.Instance);
             services.AddSingleton<ChatOpenMetadataProbe>();
             services.AddSingleton<ISocketBrokerService>(_ => SocketBrokerCoordinator.Instance);
+            services.AddSingleton<IPeriodicCatchUpOnWake, PeriodicCatchUpOnWakeService>();
+
             services.AddSingleton<IBackgroundAccessService, BackgroundAccessService>();
             services.AddSingleton<IAppLifecycle, AppLifecycleService>();
             services.AddSingleton<IAppVisibility, AppVisibilityService>();
@@ -1679,6 +1681,8 @@ namespace Unison.Uwp
             _ = Services.GetRequiredService<ICallLogService>().InitializeAsync();
             Services.GetRequiredService<ICallScreenPresenter>().Start();
             Services.GetRequiredService<VoipIncomingCallWakeBridge>().Start();
+            // Spike C: drain TimeTrigger pending flag when the socket comes up.
+            Services.GetRequiredService<IPeriodicCatchUpOnWake>().Start();
 #if DEBUG
             Services.GetRequiredService<IDebugSendService>().Start();
 #endif
@@ -2298,6 +2302,7 @@ namespace Unison.Uwp
                 }
 
                 await connection.ResumeAsync();
+                await TryConsumePeriodicCatchUpPendingAsync();
             }
             catch (Exception ex)
             {
@@ -2310,6 +2315,30 @@ namespace Unison.Uwp
             finally
             {
                 Interlocked.Exchange(ref _resumeDispatchRunning, 0);
+            }
+        }
+
+        /// <summary>
+        /// Spike C: TimeTrigger may have left PeriodicCatchUpPending while the process was dead.
+        /// </summary>
+        private async System.Threading.Tasks.Task TryConsumePeriodicCatchUpPendingAsync()
+        {
+            try
+            {
+                IPeriodicCatchUpOnWake catchUp = Services?.GetService<IPeriodicCatchUpOnWake>();
+                if (catchUp == null)
+                {
+                    return;
+                }
+
+                await catchUp.TryRunAsync();
+            }
+            catch (Exception ex)
+            {
+                RuntimeDiagnosticsService.Instance.RecordException(
+                    "periodic-catch-up",
+                    "resume-consume-failed",
+                    ex);
             }
         }
 
@@ -2753,6 +2782,7 @@ namespace Unison.Uwp
                 // OnLaunched is not called again when the process is resumed, so the
                 // connection must be restored explicitly.
                 await ResumeConnectionWhenVisibleAsync();
+                await TryConsumePeriodicCatchUpPendingAsync();
                 await ApplyLocationKeepAliveConfigAsync();
                 RuntimeDiagnosticsService.Instance.Write(
                     "lifecycle",
