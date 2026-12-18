@@ -17,7 +17,7 @@ Agents: read this before adding a view, service, façade, or socket use case.
 | `Unison.Socket` | `Unison.Baileys` | WinRT, SQLite, Core ViewModels |
 | `Unison.Baileys` | `Unison.Proto` | Other Unison projects |
 | `Unison.Proto` | `Google.Protobuf` only (generated `WAProto.cs`) | Every Unison project |
-| `Unison.Background` | `Unison.Baileys`, `Unison.Proto` | Core, Socket, Application, XAML |
+| `Unison.Background` | `Unison.Baileys`, `Unison.Proto`; **exception (Spike C2):** `Unison.Socket` for TimeTrigger silent MD login only | Core, Application, XAML; do not grow Socket use beyond `PeriodicSilentConnect` |
 | `Unison.Uwp` | All of the above | Protocol logic that belongs in Socket |
 
 - ViewModels live in **Core** (presentation helpers only under `Helpers/`). Contracts, models, state and rules that the client or a store reads live in **Domain** under the same folders and the same `Unison.Core.*` namespaces, so moving a file between the two never changes a `using`. Rule of thumb: if `Unison.WhatsAppClient` or `Unison.Persistence` needs it, it goes in Domain.

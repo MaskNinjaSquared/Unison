@@ -9,7 +9,7 @@ Unison is split so that **WhatsApp protocol and session** live in a portable lib
 3. **Facades own policy.** Screens subscribe to `IConnectionService`, `IMessageService`, `IContactService`, and the other WhatsApp contracts — not to raw client events.
 4. **Core has no XAML.** `Unison.Core` and `Unison.Domain` are netstandard2.0. WinRT types stay in `Unison.Uwp` behind interfaces.
 5. **The client never sees ViewModels.** `Unison.WhatsAppClient` and `Unison.Persistence` reference `Unison.Domain` only. `Unison.Core` (ViewModels, factories, navigation, presentation helpers) sits on top of Domain. A type the client or a store needs belongs in Domain; a type only the UI reads stays in Core.
-6. **Background has no Core.** The out-of-process task references only `Unison.Baileys` (plus the generated `Unison.Proto`), so it can decode frames and show toasts without pulling in ViewModels.
+6. **Background has no Core.** The out-of-process task references `Unison.Baileys` + `Unison.Proto` for the broker. **Spike C2 exception:** it may also reference `Unison.Socket` solely for `PeriodicSilentConnect` (TimeTrigger silent MD login when the process is dead). No ViewModels, no SQLite writes in the winmd.
 
 ## Project graph
 
@@ -36,6 +36,7 @@ flowchart TB
     App --> Socket
     Socket --> Baileys
     Bg --> Baileys
+    Bg -.->|C2 silent connect only| Socket
 ```
 
 | Project | Target | Role |
@@ -47,7 +48,7 @@ flowchart TB
 | `Unison.Persistence` | netstandard2.0 | SQLite stores over `IAppDataPaths`; references Domain |
 | `Unison.Socket` | netstandard2.0 | Baileys 7.0.0-rc14 session and protocol |
 | `Unison.Baileys` | netstandard2.0 | Crypto, Noise, Signal, protobuf, `AuthState` |
-| `Unison.Background` | UAP winmdobj | Out-of-process broker; **no** Core / Socket / Application reference |
+| `Unison.Background` | UAP winmdobj | Out-of-process broker; Baileys/Proto; **Spike C2 exception:** `Unison.Socket` only for `PeriodicSilentConnect` (TimeTrigger silent login) |
 
 Solution file: `Unison.slnx`. Ignore the nested stub `src/Unison.Socket/Unison.Socket/` (empty WinUI project). The real library is `src/Unison.Socket/Unison.Socket.csproj`.
 
