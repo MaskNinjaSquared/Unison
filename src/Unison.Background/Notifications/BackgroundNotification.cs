@@ -703,21 +703,24 @@ namespace Unison.Background
         /// False when refreshing the same chat toast in one sequence (stage-1 → decrypt)
         /// so the tally is not double-counted.
         /// </param>
+        /// <summary>
+        /// Coalesce toast. Returns false on filter/failure; <paramref name="error"/> is set
+        /// via a callback because async methods cannot use <c>out</c> (CS1988).
+        /// </summary>
         public static async Task<bool> ShowCoalescedRealMessageAsync(
             BackgroundNotificationContent content,
-            out string error,
+            Action<string> setError = null,
             bool incrementCount = true)
         {
-            error = string.Empty;
             if (content == null || !content.IsRealMessage)
             {
-                error = "InvalidRealMessageContent";
+                setError?.Invoke("InvalidRealMessageContent");
                 return false;
             }
 
             if (!IsToastAudienceAllowed(content))
             {
-                error = "Filtered";
+                setError?.Invoke("Filtered");
                 return false;
             }
 
@@ -759,11 +762,18 @@ namespace Unison.Background
             content.Title = decision.Title;
             content.Preview = decision.Preview;
             string chatTag = BackgroundToastCoalesce.BuildChatTag(content.ChatJid);
-            return ShowRealMessage(
+            string error;
+            bool shown = ShowRealMessage(
                 content,
                 chatTag,
                 decision.SilentAudio,
                 out error);
+            if (!shown)
+            {
+                setError?.Invoke(error);
+            }
+
+            return shown;
         }
 
         public static bool ShowRealMessage(

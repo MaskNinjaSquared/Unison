@@ -321,7 +321,7 @@ namespace Unison.Background
                             await BackgroundToastPresenter
                                 .ShowCoalescedRealMessageAsync(
                                     senderPreview,
-                                    out senderPreviewError);
+                                    err => senderPreviewError = err);
                     }
                     else
                     {
@@ -393,7 +393,7 @@ namespace Unison.Background
                 foreach (BackgroundNotificationContent content in
                         preview.Notifications)
                 {
-                    string candidateError;
+                    string candidateError = string.Empty;
                     bool candidateShown;
                     if (!string.IsNullOrWhiteSpace(content.ChatJid))
                     {
@@ -410,7 +410,7 @@ namespace Unison.Background
                             await BackgroundToastPresenter
                                 .ShowCoalescedRealMessageAsync(
                                     content,
-                                    out candidateError,
+                                    err => candidateError = err ?? string.Empty,
                                     incrementCount: !refreshOnly);
                     }
                     else
