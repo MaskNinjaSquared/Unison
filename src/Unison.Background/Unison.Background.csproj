@@ -134,6 +134,8 @@
     <Compile Include="Broker\RawWebSocketConnection.cs" />
     <Compile Include="Broker\BackgroundNoiseDecoder.cs" />
     <Compile Include="Notifications\BackgroundNotification.cs" />
+    <Compile Include="Broker\BrokerToastSummaryStore.cs" />
+    <Compile Include="..\Unison.Domain\Helpers\Notifications\BackgroundToastCoalesce.cs" Link="Notifications\BackgroundToastCoalesce.cs" />
     <Compile Include="Helpers\BackgroundStrings.cs" />
     <Compile Include="Preview\BackgroundMessagePreviewEngine.cs" />
     <Compile Include="Preview\BackgroundEnvelopePreviewResolver.cs" />

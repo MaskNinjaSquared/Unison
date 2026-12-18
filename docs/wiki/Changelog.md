@@ -2,6 +2,11 @@
 
 Newest first.
 
+## Background toast coalesce + summary cache (spike A/B)
+
+- Broker toasts for the same chat share a stable 16-char tag (`BackgroundToastCoalesce`); the 2nd+ message replaces the toast with “Has new messages” (localized) and silent audio so Action Center is not flooded. Journal writes are unchanged.
+- `BrokerToastSummaryStore` (`broker-toast-summary.json`) keeps per-chat counts for coalesce across BG activations; cleared on reclaim and on fresh-connect journal wipe. No SQLite in the background task. See [Background toast + cache spike](Background-Toast-Cache-Spike).
+
 ## Phase E flip: Unison.Domain
 
 - New `src/Unison.Domain` (netstandard2.0, no project references) holds everything WhatsAppClient and Persistence read from Core: models, contracts, state, mappers, product policy and pure helpers (343 files). `Unison.Core` keeps ViewModels, factories, navigation and UI-only helpers (226 files) and references Domain.

@@ -5,6 +5,7 @@
 * [Socket stack](Socket-Stack)
 * [Application layer](Application-Layer)
 * [Background broker](Background-Broker)
+* [Background toast + cache spike](Background-Toast-Cache-Spike)
 * [UI and shell](UI-and-Shell)
 * [Coding standards](Coding-Standards)
 * [UI work scheduling](Ui-Work-Scheduling)

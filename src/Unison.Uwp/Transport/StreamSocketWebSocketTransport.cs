@@ -354,6 +354,14 @@ namespace Unison.Uwp.Transport
                 await BackgroundSignalSnapshotStore.ClearAsync();
                 await BackgroundDisplayNameStore.ClearAsync();
                 await BrokerFrameJournal.ClearAsync();
+                try
+                {
+                    await BrokerToastSummaryStore.ClearAsync();
+                }
+                catch
+                {
+                }
+
                 await BrokerLog.AppendAsync(
                     "journal",
                     "journal-cleared reason=fresh-connection; tlsFirst=True");
@@ -996,6 +1004,14 @@ namespace Unison.Uwp.Transport
                         "socket-broker",
                         "ownership-reclaimed",
                         "id=" + _socketId);
+                    // Spike B: toast summary is UX-only; clear after a successful reclaim.
+                    try
+                    {
+                        await BrokerToastSummaryStore.ClearAsync();
+                    }
+                    catch
+                    {
+                    }
                 }
                 return attached;
             }

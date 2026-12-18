@@ -297,13 +297,13 @@ namespace Unison.Background
             bool hasNotifiableMessageEnvelope = false;
             int messageEnvelopeCount = 0;
             int notifiableMessageEnvelopeCount = 0;
+            BackgroundNotificationContent senderPreview = null;
             try
             {
                 BackgroundEnvelopePreviewResult envelopePreview =
                     await BackgroundEnvelopePreviewResolver
                         .ResolveNewestDetailedAsync(decoded.Frames);
-                BackgroundNotificationContent senderPreview =
-                    envelopePreview.Notification;
+                senderPreview = envelopePreview.Notification;
                 messageEnvelopeCount =
                     envelopePreview.MessageEnvelopeCount;
                 notifiableMessageEnvelopeCount =
@@ -313,11 +313,24 @@ namespace Unison.Background
                 string senderPreviewError = string.Empty;
                 if (senderPreview != null)
                 {
-                    senderPreviewShown =
-                        BackgroundToastPresenter.ShowRealMessage(
-                            senderPreview,
-                            replacementTag,
-                            out senderPreviewError);
+                    // Prefer stable chat tag so stage-1 is replaced by coalesce
+                    // (sequence tag alone would leave a duplicate toast).
+                    if (!string.IsNullOrWhiteSpace(senderPreview.ChatJid))
+                    {
+                        senderPreviewShown =
+                            await BackgroundToastPresenter
+                                .ShowCoalescedRealMessageAsync(
+                                    senderPreview,
+                                    out senderPreviewError);
+                    }
+                    else
+                    {
+                        senderPreviewShown =
+                            BackgroundToastPresenter.ShowRealMessage(
+                                senderPreview,
+                                replacementTag,
+                                out senderPreviewError);
+                    }
                 }
                 else if (hasNotifiableMessageEnvelope)
                 {
@@ -381,11 +394,34 @@ namespace Unison.Background
                         preview.Notifications)
                 {
                     string candidateError;
-                    bool candidateShown =
-                        BackgroundToastPresenter.ShowRealMessage(
-                            content,
-                            replacementTag,
-                            out candidateError);
+                    bool candidateShown;
+                    if (!string.IsNullOrWhiteSpace(content.ChatJid))
+                    {
+                        // Same chat already toasted in stage-1 this sequence:
+                        // refresh body/tag without bumping the tally twice.
+                        bool refreshOnly =
+                            senderPreviewShown &&
+                            senderPreview != null &&
+                            string.Equals(
+                                content.ChatJid,
+                                senderPreview.ChatJid,
+                                StringComparison.OrdinalIgnoreCase);
+                        candidateShown =
+                            await BackgroundToastPresenter
+                                .ShowCoalescedRealMessageAsync(
+                                    content,
+                                    out candidateError,
+                                    incrementCount: !refreshOnly);
+                    }
+                    else
+                    {
+                        candidateShown =
+                            BackgroundToastPresenter.ShowRealMessage(
+                                content,
+                                replacementTag,
+                                out candidateError);
+                    }
+
                     fullPreviewShown =
                         fullPreviewShown || candidateShown;
                     if (!candidateShown &&
@@ -442,6 +478,16 @@ namespace Unison.Background
 
             bool anyRealPreviewShown =
                 senderPreviewShown || fullPreviewShown;
+            // Stage-1 used a sequence tag; coalesced reals use a chat tag —
+            // drop the placeholder so Action Center does not keep both.
+            if (anyRealPreviewShown && pendingToastShown)
+            {
+                string clearPendingError;
+                BackgroundToastPresenter.ClearReplacement(
+                    replacementTag,
+                    out clearPendingError);
+            }
+
             if (!anyRealPreviewShown &&
                 !pendingToastShown &&
                 (hasNotifiableMessageEnvelope ||

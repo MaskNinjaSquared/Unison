@@ -49,6 +49,8 @@ It does **not** run a handshake, does **not** send application IQs, and does **n
 - Foreground uses the same presenter shape: circular avatar (`hint-crop="circle"`), group title = group name / body = `Author: message`, direct = contact + body
 - Missing local avatar → `Assets/Toast/avatar_contact.png` or `avatar_group.png`
 
+**Planned (spike):** coalesce multiple messages from the same chat into one toast, and keep a cheap summary sidecar while the journal remains source of truth — see [Background toast + cache spike](Background-Toast-Cache-Spike). Toast UX must never gate journal writes.
+
 ## Coordinator (UWP)
 
 `SocketBrokerCoordinator` implements `ISocketBrokerService`:
