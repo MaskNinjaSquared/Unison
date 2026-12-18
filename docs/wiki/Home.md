@@ -29,7 +29,7 @@ The **Unison.Socket** stack (Baileys **7.0.0-rc14**) is now the foundation for W
 | [Socket stack](Socket-Stack) | `Unison.Socket`, Baileys, use cases, protocol |
 | [Application layer](Application-Layer) | Core, UWP facades, DI, ViewModels |
 | [Background broker](Background-Broker) | Out-of-process socket, journal, toasts |
-| [Background toast + cache spike](Background-Toast-Cache-Spike) | Spike A/B: coalesce toasts per chat; journal/summary cache → apply on resume (no SQLite in BG) |
+| [Background toast + cache spike](Background-Toast-Cache-Spike) | Spike A/B coalesce + summary; C1 TimeTrigger pending → foreground catch-up (C2 = silent BG login later) |
 | [UI and shell](UI-and-Shell) | Navigation, themes, i18n, chat surface |
 | [Coding standards](Coding-Standards) | Spec: MVVM, DI, folders, façades — how to write new code |
 | [UI work scheduling](Ui-Work-Scheduling) | Waits behind chat open / offline tips (`IUiWorkHolds`) and storm coalescing |

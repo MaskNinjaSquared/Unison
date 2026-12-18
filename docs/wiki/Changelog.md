@@ -2,6 +2,11 @@
 
 Newest first.
 
+## Periodic catch-up TimeTrigger (spike C1)
+
+- `WhatsAppPeriodicCatchUpTask` runs on a 15-minute `TimeTrigger`: when a linked session exists and the broker does **not** own the socket, it sets `PeriodicCatchUpPending` (and stamps `PeriodicCatchUpLastTickUtc`). No WhatsApp login in the Background winmd.
+- `SocketBrokerCoordinator` registers the timer alongside `SocketActivity` (`v673c1-r1`). Foreground `PeriodicCatchUpOnWakeService` drains the flag on resume/visibility and when the socket reports connected → `EnsureConnected` + `RequestFullHistoryOnDemand("periodic-catch-up-timer")`. See [Background toast + cache spike](Background-Toast-Cache-Spike) § Spike C.
+
 ## Background toast coalesce + summary cache (spike A/B)
 
 - Broker toasts for the same chat share a stable 16-char tag (`BackgroundToastCoalesce`); the 2nd+ message replaces the toast with “Has new messages” (localized) and silent audio so Action Center is not flooded. Journal writes are unchanged.

@@ -10,6 +10,7 @@ The **session/protocol stack** now lives in `Unison.Socket`. The **raw TCP socke
 - References **only** `Unison.Baileys` — no Core, no Socket
 - Entry: `Unison.Background.WhatsAppSocketActivityTask` (declared in the UWP `Package.appxmanifest`)
 - Triggered for `SocketActivity`, `KeepAliveTimerExpired` (WebSocket ping), `SocketClosed`
+- Spike C1: second entry `WhatsAppPeriodicCatchUpTask` (`TimeTrigger` ≥15 min) — sets `PeriodicCatchUpPending` only; no WA login in the winmd (foreground drains the flag)
 
 ## What the task does
 
@@ -56,7 +57,8 @@ It does **not** run a handshake, does **not** send application IQs, and does **n
 `SocketBrokerCoordinator` implements `ISocketBrokerService`:
 
 - Registers `BackgroundTaskBuilder` + `SocketActivityTrigger` (`IsNetworkRequested = true`)
-- Schema marker `v673b1-r1` + package version; re-registers if the schema changed
+- Also registers `WhatsAppPeriodicCatchUpTask` with `TimeTrigger(15)` (Spike C1 pending-flag wakeup)
+- Schema marker `v673c1-r1` + package version; re-registers if the schema changed or either task is missing
 - Removes the old in-process activity task / socket id from v6.7.2
 - `DisposeBrokerSocketAsync` cancels I/O and clears ownership
 

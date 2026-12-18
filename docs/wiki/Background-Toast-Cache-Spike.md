@@ -1,8 +1,9 @@
 # Spike A+B — toasts agregados + cache barato (sem perder mensagens)
 
 **Status:** Spike A+B **implementados** (2026-12-17) — coalescing + summary JSON; falta smoke 15063.  
-**Não-objetivo deste spike:** TimeTrigger 15 min com login WA novo (fase C, depois).  
-**Objetivo de produto:** enquanto o app está suspenso/minimizado, o utilizador **vê** atividade (toast) e no próximo arranque o foreground **não perde** o que o broker já leu.
+**Spike C1:** TimeTrigger 15 min **implementado** — pending flag + catch-up no foreground (sem login MD no winmd).  
+**Não-objetivo C1 / fica C2:** login WA silencioso completo dentro do Background (exige exceção de arquitetura: Socket/transport no winmd).  
+**Objetivo de produto:** enquanto o app está suspenso/minimizado, o utilizador **vê** atividade (toast) e no próximo arranque o foreground **não perde** o que o broker já leu; se o broker morreu, o timer pede catch-up no próximo wake.
 
 ### Quando agrega vs realtime (produto)
 
@@ -85,7 +86,6 @@ Regras:
 ### Fora de A
 
 - Agrupar *across* chats (“Unison: 5 chats”) — não neste spike  
-- TimeTrigger / segundo WebSocket  
 - Mudar política de reconnect toast
 
 ---
@@ -132,29 +132,49 @@ Enquanto o broker está dono do socket:
 ### Fora de B
 
 - Aplicar journal **direto** em SQLite no Background  
-- Cold restore on-by-default (continua [Background-Broker](Background-Broker#cold-restore))  
-- Daemon TimeTrigger com login novo
+- Cold restore on-by-default (continua [Background-Broker](Background-Broker#cold-restore))
 
 ---
 
-## Ordem de implementação (hoje → seguinte)
+## Spike C — TimeTrigger wakeup (C1 feito; C2 depois)
+
+### C1 (código atual)
+
+| Peça | Papel |
+|---|---|
+| `WhatsAppPeriodicCatchUpTask` | `TimeTrigger(15)`: se sessão ligada e broker **não** é dono → `PeriodicCatchUpPending=true` |
+| `PeriodicCatchUpDecision` | Gates puros (no session / broker owns / already pending / mark) |
+| `SocketBrokerCoordinator` | Regista SocketActivity **e** o timer (`v673c1-r1`) |
+| `PeriodicCatchUpOnWakeService` | No resume / status `open`/`connected`/`synced`: limpa flag → `EnsureConnected` → `RequestFullHistoryOnDemand` |
+
+**Não** abre WebSocket nem faz login MD no Background. Kill-switch: `Owner` `background`/`broker` → skip.
+
+### Aceite C1 (device)
+
+- [ ] Com app morto e broker sem socket: após ≥15 min, `PeriodicCatchUpPending` fica true (journal `socket-broker.log` / LocalSettings)
+- [ ] Abrir o app → connect + FULL history pedido (`periodic-catch-up-timer` nos diagnostics)
+- [ ] Com broker dono do socket: tick **não** marca pending
+- [ ] Sem sessão ligada: tick no-op
+
+### C2 (não feito)
+
+Login MD silencioso no winmd (Socket + transport) — exceção de arquitetura; dual-session e orçamento BG são o risco.
+
+---
+
+## Ordem de implementação
 
 ```
-Spike A (toasts)          Spike B (cache/summary)
-     │                           │
-     ├─ helper Decide + testes   ├─ SummaryStore + testes
-     ├─ Tag estável por JID      ├─ upsert na task
-     ├─ ShowRealMessage coalesce ├─ clear no reclaim
-     └─ resw + device A          └─ device B
-              \                 /
-               \               /
-                v             v
-         (depois) Spike C — TimeTrigger wakeup
-         só se A+B estáveis no 15063
+Spike A (toasts) ✓     Spike B (cache/summary) ✓
+              \               /
+               \             /
+                v           v
+         Spike C1 — TimeTrigger pending + FG catch-up ✓
+                │
+                v
+         (depois) Spike C2 — login silencioso no BG (arch exception)
+         + smoke A/B/C1 no 15063
 ```
-
-**Começar por A** — valor imediato (“não perco o aviso”), risco baixo, zero mudança de wire.  
-**B em paralelo ou logo a seguir** — reforça “não perco o conteúdo” no reclaim; o journal já carrega a maior parte.
 
 ---
 
@@ -165,7 +185,7 @@ Spike A (toasts)          Spike B (cache/summary)
 | Tag collision (16 chars) | Hash estável + testes de colisão em JIDs conhecidos; group fixo `unison-bg` |
 | Silenciar áudio demais | 1º toast do chat com som; replaces silent |
 | Summary stale após kill | Clear no Open/drain; toast UX-only |
-| Dual-session se alguém ligar TimeTrigger cedo | Spike C só depois; kill-switch se `IsSocketOwnedByBroker` |
+| Dual-session no TimeTrigger | C1 só marca flag; kill-switch se broker owns; C2 ainda bloqueado |
 
 ---
 
@@ -176,6 +196,13 @@ Spike A (toasts)          Spike B (cache/summary)
 3. Smoke ARM 15063: storm de msgs → 1 toast/chat + msgs no app após resume.  
 4. Nenhuma referência nova a Socket/Core desde Background.  
 5. Nenhuma escrita SQLite na Background task.
+
+## Definition of done (C1)
+
+1. Manifest `timer` + registration `TimeTrigger(15)` + pending flag + FG consumer.  
+2. `PeriodicCatchUpDecision` testes verdes.  
+3. Background ainda sem Socket/Core project reference.  
+4. Smoke 15063: tick com broker morto → pending → open app pede FULL.
 
 ---
 
