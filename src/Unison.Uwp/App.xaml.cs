@@ -27,6 +27,7 @@ using Unison.Core.Services;
 using Unison.Core.Diagnostics;
 using Unison.Core.Factories;
 using Unison.Core.Helpers;
+using Unison.Core.Helpers.Background;
 using Unison.Core.Helpers.Calls;
 using Unison.Core.Helpers.Messages;
 using Unison.Core.Mappers;
@@ -1705,6 +1706,7 @@ namespace Unison.Uwp
                 "launched",
                 "prelaunch=" + e.PrelaunchActivated + "; previousState=" + e.PreviousExecutionState);
             RuntimeDiagnosticsService.Instance.StartHealthSampling();
+            TouchForegroundAliveHeartbeat();
             NotificationService.Instance.Initialize();
             LiveTilesService.Instance.Initialize();
             EnsureWindowVisibilityTracking();
@@ -2271,6 +2273,8 @@ namespace Unison.Uwp
                 return;
             }
 
+            TouchForegroundAliveHeartbeat();
+
             // Do not start a second connection during the first visible event of a cold
             // launch. Only a window that was previously hidden represents a resume path.
             if (_windowWasHidden)
@@ -2339,6 +2343,32 @@ namespace Unison.Uwp
                     "periodic-catch-up",
                     "resume-consume-failed",
                     ex);
+            }
+        }
+
+        /// <summary>Spike C2: tell the TimeTrigger this process still holds the in-process path.</summary>
+        private static void TouchForegroundAliveHeartbeat()
+        {
+            try
+            {
+                ForegroundAliveHeartbeat.Touch(LocalSettingsAccess.Current);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("[App] TouchForegroundAlive: " + ex.Message);
+            }
+        }
+
+        /// <summary>Full suspend / broker handoff — timer may start a silent connect path.</summary>
+        private static void ClearForegroundAliveHeartbeat()
+        {
+            try
+            {
+                ForegroundAliveHeartbeat.Clear(LocalSettingsAccess.Current);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("[App] ClearForegroundAlive: " + ex.Message);
             }
         }
 
@@ -2563,6 +2593,8 @@ namespace Unison.Uwp
                 string holdReason = ReasonToKeepSocketInProcess();
                 if (holdReason != null)
                 {
+                    // In-process hold (keep-alive): renew alive stamp; do not clear.
+                    TouchForegroundAliveHeartbeat();
                     RuntimeDiagnosticsService.Instance.Write(
                         "socket-broker",
                         "entered-background-result",
@@ -2571,6 +2603,11 @@ namespace Unison.Uwp
                 }
 
                 bool transferred = await App.GetConnectionService().TransferActiveSocketToBrokerAsync("entered-background");
+                if (transferred)
+                {
+                    ClearForegroundAliveHeartbeat();
+                }
+
                 RuntimeDiagnosticsService.Instance.Write(
                     "socket-broker",
                     "entered-background-result",
@@ -2650,6 +2687,7 @@ namespace Unison.Uwp
         private void OnLeavingBackground(object sender, LeavingBackgroundEventArgs e)
         {
             RuntimeDiagnosticsService.Instance.Write("lifecycle", "leaving-background");
+            TouchForegroundAliveHeartbeat();
             ApplyWindowChromeBootstrap();
             _ = ResumeConnectionWhenVisibleAsync();
         }
@@ -2743,6 +2781,11 @@ namespace Unison.Uwp
                         "lifecycle",
                         "suspending-shutdown-complete");
                 }
+
+                // Full suspend path: clear so TimeTrigger may StartSilentConnect.
+                // Keep-alive that only skipped EnteredBackground transfer renews via
+                // LocationKeepAlive ApplyConfig / Geolocator ticks while the process lives.
+                ClearForegroundAliveHeartbeat();
             }
             catch (Exception ex)
             {
@@ -2773,6 +2816,7 @@ namespace Unison.Uwp
             RuntimeDiagnosticsService.Instance.Write("lifecycle", "resuming-start");
             try
             {
+                TouchForegroundAliveHeartbeat();
                 // Mobile often survives shell-change Exit(); resume never hits OnLaunched.
                 // Do not remount Theme.xaml on every resume (FileOpenPicker white flash on
                 // Legacy) — only when SelectedShell changed or a pending shell toast is owed.

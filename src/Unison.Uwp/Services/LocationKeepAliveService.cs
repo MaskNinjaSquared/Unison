@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Threading.Tasks;
 using Unison.Core.Constants;
 using Unison.Core.Contracts;
+using Unison.Core.Helpers.Background;
 using Windows.ApplicationModel.ExtendedExecution;
 using Windows.Devices.Geolocation;
 using Windows.Foundation.Metadata;
@@ -51,6 +52,8 @@ namespace Unison.Uwp.Services
                 {
                     await StartAsync().ConfigureAwait(true);
                 }
+
+                ForegroundAliveHeartbeat.Touch(_localSettings);
             }
             else
             {
@@ -237,7 +240,8 @@ namespace Unison.Uwp.Services
 
         private void OnPositionChanged(Geolocator sender, PositionChangedEventArgs args)
         {
-            // Unused — subscription only justifies LocationTracking.
+            // Subscription justifies LocationTracking; also renews C2 process-alive stamp.
+            ForegroundAliveHeartbeat.Touch(_localSettings);
         }
 
         private void OnGeolocatorStatusChanged(Geolocator sender, StatusChangedEventArgs args)

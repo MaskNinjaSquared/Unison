@@ -1,9 +1,9 @@
 // =============================================================================
 // PeriodicCatchUpOnWakeService
 //
-// Spike C1 foreground consumer: TimeTrigger sets PeriodicCatchUpPending; on
-// resume / connected status we EnsureConnected + FULL history. No second session
-// is opened from Background.
+// Spike C foreground consumer: TimeTrigger sets PeriodicCatchUpPending; on
+// resume / connected status we EnsureConnected (reclaim/drain journal silently)
+// + FULL history so missing rows land in SQLite. No second session from Background.
 // =============================================================================
 using System;
 using System.Threading;
@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using Unison.Core.Constants;
 using Unison.Core.Contracts;
 using Unison.Core.Contracts.WhatsApp;
+using Unison.Core.Helpers.Background;
 
 namespace Unison.Uwp.Services
 {
@@ -59,6 +60,7 @@ namespace Unison.Uwp.Services
             {
                 // Clear first so a crash mid-run does not loop forever on every wake.
                 _settings.Set(LocalSettingsConstants.PeriodicCatchUpPending, false);
+                ForegroundAliveHeartbeat.Touch(_settings);
 
                 if (!await _connection.IsRegisteredAsync().ConfigureAwait(false))
                 {
@@ -71,8 +73,12 @@ namespace Unison.Uwp.Services
 
                 RuntimeDiagnosticsService.Instance.Write(
                     "periodic-catch-up",
-                    "consume-start");
+                    "consume-start",
+                    "drain-then-sqlite=1");
 
+                // Resume/EnsureConnected reclaims broker journal into the live session
+                // (silent drain). FULL history then fills SQLite gaps for anything not
+                // already persisted — Background never writes SQLite itself.
                 await _connection.EnsureConnectedAsync().ConfigureAwait(false);
                 bool requested = await _history
                     .RequestFullHistoryOnDemandAsync("periodic-catch-up-timer")
