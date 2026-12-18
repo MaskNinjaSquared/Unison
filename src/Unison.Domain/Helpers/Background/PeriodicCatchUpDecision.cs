@@ -1,9 +1,11 @@
 // =============================================================================
 // PeriodicCatchUpDecision
 //
-// Pure gates for the Spike C TimeTrigger tick: mark a LocalSettings pending flag
-// when the broker is not holding the socket, so the foreground can EnsureConnected
-// + FULL history on the next wake. No WA login in the Background winmd (C2 later).
+// Pure gates for the Spike C TimeTrigger tick.
+// C1: MarkPending for foreground EnsureConnected + FULL → SQLite.
+// C2: SkipKeepAliveAlive (in-process already updating); StartSilentConnect when
+//     process is dead/fully suspended (BG login behind arch exception; until then
+//     maps to MarkPending). DrainBrokerSocket when AllSockets still holds a socket.
 // Linked into Unison.Background (no Domain project reference from the winmd).
 // =============================================================================
 using System;
@@ -21,12 +23,18 @@ namespace Unison.Core.Helpers.Background
         SkipNoSession = 0,
         SkipBrokerOwnsSocket = 1,
         SkipAlreadyPending = 2,
-        MarkPending = 3
+        /// <summary>LocationKeepAlive (or equivalent) holds the process + socket — early return.</summary>
+        SkipKeepAliveAlive = 3,
+        /// <summary>Broker socket still in AllSockets — drain / leave to activity; do not second-login.</summary>
+        DrainBrokerSocket = 4,
+        /// <summary>Process dead or fully suspended — start silent MD connect (or MarkPending until wired).</summary>
+        StartSilentConnect = 5,
+        MarkPending = 6
     }
 
     /// <summary>
-    /// Timer UX/wakeup only — never opens a second WhatsApp session from Background.
-    /// Kill-switch: when the broker already owns the socket, do nothing (dual-session risk).
+    /// Timer gates only. Never open a second WhatsApp session while keep-alive or the
+    /// broker already owns the live socket.
     /// </summary>
 #if NETSTANDARD
     public
@@ -36,8 +44,7 @@ namespace Unison.Core.Helpers.Background
     static class PeriodicCatchUpDecision
     {
         /// <summary>
-        /// Owners that mean the out-of-process broker (or its closed-but-still-tagged
-        /// handoff) still holds the live socket — TimeTrigger must not invent a second login.
+        /// Owners that mean the out-of-process broker still holds the live socket.
         /// </summary>
         public static bool IsBrokerOwner(string owner)
         {
@@ -50,9 +57,18 @@ namespace Unison.Core.Helpers.Background
                    string.Equals(owner, "broker", StringComparison.OrdinalIgnoreCase);
         }
 
+        /// <param name="hasRegisteredSession">Linked auth present.</param>
+        /// <param name="brokerOwnsSocket">Ownership owner is background/broker.</param>
+        /// <param name="keepAliveProcessAlive">
+        /// LocationKeepAlive (or hold-in-process) enabled and <see cref="ForegroundAliveHeartbeat"/> fresh.
+        /// </param>
+        /// <param name="brokerSocketStillRegistered">Managed socket id still in AllSockets.</param>
+        /// <param name="alreadyPending">PeriodicCatchUpPending already set.</param>
         public static PeriodicCatchUpTickAction Decide(
             bool hasRegisteredSession,
             bool brokerOwnsSocket,
+            bool keepAliveProcessAlive,
+            bool brokerSocketStillRegistered,
             bool alreadyPending)
         {
             if (!hasRegisteredSession)
@@ -65,12 +81,23 @@ namespace Unison.Core.Helpers.Background
                 return PeriodicCatchUpTickAction.SkipBrokerOwnsSocket;
             }
 
+            // In-process socket (keep-alive early-return path) — already updating.
+            if (keepAliveProcessAlive)
+            {
+                return PeriodicCatchUpTickAction.SkipKeepAliveAlive;
+            }
+
+            if (brokerSocketStillRegistered)
+            {
+                return PeriodicCatchUpTickAction.DrainBrokerSocket;
+            }
+
             if (alreadyPending)
             {
                 return PeriodicCatchUpTickAction.SkipAlreadyPending;
             }
 
-            return PeriodicCatchUpTickAction.MarkPending;
+            return PeriodicCatchUpTickAction.StartSilentConnect;
         }
     }
 }

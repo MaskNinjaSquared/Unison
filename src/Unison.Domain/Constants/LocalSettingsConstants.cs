@@ -106,6 +106,13 @@ namespace Unison.Core.Constants
         public const string PeriodicCatchUpLastTickUtc = "PeriodicCatchUpLastTickUtc";
 
         /// <summary>
+        /// Spike C2: UTC ISO heartbeat while the UWP process is alive and may hold the
+        /// in-process socket (incl. LocationKeepAlive). Cleared on full suspend without
+        /// keep-alive. Same key string is read by Unison.Background.
+        /// </summary>
+        public const string ForegroundAliveUtc = "ForegroundAliveUtc";
+
+        /// <summary>
         /// Selected UI shell (<see cref="AppShell"/> stored as int). Default Unison.
         /// </summary>
         public const string SelectedShell = "SelectedShell";
@@ -212,6 +219,7 @@ namespace Unison.Core.Constants
                 { BrokerColdRestoreEnabled, false },
                 { PeriodicCatchUpPending, false },
                 { PeriodicCatchUpLastTickUtc, "" },
+                { ForegroundAliveUtc, "" },
                 { AutoUnlinkOnLogoutEnabled, false },
 
                 { SelectedShell, (int)AppShell.Unison },
