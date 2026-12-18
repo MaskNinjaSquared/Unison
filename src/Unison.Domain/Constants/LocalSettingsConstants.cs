@@ -94,6 +94,18 @@ namespace Unison.Core.Constants
         public const string BrokerColdRestoreEnabled = "BrokerColdRestoreEnabled";
 
         /// <summary>
+        /// Spike C: TimeTrigger left a pending catch-up. Foreground consumes on wake
+        /// (EnsureConnected + FULL history). Same key string is written by Unison.Background.
+        /// </summary>
+        public const string PeriodicCatchUpPending = "PeriodicCatchUpPending";
+
+        /// <summary>
+        /// UTC ISO timestamp of the last periodic catch-up TimeTrigger tick (diagnostics).
+        /// Empty until the first tick. Written by Unison.Background.
+        /// </summary>
+        public const string PeriodicCatchUpLastTickUtc = "PeriodicCatchUpLastTickUtc";
+
+        /// <summary>
         /// Selected UI shell (<see cref="AppShell"/> stored as int). Default Unison.
         /// </summary>
         public const string SelectedShell = "SelectedShell";
@@ -198,7 +210,10 @@ namespace Unison.Core.Constants
                 { StartTileTransparent, false },
                 { LocationKeepAliveEnabled, false },
                 { BrokerColdRestoreEnabled, false },
+                { PeriodicCatchUpPending, false },
+                { PeriodicCatchUpLastTickUtc, "" },
                 { AutoUnlinkOnLogoutEnabled, false },
+
                 { SelectedShell, (int)AppShell.Unison },
                 { SelectedLanguage, (int)AppLanguage.System },
                 { TimeFormat, (int)Models.TimeFormat.Hours24 },
