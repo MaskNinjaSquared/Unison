@@ -30,6 +30,12 @@ namespace Unison.Core.Constants
         public const string CallNotificationsEnabled = "CallNotificationsEnabled";
 
         /// <summary>
+        /// Call ringtone (<see cref="Models.CallRingtone"/> as int). Default
+        /// <see cref="Models.CallRingtone.WhatsApp"/> when missing or invalid.
+        /// </summary>
+        public const string CallRingtone = "CallRingtone";
+
+        /// <summary>
         /// Live Tile / lock-screen audience (<see cref="LockScreenNotificationScope"/> as int).
         /// Default <see cref="LockScreenNotificationScope.All"/>.
         /// </summary>
@@ -179,6 +185,7 @@ namespace Unison.Core.Constants
                 { SuppressReconnectToast, false },
                 { NotificationsEnabled, true },
                 { CallNotificationsEnabled, true },
+                { CallRingtone, (int)Models.CallRingtone.WhatsApp },
                 { LockScreenNotificationScope, (int)Models.LockScreenNotificationScope.All },
                 { NotificationFilter, "groups;direct;favorites" },
                 { ShowSyncStatus, true },

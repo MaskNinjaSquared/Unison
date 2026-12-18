@@ -791,6 +791,7 @@
     <Content Include="Assets\Sounds\voice_note_stop.wav" />
     <Content Include="Assets\Sounds\voice_note_error.wav" />
     <Content Include="Assets\Sounds\call_ringtone.m4a" />
+    <Content Include="Assets\Sounds\windows_call_ringtone.wav" />
     <Content Include="Assets\Sounds\call_hangup.wav" />
     <Content Include="Properties\Default.rd.xml" />
   </ItemGroup>

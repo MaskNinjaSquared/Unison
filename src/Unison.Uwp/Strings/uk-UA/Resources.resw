@@ -907,6 +907,18 @@
   <data name="Settings_CallNotifications.Text" xml:space="preserve">
     <value>Toasts for incoming calls and missed-call Live Tile updates.</value>
   </data>
+  <data name="Settings_CallRingtone.Header" xml:space="preserve">
+    <value>Мелодія дзвінка</value>
+  </data>
+  <data name="Settings_CallRingtone.Text" xml:space="preserve">
+    <value>Звук під час дзвінка в Unison і в системному UI виклику.</value>
+  </data>
+  <data name="Settings_CallRingtone_WhatsApp.Content" xml:space="preserve">
+    <value>WhatsApp</value>
+  </data>
+  <data name="Settings_CallRingtone_WindowsDefault.Content" xml:space="preserve">
+    <value>Типовий Windows</value>
+  </data>
   <data name="Notification_IncomingCallBody" xml:space="preserve">
     <value>Voice call</value>
   </data>
@@ -1176,6 +1188,13 @@
   </data>
   <data name="Toast_MediaPlaceholder" xml:space="preserve">
     <value>[Медіа]</value>
+  </data>
+
+  <data name="Toast_ChatHasNewMessages" xml:space="preserve">
+    <value>Є нові повідомлення</value>
+  </data>
+  <data name="Toast_GroupHasNewMessages" xml:space="preserve">
+    <value>Є нові повідомлення</value>
   </data>
   <data name="Toast_AppName" xml:space="preserve">
     <value>Unison</value>

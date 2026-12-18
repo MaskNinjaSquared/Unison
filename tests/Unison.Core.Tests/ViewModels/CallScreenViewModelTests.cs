@@ -99,8 +99,35 @@ namespace Unison.Core.Tests.ViewModels
                 ActiveCallPhase.Ringing));
 
             Assert.Equal("Maria", vm.DisplayName);
+            Assert.Equal("+5511988887777", vm.PhoneNumber);
             Assert.Equal("ms-appdata:///local/a.jpg", vm.AvatarUrl);
             Assert.True(vm.HasAvatar);
+        }
+
+        [Fact]
+        public void Lid_without_alias_does_not_show_lid_as_phone_line()
+        {
+            const string lid = "123456789012345@lid";
+            var chats = new ChatStateStore(new InlineDispatcher());
+            chats.Chats.Add(new ChatItem { JID = lid, Name = "Maria" });
+            var calls = new FakeCalls();
+            var vm = new CallScreenViewModel(
+                calls,
+                chats,
+                new InlineDispatcher(),
+                strings: null,
+                utcNow: () => Now);
+
+            calls.Publish(new ActiveCallSnapshot(
+                "c1",
+                lid,
+                lid,
+                isInbound: true,
+                isVideo: false,
+                ActiveCallPhase.Ringing));
+
+            Assert.Equal("Maria", vm.DisplayName);
+            Assert.Equal(string.Empty, vm.PhoneNumber);
         }
 
         [Fact]
@@ -111,6 +138,8 @@ namespace Unison.Core.Tests.ViewModels
             calls.Publish(Call(ActiveCallPhase.Ringing));
 
             Assert.Equal("+5511988887777", vm.DisplayName);
+            // Title already is the number — do not duplicate under it.
+            Assert.Equal(string.Empty, vm.PhoneNumber);
             Assert.False(vm.HasAvatar);
         }
 

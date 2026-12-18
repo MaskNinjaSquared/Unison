@@ -90,6 +90,7 @@ Do **not** add a second ControlChannel WebSocket for WhatsApp calls. Signaling s
 3. Window hidden → `VoipIncomingCallWakeBridge` → system call UI (`ms-voip-call:` context).
 4. Answer → `AnswerActiveCallAsync` (local Connecting) + **`Launcher.LaunchUriAsync(unison-call:answer?callId=…)`** (own PFN) + `Window.Activate` + call screen; Reject/End → `NotifyCallEnded` + `EndActiveCallAsync`.
 5. While inbound ringing, `BrokerHandoffHold.ActiveIncomingCall` keeps the socket in-process so statuses still reach `CallFacade`.
+6. Call ringtone setting (`CallRingtone`: WhatsApp packaged asset vs Windows default) — in-app `UiSoundService` uses `Media` category (W10M silences `SoundEffects`) and plays `call_ringtone.m4a` or packaged `windows_call_ringtone.wav` (`ms-winsoundevent` is toast-only on Mobile); wake passes the WhatsApp asset Uri or `ringtone: null` to `VoipCallCoordinator`. Call chrome / system UI show a resolved phone under the name — never raw `xxx@lid`.
 
 ### Target flow
 

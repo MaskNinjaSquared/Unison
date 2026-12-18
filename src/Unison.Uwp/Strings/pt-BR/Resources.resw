@@ -1366,6 +1366,18 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   <data name="Settings_CallNotifications.Text" xml:space="preserve">
     <value>Toasts de chamadas recebidas e Live Tile de chamadas perdidas.</value>
   </data>
+  <data name="Settings_CallRingtone.Header" xml:space="preserve">
+    <value>Toque de chamada</value>
+  </data>
+  <data name="Settings_CallRingtone.Text" xml:space="preserve">
+    <value>Som ao tocar no Unison e na UI de chamada do sistema.</value>
+  </data>
+  <data name="Settings_CallRingtone_WhatsApp.Content" xml:space="preserve">
+    <value>WhatsApp</value>
+  </data>
+  <data name="Settings_CallRingtone_WindowsDefault.Content" xml:space="preserve">
+    <value>Padrão do Windows</value>
+  </data>
   <data name="Notification_IncomingCallBody" xml:space="preserve">
     <value>Chamada de voz</value>
   </data>
@@ -1635,6 +1647,13 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   </data>
   <data name="Toast_MediaPlaceholder" xml:space="preserve">
     <value>[Mídia]</value>
+  </data>
+
+  <data name="Toast_ChatHasNewMessages" xml:space="preserve">
+    <value>Tem novas mensagens</value>
+  </data>
+  <data name="Toast_GroupHasNewMessages" xml:space="preserve">
+    <value>Tem novas mensagens</value>
   </data>
   <data name="Toast_AppName" xml:space="preserve">
     <value>Unison</value>

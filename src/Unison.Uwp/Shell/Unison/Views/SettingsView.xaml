@@ -352,6 +352,28 @@
                             </controls:SettingBox.Control>
                         </controls:SettingBox>
 
+                        <controls:SettingBox LocalizationUid="Settings_CallRingtone"
+                                             Margin="5"
+                                             Header="Call ringtone"
+                                             Text="Sound while ringing in Unison and on the system call UI.">
+                            <controls:SettingBox.Control>
+                                <ComboBox x:Name="CallRingtoneComboBox"
+                                          MinWidth="160"
+                                          Margin="0,0,4,0"
+                                          SelectedIndex="{Binding SelectedCallRingtoneIndex, Mode=OneWay}">
+                                    <Interactivity:Interaction.Behaviors>
+                                        <Core:EventTriggerBehavior EventName="SelectionChanged">
+                                            <Core:InvokeCommandAction
+                                                Command="{Binding ChangeCallRingtoneCommand}"
+                                                CommandParameter="{Binding SelectedIndex, ElementName=CallRingtoneComboBox}"/>
+                                        </Core:EventTriggerBehavior>
+                                    </Interactivity:Interaction.Behaviors>
+                                    <ComboBoxItem x:Uid="Settings_CallRingtone_WhatsApp" Content="WhatsApp"/>
+                                    <ComboBoxItem x:Uid="Settings_CallRingtone_WindowsDefault" Content="Windows default"/>
+                                </ComboBox>
+                            </controls:SettingBox.Control>
+                        </controls:SettingBox>
+
                         <controls:SettingBox LocalizationUid="Settings_LockScreenNotifications"
                                              Margin="5"
                                              Header="Lock screen"

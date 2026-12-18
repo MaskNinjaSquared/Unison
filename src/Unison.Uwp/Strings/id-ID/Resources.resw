@@ -767,7 +767,7 @@ Matikan setelah diagnosa: menjaga aplikasi tetap lambat.</value>
     <value>Panggilan suara dan video</value>
   </data>
   <data name="Calls_EmptyBody.Text" xml:space="preserve">
-    <value>Bagikan layar Anda, bereaksi dengan emoji, dan masih banyak lagi bersama hingga 32 orang…</value>
+    <value>Bagikan layar Anda, bereaksi dengan emoji, dan masih banyak lagi bersama hingga 32 orangï¿½</value>
   </data>
   <data name="Calls_FavoritesSection.Text" xml:space="preserve">
     <value>FAVORITES</value>
@@ -907,6 +907,18 @@ Matikan setelah diagnosa: menjaga aplikasi tetap lambat.</value>
   <data name="Settings_CallNotifications.Text" xml:space="preserve">
     <value>Toasts for incoming calls and missed-call Live Tile updates.</value>
   </data>
+  <data name="Settings_CallRingtone.Header" xml:space="preserve">
+    <value>Nada dering panggilan</value>
+  </data>
+  <data name="Settings_CallRingtone.Text" xml:space="preserve">
+    <value>Suara saat berdering di Unison dan UI panggilan sistem.</value>
+  </data>
+  <data name="Settings_CallRingtone_WhatsApp.Content" xml:space="preserve">
+    <value>WhatsApp</value>
+  </data>
+  <data name="Settings_CallRingtone_WindowsDefault.Content" xml:space="preserve">
+    <value>Default Windows</value>
+  </data>
   <data name="Notification_IncomingCallBody" xml:space="preserve">
     <value>Voice call</value>
   </data>
@@ -914,7 +926,7 @@ Matikan setelah diagnosa: menjaga aplikasi tetap lambat.</value>
     <value>Voice call</value>
   </data>
   <data name="Notification_IncomingVideoCallBody" xml:space="preserve">
-    <value>Video call — answer on your phone</value>
+    <value>Video call ï¿½ answer on your phone</value>
   </data>
   <data name="Notification_IncomingVideoCallBodyV2" xml:space="preserve">
     <value>Video call</value>
@@ -1176,6 +1188,13 @@ Matikan setelah diagnosa: menjaga aplikasi tetap lambat.</value>
   </data>
   <data name="Toast_MediaPlaceholder" xml:space="preserve">
     <value>[Media]</value>
+  </data>
+
+  <data name="Toast_ChatHasNewMessages" xml:space="preserve">
+    <value>Ada pesan baru</value>
+  </data>
+  <data name="Toast_GroupHasNewMessages" xml:space="preserve">
+    <value>Ada pesan baru</value>
   </data>
   <data name="Toast_AppName" xml:space="preserve">
     <value>Unison</value>

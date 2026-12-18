@@ -429,13 +429,13 @@ Schakel uit na diagnostiseren: het ingeschakeld laten vertraagd de app.</value>
     <value>Bericht losmaken</value>
   </data>
   <data name="ChatDetail_CopyMessage" xml:space="preserve">
-    <value>Kopiëren</value>
+    <value>Kopiï¿½ren</value>
   </data>
   <data name="Composer_Cut" xml:space="preserve">
     <value>Knippen</value>
   </data>
   <data name="Composer_Copy" xml:space="preserve">
-    <value>Kopiëren</value>
+    <value>Kopiï¿½ren</value>
   </data>
   <data name="Composer_Paste" xml:space="preserve">
     <value>Plakken</value>
@@ -767,7 +767,7 @@ Schakel uit na diagnostiseren: het ingeschakeld laten vertraagd de app.</value>
     <value>Spraak- en videogesprekken</value>
   </data>
   <data name="Calls_EmptyBody.Text" xml:space="preserve">
-    <value>Deel je scherm, reageer met emoji's en nog veel meer met maximaal 32 personen…</value>
+    <value>Deel je scherm, reageer met emoji's en nog veel meer met maximaal 32 personenï¿½</value>
   </data>
   <data name="Calls_FavoritesSection.Text" xml:space="preserve">
     <value>FAVORITES</value>
@@ -907,6 +907,18 @@ Schakel uit na diagnostiseren: het ingeschakeld laten vertraagd de app.</value>
   <data name="Settings_CallNotifications.Text" xml:space="preserve">
     <value>Toasts for incoming calls and missed-call Live Tile updates.</value>
   </data>
+  <data name="Settings_CallRingtone.Header" xml:space="preserve">
+    <value>Beltoon</value>
+  </data>
+  <data name="Settings_CallRingtone.Text" xml:space="preserve">
+    <value>Geluid tijdens overgaan in Unison en in de systeemgesprek-UI.</value>
+  </data>
+  <data name="Settings_CallRingtone_WhatsApp.Content" xml:space="preserve">
+    <value>WhatsApp</value>
+  </data>
+  <data name="Settings_CallRingtone_WindowsDefault.Content" xml:space="preserve">
+    <value>Windows-standaard</value>
+  </data>
   <data name="Notification_IncomingCallBody" xml:space="preserve">
     <value>Voice call</value>
   </data>
@@ -914,7 +926,7 @@ Schakel uit na diagnostiseren: het ingeschakeld laten vertraagd de app.</value>
     <value>Voice call</value>
   </data>
   <data name="Notification_IncomingVideoCallBody" xml:space="preserve">
-    <value>Video call — answer on your phone</value>
+    <value>Video call ï¿½ answer on your phone</value>
   </data>
   <data name="Notification_IncomingVideoCallBodyV2" xml:space="preserve">
     <value>Video call</value>
@@ -1176,6 +1188,13 @@ Schakel uit na diagnostiseren: het ingeschakeld laten vertraagd de app.</value>
   </data>
   <data name="Toast_MediaPlaceholder" xml:space="preserve">
     <value>[Media]</value>
+  </data>
+
+  <data name="Toast_ChatHasNewMessages" xml:space="preserve">
+    <value>Heeft nieuwe berichten</value>
+  </data>
+  <data name="Toast_GroupHasNewMessages" xml:space="preserve">
+    <value>Heeft nieuwe berichten</value>
   </data>
   <data name="Toast_AppName" xml:space="preserve">
     <value>Unison</value>

@@ -775,6 +775,18 @@ Wyłącz po zakończeniu diagnozy: pozostawienie włączonego spowalnia aplikacj
   <data name="Settings_CallNotifications.Text" xml:space="preserve">
     <value>Toasts for incoming calls and missed-call Live Tile updates.</value>
   </data>
+  <data name="Settings_CallRingtone.Header" xml:space="preserve">
+    <value>Dzwonek połączenia</value>
+  </data>
+  <data name="Settings_CallRingtone.Text" xml:space="preserve">
+    <value>Dźwięk podczas dzwonienia w Unison i w UI połączeń systemu.</value>
+  </data>
+  <data name="Settings_CallRingtone_WhatsApp.Content" xml:space="preserve">
+    <value>WhatsApp</value>
+  </data>
+  <data name="Settings_CallRingtone_WindowsDefault.Content" xml:space="preserve">
+    <value>Domyślny Windows</value>
+  </data>
   <data name="Notification_IncomingCallBody" xml:space="preserve">
     <value>Voice call</value>
   </data>
@@ -1144,6 +1156,13 @@ Wyłącz po zakończeniu diagnozy: pozostawienie włączonego spowalnia aplikacj
   </data>
   <data name="Start_Title.Text" xml:space="preserve">
     <value>Witamy w Unison</value>
+  </data>
+
+  <data name="Toast_ChatHasNewMessages" xml:space="preserve">
+    <value>Ma nowe wiadomości</value>
+  </data>
+  <data name="Toast_GroupHasNewMessages" xml:space="preserve">
+    <value>Ma nowe wiadomości</value>
   </data>
   <data name="Toast_AppName" xml:space="preserve">
     <value>Unison</value>

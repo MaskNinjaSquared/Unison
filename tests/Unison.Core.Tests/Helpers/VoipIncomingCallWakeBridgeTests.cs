@@ -96,6 +96,33 @@ namespace Unison.Core.Tests.Helpers
         }
 
         [Fact]
+        public void System_ring_uses_resolved_phone_not_raw_lid_jid()
+        {
+            var calls = new FakeCalls();
+            var system = new FakeSystemCalls();
+            var bridge = new VoipIncomingCallWakeBridge(
+                calls,
+                system,
+                new FakeVisibility { IsWindowVisible = false },
+                call => "Maria",
+                _ => Task.CompletedTask,
+                resolveContactNumber: _ => "+5511988887777");
+            bridge.Start();
+
+            calls.Publish(new ActiveCallSnapshot(
+                "c-lid",
+                "123456789012345@lid",
+                "123456789012345@lid",
+                isInbound: true,
+                isVideo: false,
+                ActiveCallPhase.Ringing));
+
+            Assert.Equal("c-lid", system.CurrentCallId);
+            Assert.Equal("+5511988887777", system.LastContactNumber);
+            Assert.Equal("Maria", system.LastContactName);
+        }
+
+        [Fact]
         public void Video_live_media_phase_notifies_system_call_active()
         {
             var calls = new FakeCalls();
@@ -236,10 +263,16 @@ namespace Unison.Core.Tests.Helpers
 
             public bool LastRingWasVideo { get; private set; }
 
+            public string LastContactName { get; private set; }
+
+            public string LastContactNumber { get; private set; }
+
             public void RingIncoming(VoipSystemIncomingRequest request)
             {
                 CurrentCallId = request?.CallId;
                 LastRingWasVideo = request != null && request.IsVideo;
+                LastContactName = request?.ContactName;
+                LastContactNumber = request?.ContactNumber;
             }
 
             public void NotifyEnded(string callId)

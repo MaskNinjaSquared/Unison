@@ -1590,19 +1590,49 @@ namespace Unison.Uwp
                         return null;
                     }
 
-                    ChatItem chat = sp.GetRequiredService<ChatStateStore>().FindChat(call.PeerJid);
-                    if (!string.IsNullOrWhiteSpace(chat?.Name))
+                    IJidResolver jids = sp.GetService<IJidResolver>();
+                    string phoneLookup = CallPeerPhone.PreferPhoneJid(call.PeerJid, jids);
+                    ChatStateStore chats = sp.GetRequiredService<ChatStateStore>();
+                    ChatItem chat = chats.FindChat(call.PeerJid) ?? chats.FindChat(phoneLookup);
+                    if (CallPeerPhone.IsUsableDisplayName(chat?.Name, call.PeerJid))
                     {
                         return chat.Name;
                     }
 
                     IContactService contacts = sp.GetService<IContactService>();
                     string resolved = contacts?.ResolveDisplayName(call.PeerJid, "voip-wake");
-                    return string.IsNullOrWhiteSpace(resolved) ? call.PeerJid : resolved;
+                    if (CallPeerPhone.IsUsableDisplayName(resolved, call.PeerJid))
+                    {
+                        return resolved;
+                    }
+
+                    if (!string.Equals(phoneLookup, call.PeerJid, StringComparison.OrdinalIgnoreCase))
+                    {
+                        resolved = contacts?.ResolveDisplayName(phoneLookup, "voip-wake");
+                        if (CallPeerPhone.IsUsableDisplayName(resolved, phoneLookup))
+                        {
+                            return resolved;
+                        }
+                    }
+
+                    return null;
                 },
                 callId => UwpVoipSystemCallHost.ActivateAppForAnswerAsync(callId),
                 ensureProcessKeepAlive: () =>
-                    sp.GetRequiredService<ILocationKeepAliveService>().ApplyConfigAsync()));
+                    sp.GetRequiredService<ILocationKeepAliveService>().ApplyConfigAsync(),
+                resolveContactNumber: call =>
+                {
+                    if (call == null)
+                    {
+                        return null;
+                    }
+
+                    string digits = CallPeerPhone.TryResolveDigits(
+                        call.PeerJid,
+                        sp.GetService<IJidResolver>(),
+                        sp.GetService<IContactService>());
+                    return CallPeerPhone.FormatDisplayLine(digits);
+                }));
             services.AddSingleton<IAppActivationRouter>(sp => new AppActivationRouter(
                 sp.GetRequiredService<ShellViewModel>(),
                 sp.GetRequiredService<IChatService>(),

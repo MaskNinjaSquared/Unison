@@ -447,7 +447,7 @@ Disabilita dopo la diagnosi: lasciarlo attivo rallenta l'app.</value>
     <value>Impossibile modificare il messaggio.</value>
   </data>
   <data name="ChatDetail_EditWindowExpired" xml:space="preserve">
-    <value>Questo messaggio non può più essere modificato.</value>
+    <value>Questo messaggio non puï¿½ piï¿½ essere modificato.</value>
   </data>
   <data name="ChatDetail_PinFor24Hours" xml:space="preserve">
     <value>Fissa per 24 ore</value>
@@ -775,6 +775,18 @@ Disabilita dopo la diagnosi: lasciarlo attivo rallenta l'app.</value>
   <data name="Settings_CallNotifications.Text" xml:space="preserve">
     <value>Toasts for incoming calls and missed-call Live Tile updates.</value>
   </data>
+  <data name="Settings_CallRingtone.Header" xml:space="preserve">
+    <value>Suoneria chiamata</value>
+  </data>
+  <data name="Settings_CallRingtone.Text" xml:space="preserve">
+    <value>Suono in squillo in Unison e nella UI di chiamata di sistema.</value>
+  </data>
+  <data name="Settings_CallRingtone_WhatsApp.Content" xml:space="preserve">
+    <value>WhatsApp</value>
+  </data>
+  <data name="Settings_CallRingtone_WindowsDefault.Content" xml:space="preserve">
+    <value>Predefinito Windows</value>
+  </data>
   <data name="Notification_IncomingCallBody" xml:space="preserve">
     <value>Voice call</value>
   </data>
@@ -782,7 +794,7 @@ Disabilita dopo la diagnosi: lasciarlo attivo rallenta l'app.</value>
     <value>Voice call</value>
   </data>
   <data name="Notification_IncomingVideoCallBody" xml:space="preserve">
-    <value>Video call — answer on your phone</value>
+    <value>Video call ï¿½ answer on your phone</value>
   </data>
   <data name="Notification_IncomingVideoCallBodyV2" xml:space="preserve">
     <value>Video call</value>
@@ -960,7 +972,7 @@ Disabilita dopo la diagnosi: lasciarlo attivo rallenta l'app.</value>
     <value>Riprendi la connessione in background all&apos;avvio</value>
   </data>
   <data name="Settings_BrokerColdRestore.Text" xml:space="preserve">
-    <value>Sperimentale. Se Windows chiude l&apos;app mentre l&apos;attività in background mantiene la connessione, la riutilizza invece di riconnettersi. Disattivato per impostazione predefinita.</value>
+    <value>Sperimentale. Se Windows chiude l&apos;app mentre l&apos;attivitï¿½ in background mantiene la connessione, la riutilizza invece di riconnettersi. Disattivato per impostazione predefinita.</value>
   </data>
   <data name="Settings_StartupLaunch.Header" xml:space="preserve">
     <value>Start with Windows</value>
@@ -1050,7 +1062,7 @@ Disabilita dopo la diagnosi: lasciarlo attivo rallenta l'app.</value>
     <value>Chiamate vocali e video</value>
   </data>
   <data name="Calls_EmptyBody.Text" xml:space="preserve">
-    <value>Condividi lo schermo, reagisci con emoji e molto altro con fino a 32 persone…</value>
+    <value>Condividi lo schermo, reagisci con emoji e molto altro con fino a 32 personeï¿½</value>
   </data>
   <data name="Calls_FavoritesSection.Text" xml:space="preserve">
     <value>FAVORITES</value>
@@ -1144,6 +1156,13 @@ Disabilita dopo la diagnosi: lasciarlo attivo rallenta l'app.</value>
   </data>
   <data name="Start_Title.Text" xml:space="preserve">
     <value>Benvenuto su Unison</value>
+  </data>
+
+  <data name="Toast_ChatHasNewMessages" xml:space="preserve">
+    <value>Ha nuovi messaggi</value>
+  </data>
+  <data name="Toast_GroupHasNewMessages" xml:space="preserve">
+    <value>Ha nuovi messaggi</value>
   </data>
   <data name="Toast_AppName" xml:space="preserve">
     <value>Unison</value>

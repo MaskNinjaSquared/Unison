@@ -474,42 +474,28 @@ namespace Unison.Core.ViewModels
             }
 
             // Calls often arrive as @lid — resolve to the PN side before reading a phone.
-            string phoneLookup = ResolvePhoneLookupJid(peerJid);
-            string digits = _contacts?.TryResolvePhone(phoneLookup);
-            if (string.IsNullOrWhiteSpace(digits) &&
-                !string.Equals(phoneLookup, peerJid, StringComparison.OrdinalIgnoreCase))
-            {
-                digits = _contacts?.TryResolvePhone(peerJid);
-            }
-
-            if (string.IsNullOrWhiteSpace(digits))
-            {
-                digits = JidHelper.TryPhoneFromJid(phoneLookup);
-            }
-
-            if (string.IsNullOrWhiteSpace(digits))
-            {
-                digits = JidHelper.TryPhoneFromJid(peerJid);
-            }
-
-            // Never show a LID address (or LID local-part) as the phone line.
-            string phone = string.Empty;
-            if (!string.IsNullOrWhiteSpace(digits) &&
-                digits.IndexOf('@') < 0 &&
-                !JidHelper.IsLidJid(digits))
-            {
-                phone = "+" + digits;
-            }
+            string phoneLookup = CallPeerPhone.PreferPhoneJid(peerJid, _jids);
+            string digits = CallPeerPhone.TryResolveDigits(peerJid, _jids, _contacts);
+            string phone = CallPeerPhone.FormatDisplayLine(digits);
 
             ChatItem chat = FindChatFlexible(peerJid) ?? FindChatFlexible(phoneLookup);
-            string name = chat?.Name;
+            string name = CallPeerPhone.IsUsableDisplayName(chat?.Name, peerJid) ? chat.Name : null;
             if (string.IsNullOrWhiteSpace(name) && _contacts != null)
             {
                 name = _contacts.ResolveDisplayName(peerJid, DisplayNameContext);
+                if (!CallPeerPhone.IsUsableDisplayName(name, peerJid))
+                {
+                    name = null;
+                }
+
                 if (string.IsNullOrWhiteSpace(name) &&
                     !string.Equals(phoneLookup, peerJid, StringComparison.OrdinalIgnoreCase))
                 {
                     name = _contacts.ResolveDisplayName(phoneLookup, DisplayNameContext);
+                    if (!CallPeerPhone.IsUsableDisplayName(name, phoneLookup))
+                    {
+                        name = null;
+                    }
                 }
             }
 
@@ -522,7 +508,10 @@ namespace Unison.Core.ViewModels
             DisplayName = !string.IsNullOrWhiteSpace(name)
                 ? name
                 : (JidHelper.IsLidJid(peerJid) ? string.Empty : peerJid);
-            PhoneNumber = phone;
+            // Hide duplicate when the title is already the number.
+            PhoneNumber = string.Equals(DisplayName, phone, StringComparison.Ordinal)
+                ? string.Empty
+                : phone;
             // Prefer high for the full-bleed call photo; GetAvatarUrl falls back either way.
             // Same peer on a later ring keeps the same URL — null first so the Image rebinds
             // (shared BitmapImage after the previous call host Unloaded often stays blank).
@@ -576,41 +565,6 @@ namespace Unison.Core.ViewModels
             {
                 _sounds.PlayCallHangup();
             }
-        }
-
-        /// <summary>
-        /// Prefer the phone-number JID when the peer arrives as @lid (alias / canonical).
-        /// </summary>
-        private string ResolvePhoneLookupJid(string peerJid)
-        {
-            if (_jids == null || string.IsNullOrWhiteSpace(peerJid))
-            {
-                return peerJid;
-            }
-
-            string canonical = _jids.GetCanonicalJid(peerJid);
-            string lookup = !string.IsNullOrWhiteSpace(canonical) ? canonical : peerJid;
-            if (JidHelper.IsPhoneJid(lookup))
-            {
-                return lookup;
-            }
-
-            string alias;
-            if (_jids.TryGetAlias(lookup, out alias) &&
-                !string.IsNullOrWhiteSpace(alias) &&
-                JidHelper.IsPhoneJid(alias))
-            {
-                return alias;
-            }
-
-            if (_jids.TryGetAlias(peerJid, out alias) &&
-                !string.IsNullOrWhiteSpace(alias) &&
-                JidHelper.IsPhoneJid(alias))
-            {
-                return alias;
-            }
-
-            return lookup;
         }
 
         private ChatItem FindChatFlexible(string jid)
