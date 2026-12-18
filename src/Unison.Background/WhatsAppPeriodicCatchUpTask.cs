@@ -1,18 +1,21 @@
 // =============================================================================
 // WhatsAppPeriodicCatchUpTask
 //
-// Spike C1: TimeTrigger (≥15 min) wakeup. Background cannot open a full MD login
-// (no Socket/transport in the winmd). When the broker is not holding the socket
-// and a linked session exists, set PeriodicCatchUpPending so the foreground
-// EnsureConnected + FULL history on the next resume/launch. C2 (silent login in
-// BG) needs an architecture exception later.
+// Spike C TimeTrigger (≥15 min):
+// - Keep-alive / process alive → early return (in-process socket already updates).
+// - Broker owns socket → early return.
+// - AllSockets still has managed socket → drain signal via pending (FG reclaim→SQLite).
+// - Else StartSilentConnect → pending until Socket-in-BG login lands (C2 connect);
+//   foreground EnsureConnected + FULL history applies journal/history into SQLite.
 // =============================================================================
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Unison.Core.Helpers.Background;
 using Windows.ApplicationModel.Background;
+using Windows.Networking.Sockets;
 using Windows.Storage;
 
 namespace Unison.Background
@@ -43,19 +46,40 @@ namespace Unison.Background
 
         private static async Task RunCoreAsync()
         {
-            string tickUtc = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+            DateTime nowUtc = DateTime.UtcNow;
+            string tickUtc = nowUtc.ToString("O", CultureInfo.InvariantCulture);
             WriteLocalSetting(
                 SocketBrokerConstants.PeriodicCatchUpLastTickUtcKey,
                 tickUtc);
 
             bool hasSession = HasRegisteredSession();
-            bool brokerOwns = await BrokerOwnsSocketAsync().ConfigureAwait(false);
+            BrokerOwnershipState ownership = null;
+            try
+            {
+                ownership = await BrokerOwnershipStore.LoadAsync().ConfigureAwait(false);
+            }
+            catch
+            {
+            }
+
+            bool brokerOwns = ownership != null &&
+                              PeriodicCatchUpDecision.IsBrokerOwner(ownership.Owner);
+            bool socketRegistered = BrokerSocketStillRegistered(ownership);
+            bool keepAliveEnabled = ReadBoolSetting(
+                SocketBrokerConstants.LocationKeepAliveEnabledKey);
+            bool processAlive = ForegroundAliveHeartbeat.IsAlive(
+                ReadStringSetting(SocketBrokerConstants.ForegroundAliveUtcKey),
+                nowUtc,
+                ForegroundAliveHeartbeat.GraceSeconds);
+            bool keepAliveProcessAlive = keepAliveEnabled && processAlive;
             bool alreadyPending = ReadBoolSetting(
                 SocketBrokerConstants.PeriodicCatchUpPendingKey);
 
             PeriodicCatchUpTickAction action = PeriodicCatchUpDecision.Decide(
                 hasSession,
                 brokerOwns,
+                keepAliveProcessAlive,
+                socketRegistered,
                 alreadyPending);
 
             await BrokerLog.AppendAsync(
@@ -63,31 +87,40 @@ namespace Unison.Background
                 "tick action=" + action +
                 "; session=" + hasSession +
                 "; brokerOwns=" + brokerOwns +
+                "; keepAlive=" + keepAliveEnabled +
+                "; processAlive=" + processAlive +
+                "; socketRegistered=" + socketRegistered +
                 "; pending=" + alreadyPending).ConfigureAwait(false);
 
-            if (action != PeriodicCatchUpTickAction.MarkPending)
+            if (action == PeriodicCatchUpTickAction.SkipNoSession ||
+                action == PeriodicCatchUpTickAction.SkipBrokerOwnsSocket ||
+                action == PeriodicCatchUpTickAction.SkipKeepAliveAlive ||
+                action == PeriodicCatchUpTickAction.SkipAlreadyPending)
             {
                 return;
             }
 
+            // DrainBrokerSocket / StartSilentConnect: until silent MD login ships in the
+            // winmd, mark pending so open → Resume reclaim (journal) + FULL → SQLite.
             WriteLocalSetting(SocketBrokerConstants.PeriodicCatchUpPendingKey, true);
             await BrokerLog.AppendAsync(
                 "periodic-catch-up",
-                "pending-set utc=" + tickUtc).ConfigureAwait(false);
+                "pending-set reason=" + action + " utc=" + tickUtc).ConfigureAwait(false);
         }
 
-        private static async Task<bool> BrokerOwnsSocketAsync()
+        private static bool BrokerSocketStillRegistered(BrokerOwnershipState ownership)
         {
             try
             {
-                BrokerOwnershipState state = await BrokerOwnershipStore.LoadAsync()
-                    .ConfigureAwait(false);
-                if (state == null)
+                if (ownership != null &&
+                    BrokerOwnershipStore.IsManagedSocketId(ownership.SocketId) &&
+                    SocketActivityInformation.AllSockets.ContainsKey(ownership.SocketId))
                 {
-                    return false;
+                    return true;
                 }
 
-                return PeriodicCatchUpDecision.IsBrokerOwner(state.Owner);
+                return SocketActivityInformation.AllSockets.Keys.Any(
+                    BrokerOwnershipStore.IsManagedSocketId);
             }
             catch
             {
@@ -95,10 +128,6 @@ namespace Unison.Background
             }
         }
 
-        /// <summary>
-        /// Lightweight peek of AuthStore JSON — Registered + MeId means linked session.
-        /// Same shape as BackgroundNotification.HasRegisteredSession.
-        /// </summary>
         private static bool HasRegisteredSession()
         {
             try
@@ -153,6 +182,19 @@ namespace Unison.Background
             catch
             {
                 return false;
+            }
+        }
+
+        private static string ReadStringSetting(string key)
+        {
+            try
+            {
+                object raw = ApplicationData.Current.LocalSettings.Values[key];
+                return raw as string ?? Convert.ToString(raw, CultureInfo.InvariantCulture) ?? string.Empty;
+            }
+            catch
+            {
+                return string.Empty;
             }
         }
 

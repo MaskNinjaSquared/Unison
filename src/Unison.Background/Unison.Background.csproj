@@ -127,6 +127,7 @@
     <Compile Include="VoipCallResourceTask.cs" />
     <Compile Include="Broker\SocketBrokerConstants.cs" />
     <Compile Include="..\Unison.Domain\Helpers\Background\PeriodicCatchUpDecision.cs" Link="Helpers\PeriodicCatchUpDecision.cs" />
+    <Compile Include="..\Unison.Domain\Helpers\Background\ForegroundAliveHeartbeat.cs" Link="Helpers\ForegroundAliveHeartbeat.cs" />
 
     <Compile Include="Broker\BrokerFrameJournal.cs" />
     <Compile Include="Broker\BrokerInterprocessLock.cs" />

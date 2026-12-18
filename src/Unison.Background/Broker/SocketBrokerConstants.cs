@@ -14,6 +14,10 @@
         public const string PeriodicCatchUpPendingKey = "PeriodicCatchUpPending";
         /// <summary>Same key as LocalSettingsConstants.PeriodicCatchUpLastTickUtc.</summary>
         public const string PeriodicCatchUpLastTickUtcKey = "PeriodicCatchUpLastTickUtc";
+        /// <summary>Same key as LocalSettingsConstants.ForegroundAliveUtc.</summary>
+        public const string ForegroundAliveUtcKey = "ForegroundAliveUtc";
+        /// <summary>Same key as LocalSettingsConstants.LocationKeepAliveEnabled.</summary>
+        public const string LocationKeepAliveEnabledKey = "LocationKeepAliveEnabled";
         public const string LegacySocketId = "UnisonWhatsAppSocketV67";
         public const string RegressionInProcessTaskName =
             "Unison WhatsApp Socket Activity InProcess v2";
