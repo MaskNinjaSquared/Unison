@@ -156,9 +156,16 @@ Enquanto o broker está dono do socket:
 - [ ] Com broker dono do socket: tick **não** marca pending
 - [ ] Sem sessão ligada: tick no-op
 
-### C2 (não feito)
+### C2 (gates feitos; login Socket no winmd ainda stub)
 
-Login MD silencioso no winmd (Socket + transport) — exceção de arquitetura; dual-session e orçamento BG são o risco.
+| Peça | Papel |
+|---|---|
+| `ForegroundAliveUtc` | Heartbeat enquanto o processo vive (incl. LocationKeepAlive) |
+| `SkipKeepAliveAlive` | Keep-alive on + heartbeat fresco → **early return** (socket in-process já actualiza) |
+| `DrainBrokerSocket` / `StartSilentConnect` | Sem processo vivo: marca `PeriodicCatchUpPending` (login MD no winmd ainda não; FG faz o trabalho) |
+| Open path | `EnsureConnected` (reclaim/drain journal) + `RequestFullHistoryOnDemand` → preenche SQLite; **sem** SQLite na task BG |
+
+Login MD silencioso completo no Background (Socket + transport) continua exceção de arquitetura — próximo commit quando a excepção for aceite no código.
 
 ---
 

@@ -2,6 +2,11 @@
 
 Newest first.
 
+## Periodic catch-up C2 gates (keep-alive early return)
+
+- `ForegroundAliveUtc` heartbeat while the UWP process holds the in-process path (launch/resume/visibility, LocationKeepAlive ticks, entered-background hold). Cleared on broker transfer / full suspend.
+- `PeriodicCatchUpDecision`: `SkipKeepAliveAlive` early-returns when keep-alive + fresh heartbeat; `DrainBrokerSocket` / `StartSilentConnect` set pending for open → silent journal reclaim + FULL history into SQLite (no SQLite writes in the Background task). Silent MD login inside the winmd still deferred (arch exception).
+
 ## Periodic catch-up TimeTrigger (spike C1)
 
 - `WhatsAppPeriodicCatchUpTask` runs on a 15-minute `TimeTrigger`: when a linked session exists and the broker does **not** own the socket, it sets `PeriodicCatchUpPending` (and stamps `PeriodicCatchUpLastTickUtc`). No WhatsApp login in the Background winmd.
