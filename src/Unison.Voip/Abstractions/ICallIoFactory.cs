@@ -9,6 +9,12 @@ namespace Unison.Voip.Abstractions
 
         ICallAudioSink CreateAudioSink();
 
+        /// <summary>
+        /// Peer video display sink for the active call (may be a shared host instance).
+        /// Null-factory hosts return a no-op sink.
+        /// </summary>
+        ICallVideoSink CreateVideoSink();
+
         ICallUdpTransport CreateUdpTransport();
     }
 }

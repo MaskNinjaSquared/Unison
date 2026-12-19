@@ -105,6 +105,12 @@ To add another locale, see [Adding languages](Adding-Languages).
 
 Safe-mode during initial history sync can still keep `VisibleChats` mirrored in code-behind so the list does not thrash.
 
+Toast / tile `chat=` opens the conversation from the catalogue, not from the list: the list may still be held behind its spinner (first sync, cold toast). `ChatDeepLinkResolve` releases that hold after 5 s and keeps waiting for the chat; a list tap cancels the pending toast JID.
+
+On Mobile Minimal a list tap (or toast open) must switch to NarrowDetail **before** binding the conversation. `HasActiveChat` means a chat is bound, not that the detail grid is visible. The list raises open from both `SelectionChanged` and `ItemClick`, so tapping the already selected row still opens. Hosts ignore the second event while that JID is already opening (`TryBeginListChatOpen`); otherwise Legacy runs `Complete` twice, drops `PreferFastTimelineLoad`, and Mobile waits the 2 s materialize delay.
+
+Package `MinVersion` is `10.0.15063` while the project `TargetPlatformMinVersion` is `10.0.16299`. Chat open on Creators Update must not call APIs added in 16299 without `ApiInformation` — `ChatComposerInput` gates `RichEditBox.DisabledFormattingAccelerators` that way. Realize `ChatDetailView` (`x:Load`) only after the detail host is Visible; if the instance is still null, `DeferredXaml.Realize` pulses the gate.
+
 ## Conversation
 
 ### Bubbles
@@ -150,6 +156,7 @@ Normal attach / text / mic hides until the session stops.
 - Account pin via `IChatService` (synchronized with the phone through app-state patches)
 - Local mute / Start tile (hidden on the member pane)
 - Media and files panes from `IMessageStore` (member pane filters by participant JID)
+- 1:1 CALLS pivot: this peer's `ICallLogService.GetHistory`, same latest / HISTORY / rest rows as Calls details
 - Group Members pivot binds `ChatItem.GroupMembers` (persisted roster + optional avatars); tap opens member info
 - Member profile replaces Notifications with **groups in common** from SQLite `PersonGroup` (includes the group you are viewing; LID/PN/phone aliases on write and read)
 - **Add contact** (`ChatDetail_AddContact.Text`) under the phone on 1:1 and member info, on the green info command bar (1:1 only), plus the chat-list long-press and 1:1 overflow. Shown when a phone can be resolved (PN JID, alias, or `Person.Phone`). Hidden only when that full number is already in the **user** agenda (not the Unison People export, not a last-10-digit collision). `IContactService` decides; `ILocalContactsService` opens People (`ShowFullContactCard` on desktop so Windows 11 does not dismiss the flyout; mini-card on Mobile after the menu has closed)

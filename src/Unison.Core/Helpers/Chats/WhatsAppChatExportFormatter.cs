@@ -14,6 +14,8 @@ namespace Unison.Core.Helpers
     {
         public const string HiddenMediaPlaceholder = "<Mídia oculta>";
 
+        private const string LocationLabel = "localização";
+
         public static string BuildBaseFileName(string chatDisplayName)
         {
             string name = SanitizeFileName(
@@ -78,6 +80,14 @@ namespace Unison.Core.Helpers
                 attachedVcfFileName = SanitizeFileName(display) + ".vcf";
                 // WhatsApp prefixes a left-to-right mark before the file name.
                 return "\u200E" + attachedVcfFileName + " (arquivo anexado)";
+            }
+
+            if (row.Kind == ChatPreviewKind.Location)
+            {
+                // Coordinates are not persisted, so the place name stands in for the maps link.
+                return string.IsNullOrWhiteSpace(row.Body)
+                    ? LocationLabel
+                    : LocationLabel + ": " + row.Body.Trim();
             }
 
             if (IsMediaKind(row.Kind))

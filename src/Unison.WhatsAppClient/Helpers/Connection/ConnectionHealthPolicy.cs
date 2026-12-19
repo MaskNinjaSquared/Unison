@@ -198,11 +198,25 @@ namespace Unison.WhatsAppClient.Helpers
         public static string DeferForceReconnectReason(
             bool nodeProcessingStalled,
             bool usyncGateHeld,
-            bool historyCatchUpActive)
+            bool historyCatchUpActive,
+            bool offlineDrainActive = false,
+            bool offlineDrainStalled = false)
         {
             if (nodeProcessingStalled)
             {
                 return null;
+            }
+
+            // Offline handlers run off the serial dispatch chain. A quiet inbound path during
+            // a long replay is expected — unless one offline handler itself has stalled.
+            if (offlineDrainStalled)
+            {
+                return null;
+            }
+
+            if (offlineDrainActive)
+            {
+                return "offline-drain";
             }
 
             if (usyncGateHeld)

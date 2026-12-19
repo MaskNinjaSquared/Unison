@@ -70,13 +70,25 @@
                                FontSize="13"
                                FontFamily="{StaticResource MainFont}"/>
                 </PivotItem.Header>
-                <TextBlock x:Uid="StickerBox_StickerSoon"
-                           Text="Stickers coming soon"
-                           HorizontalAlignment="Center"
-                           VerticalAlignment="Center"
-                           Foreground="{ThemeResource ChatDetailMutedTextBrush}"
-                           FontFamily="{StaticResource MainFont}"
-                           FontSize="14"/>
+                <StackPanel HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Margin="16,0">
+                    <TextBlock x:Uid="StickerBox_StickerHint"
+                               Text="Pick a WebP, JPG or PNG image to send as a sticker."
+                               HorizontalAlignment="Center"
+                               TextAlignment="Center"
+                               TextWrapping="Wrap"
+                               Foreground="{ThemeResource ChatDetailMutedTextBrush}"
+                               FontFamily="{StaticResource MainFont}"
+                               FontSize="14"/>
+                    <Button x:Uid="StickerBox_CreateSticker"
+                            Content="Create sticker"
+                            Command="{Binding CreateStickerCommand}"
+                            HorizontalAlignment="Center"
+                            Margin="0,12,0,0"
+                            FontFamily="{StaticResource MainFont}"
+                            FontSize="14"/>
+                </StackPanel>
             </PivotItem>
         </Pivot>
     </Grid>

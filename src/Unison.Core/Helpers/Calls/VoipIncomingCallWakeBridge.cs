@@ -18,6 +18,7 @@ namespace Unison.Core.Helpers.Calls
         private readonly IVoipSystemCallHost _systemCalls;
         private readonly IAppVisibility _visibility;
         private readonly Func<ActiveCallSnapshot, string> _resolveContactName;
+        private readonly Func<ActiveCallSnapshot, string> _resolveContactNumber;
         private readonly Func<string, Task> _bringToForeground;
         private readonly Func<Task> _ensureProcessKeepAlive;
         private bool _started;
@@ -28,7 +29,8 @@ namespace Unison.Core.Helpers.Calls
             IAppVisibility visibility,
             Func<ActiveCallSnapshot, string> resolveContactName,
             Func<string, Task> bringToForeground,
-            Func<Task> ensureProcessKeepAlive = null)
+            Func<Task> ensureProcessKeepAlive = null,
+            Func<ActiveCallSnapshot, string> resolveContactNumber = null)
         {
             _calls = calls ?? throw new ArgumentNullException(nameof(calls));
             _systemCalls = systemCalls ?? throw new ArgumentNullException(nameof(systemCalls));
@@ -36,6 +38,7 @@ namespace Unison.Core.Helpers.Calls
             _resolveContactName = resolveContactName ?? throw new ArgumentNullException(nameof(resolveContactName));
             _bringToForeground = bringToForeground ?? throw new ArgumentNullException(nameof(bringToForeground));
             _ensureProcessKeepAlive = ensureProcessKeepAlive;
+            _resolveContactNumber = resolveContactNumber;
         }
 
         public void Start()
@@ -74,7 +77,8 @@ namespace Unison.Core.Helpers.Calls
                 return;
             }
 
-            if (action == VoipSystemCallSyncAction.Ring && call != null && !call.IsVideo)
+            // Audio and video — system UI was gated to audio-only and skipped video rings.
+            if (action == VoipSystemCallSyncAction.Ring && call != null)
             {
                 // Unigram RS2: Location ExtendedExecution keeps the process (and socket) alive
                 // while a call update is handled. Re-apply config so a mid-ring revoke is rare.
@@ -99,7 +103,7 @@ namespace Unison.Core.Helpers.Calls
                 _systemCalls.RingIncoming(new VoipSystemIncomingRequest(
                     call.CallId,
                     ringName,
-                    call.PeerJid ?? string.Empty,
+                    ResolveContactNumber(call),
                     call.IsVideo,
                     ActiveCallEventPolicy.RingFreshWindow));
             }
@@ -107,7 +111,6 @@ namespace Unison.Core.Helpers.Calls
             // Dialing / Connecting / Active: VoipPhoneCall must stay Active so Mobile
             // AudioRoutingManager.SetAudioEndpoint sticks (earpiece / viva-voz / proximity).
             if (call != null &&
-                !call.IsVideo &&
                 !string.IsNullOrWhiteSpace(call.CallId) &&
                 VoipSystemCallWakePolicy.IsLiveMediaPhase(call.Phase))
             {
@@ -115,19 +118,42 @@ namespace Unison.Core.Helpers.Calls
                 _systemCalls.NotifyMediaActive(
                     call.CallId,
                     mediaName,
-                    call.PeerJid ?? string.Empty);
+                    ResolveContactNumber(call));
             }
         }
 
         private string ResolveContactName(ActiveCallSnapshot call)
         {
             string name = _resolveContactName(call);
-            if (string.IsNullOrWhiteSpace(name))
+            if (CallPeerPhone.IsUsableDisplayName(name, call?.PeerJid))
             {
-                name = call.PeerJid ?? call.CallId;
+                return name.Trim();
             }
 
-            return name;
+            string phone = ResolveContactNumber(call);
+            if (!string.IsNullOrWhiteSpace(phone) &&
+                !string.Equals(phone, call?.CallId, StringComparison.Ordinal))
+            {
+                return phone;
+            }
+
+            // Never surface raw xxx@lid as the system contact name.
+            return call?.CallId ?? string.Empty;
+        }
+
+        private string ResolveContactNumber(ActiveCallSnapshot call)
+        {
+            if (_resolveContactNumber != null)
+            {
+                string resolved = _resolveContactNumber(call);
+                if (!string.IsNullOrWhiteSpace(resolved) && resolved.IndexOf('@') < 0)
+                {
+                    return resolved.Trim();
+                }
+            }
+
+            // Prefer empty over flashing a LID JID under the system call name.
+            return call?.CallId ?? string.Empty;
         }
 
         private void OnAnswerRequested(object sender, VoipSystemCallIdEventArgs e)

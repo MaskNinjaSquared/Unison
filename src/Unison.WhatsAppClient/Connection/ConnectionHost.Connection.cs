@@ -1,0 +1,812 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Unison.Baileys.Diagnostics;
+using Unison.Core.Constants;
+using Unison.Baileys.Client;
+using Unison.Core.Contracts;
+using Unison.Core.Contracts.WhatsApp;
+using Unison.Core.Helpers;
+using Unison.Core.Models;
+using Unison.Core.State;
+using Unison.WhatsAppClient.Abstractions;
+using Unison.WhatsAppClient.Helpers;
+
+namespace Unison.WhatsAppClient.Connection
+{
+    public partial class ConnectionHost :
+        IConnectionSessionHostPort,
+        IStartupMaintenanceHostPort
+    {
+        // --- IStartupMaintenanceHostPort -------------------------------------
+
+        Task IStartupMaintenanceHostPort.InitializeConnectionStateAsync() =>
+            InitializeConnectionStateAsync();
+
+        bool IStartupMaintenanceHostPort.IsAuthRegistered =>
+            _authSlot.Current != null && _authSlot.Current.Registered;
+
+        bool IStartupMaintenanceHostPort.IsAppWindowVisible => IsAppWindowVisible;
+
+        Task IStartupMaintenanceHostPort.WaitForStartupQuietAsync(
+            TimeSpan budget,
+            string reason,
+            CancellationToken token) =>
+            _quietWaits.WaitForQuietAsync(budget, reason, token);
+
+        Task<bool> IStartupMaintenanceHostPort.WaitForMemoryHeadroomAsync(
+            string reason,
+            CancellationToken token) =>
+            _quietWaits.WaitForMemoryHeadroomAsync(reason, token);
+
+        // --- IConnectionSessionHostPort --------------------------------------
+
+        void IConnectionSessionHostPort.StopConnectionHealthMonitor(string reason) =>
+            StopConnectionHealthMonitor(reason);
+
+        void IConnectionSessionHostPort.PublishConnectionStatus(string status) =>
+            PublishConnectionUpdateDispatch.Run(this, status);
+
+        void IConnectionSessionHostPort.PairingTrace(string message) => PairingTrace(message);
+
+        void IConnectionSessionHostPort.FileSelfIdentityAliases(string source) =>
+            _selfAliases.File(source);
+
+        void IConnectionSessionHostPort.EnsureSelfPhonePersisted() =>
+            _startupHost.EnsureSelfPhonePersisted();
+
+        void IConnectionSessionHostPort.SchedulePostReplay(int offlineCount) =>
+            _startupHost.SchedulePostReplay(offlineCount);
+
+        Task IConnectionSessionHostPort.SaveAuthAsync(AuthState auth) => _authStore.SaveAsync(auth);
+
+        // --- IPublishConnectionUpdateHost ------------------------------------
+
+        string IPublishConnectionUpdateHost.CurrentConnectionStatus
+        {
+            get => CurrentConnectionStatus;
+            set => CurrentConnectionStatus = value;
+        }
+
+        bool IPublishConnectionUpdateHost.ShouldClearReconnectRequiredToast(string status) =>
+            ConnectionStatusNotifyPolicy.ShouldClearReconnectRequiredToast(status);
+
+        void IPublishConnectionUpdateHost.SetSuppressReconnectToast(bool suppress) =>
+            SetSuppressReconnectToast(suppress);
+
+        void IPublishConnectionUpdateHost.ClearReconnectRequiredToast(string status)
+        {
+                string clearError;
+            bool cleared = _reconnectToast.TryClear(out clearError);
+                _diagnostics.Write(
+                    "notifications",
+                    "reconnect-required-toast-cleared",
+                "status=" + status +
+                    "; succeeded=" + cleared +
+                    "; error=" + (clearError ?? string.Empty));
+            }
+
+        void IPublishConnectionUpdateHost.StampLastConnectionEventUtc() =>
+            Interlocked.Exchange(ref _diagnosticsLastConnectionEventUtcTicks, DateTime.UtcNow.Ticks);
+
+        void IPublishConnectionUpdateHost.WriteConnectionStatusJournal(string status) =>
+            _diagnostics.Write(
+                "connection",
+                "status",
+                "value=" + status + "; serviceReady=" + IsConnected);
+
+        void IPublishConnectionUpdateHost.LogConnectionStatus(string status) =>
+            Debug.WriteLine("[WhatsAppService] Connection status -> " + status);
+
+        void IPublishConnectionUpdateHost.RaiseConnectionUpdate(string status) =>
+            _events.RaiseConnectionUpdate(status);
+
+        void IPublishConnectionUpdateHost.SyncOfflineSyncedWatchdog(string status) =>
+            _offlineReplayWire.SyncWatchdogWithStatus(status);
+
+        /// <summary>
+        /// Writes the suppress flag the background toast presenter reads.
+        /// </summary>
+        private void SetSuppressReconnectToast(bool suppress)
+        {
+            try
+            {
+                if (_localSettings == null)
+                {
+                    return;
+                }
+
+                _localSettings.Set(LocalSettingsConstants.SuppressReconnectToast, suppress);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[WhatsAppService] SetSuppressReconnectToast failed: " + ex.Message);
+            }
+        }
+
+        public void StopConnectionHealthMonitor(string reason) => _health.Stop(reason);
+
+        private void StartConnectionHealthMonitor(IWireConnection socket) => _health.Start(socket);
+
+        public void PairingTrace(string message)
+        {
+            string line = "[Pairing/WA] " + (message ?? string.Empty);
+            try
+            {
+                _pairingTrace.Write(line);
+            }
+            catch
+            {
+            }
+
+            Debug.WriteLine(line);
+        }
+
+        public void TraceScheduleAutoReconnectReason(string reason)
+        {
+            try
+            {
+                if (_pairingTrace.IsActive)
+                {
+                    _pairingTrace.Write(
+                        "[Pairing/WA] ScheduleAutoReconnect reason=" + (reason ?? string.Empty));
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        /// <summary>
+        /// Reconnects after close code 515 to complete pairing stage 2.
+        /// Orchestration lives in <see cref="ConnectionPairingStage2"/>.
+        /// </summary>
+        public Task RunPairingStage2Async() => ConnectionPairingStage2.RunAsync(this);
+
+        /// <summary>
+        /// Loads only the durable session and the storage roots required to connect.
+        /// Chat rows are deliberately excluded so a cold launch can start Noise/Signal
+        /// while the local conversation list is read in parallel.
+        /// </summary>
+        public async Task InitializeConnectionStateAsync()
+        {
+            await _initGate.EnterAsync().ConfigureAwait(false);
+            try
+            {
+                _diagnostics.Write(
+                    "startup",
+                    "connection-state-init-begin",
+                    "hasAuth=" + (_authSlot.Current != null));
+                await InitializeConnectionStateDispatch.RunAsync(this).ConfigureAwait(false);
+                _diagnostics.Write(
+                    "startup",
+                    "connection-state-init-end",
+                    "registered=" + (_authSlot.Current != null && _authSlot.Current.Registered));
+            }
+            finally
+            {
+                _initGate.Exit();
+            }
+        }
+
+        // --- IInitializeConnectionStateHost ----------------------------------
+
+        bool IInitializeConnectionStateHost.HasAuthState => _authSlot.Current != null;
+
+        void IInitializeConnectionStateHost.NoteConnectionStateInitStep(string step) =>
+            _diagnostics.Write(
+                "startup",
+                "connection-state-init-step",
+                "step=" + (step ?? string.Empty));
+
+        Task IInitializeConnectionStateHost.InitializeMessageStoreAsync() =>
+            _messageStore.InitializeAsync();
+
+        void IInitializeConnectionStateHost.LoadHistoryFreshnessRepairState() =>
+                _historyCatchUp.LoadFreshnessRepairState();
+
+        async Task IInitializeConnectionStateHost.RecoverPendingIncomingJournalAsync()
+        {
+            if (Messages != null)
+            {
+                await Messages.RecoverPendingIncomingJournalAsync().ConfigureAwait(false);
+            }
+        }
+
+        async Task IInitializeConnectionStateHost.LoadOrCreateAuthStateAsync()
+        {
+                _authSlot.Current = await _authStore.LoadAsync();
+                if (_authSlot.Current == null)
+                {
+                    _authSlot.Current = AuthState.Create();
+                Debug.WriteLine(
+                    "[WhatsAppService] Created NEW AuthState (ObjID: " +
+                    _authSlot.Current.GetHashCode() + ")");
+                }
+                else
+                {
+                Debug.WriteLine(
+                    "[WhatsAppService] Loaded EXISTING AuthState (ObjID: " +
+                    _authSlot.Current.GetHashCode() + "), registered: " + _authSlot.Current.Registered);
+            }
+        }
+
+        void IInitializeConnectionStateHost.ApplyLinkedAccountReconnectToastGate()
+        {
+            bool hasActiveAccount = LinkedAccountGate.HasLinkedAccount(
+                _authSlot.Current.Registered,
+                _authSlot.Current.Me != null,
+                _authSlot.Current.Me != null ? _authSlot.Current.Me.Id : null);
+            SetSuppressReconnectToast(!hasActiveAccount);
+        }
+
+        Task IInitializeConnectionStateHost.WarmLidMappingCacheAsync()
+        {
+            if (_lidMappings == null)
+            {
+                return Task.CompletedTask;
+            }
+
+            // All tiers: WarmMaxPairs == 0 — no boot seed (Mobile or High). High only
+            // keeps a larger in-memory LRU; pairs enter RAM on demand.
+            _diagnostics.Write(
+                "startup",
+                "lid-warm-skipped",
+                "reason=on-demand;maxPairs=0");
+            return Task.CompletedTask;
+        }
+
+        async Task IInitializeConnectionStateHost.RestorePersistedJidAliasesAsync()
+        {
+            // Mobile Low: reading/deserializing a large aliases JSON has blocked cold boot
+            // for 10s+ after lid-warm (journal stuck on step=jid-aliases). Cap and continue;
+            // aliases still resolve on demand / later warm.
+            const int AliasBudgetMs = 3000;
+            Dictionary<string, string> storedAliases;
+            try
+            {
+                Task<Dictionary<string, string>> load = _messageStore.LoadJidAliasesAsync();
+                Task finished = await Task.WhenAny(load, Task.Delay(AliasBudgetMs)).ConfigureAwait(false);
+                if (finished != load)
+                {
+                    _diagnostics.Write(
+                        "startup",
+                        "jid-aliases-timeout",
+                        "budgetMs=" + AliasBudgetMs);
+                    _ = load.ContinueWith(
+                        t =>
+                        {
+                            if (t.Status != TaskStatus.RanToCompletion)
+            {
+                return;
+            }
+
+                            try
+                            {
+                                ApplyPersistedJidAliases(t.Result);
+                                _diagnostics.Write(
+                                    "startup",
+                                    "jid-aliases-deferred-done",
+                                    "count=" + (t.Result != null ? t.Result.Count : 0));
+                            }
+                            catch (Exception deferredEx)
+                            {
+                                Debug.WriteLine(
+                                    "[WhatsAppService] Deferred JID alias restore failed: " +
+                                    deferredEx.Message);
+                            }
+                        },
+                        TaskContinuationOptions.None);
+                    return;
+                }
+
+                storedAliases = await load.ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[WhatsAppService] JID alias load failed: " + ex.Message);
+                _diagnostics.Write(
+                    "startup",
+                    "jid-aliases-failed",
+                    ex.Message);
+                return;
+            }
+
+            ApplyPersistedJidAliases(storedAliases);
+        }
+
+        void ApplyPersistedJidAliases(Dictionary<string, string> storedAliases)
+        {
+            if (storedAliases == null || storedAliases.Count == 0)
+            {
+                return;
+            }
+
+            int poisonedAliases = 0;
+            using (JidAlias.BeginBulkImport())
+            {
+                foreach (var kvp in storedAliases)
+                {
+                    PersistedAliasRestoreAction restore =
+                        PersistedAliasRestore.Evaluate(
+                            kvp.Key,
+                            kvp.Value,
+                            JidAlias,
+                            out string aliasKey,
+                            out string aliasValue);
+                    if (restore == PersistedAliasRestoreAction.Skip)
+                    {
+                        continue;
+                    }
+
+                    if (restore == PersistedAliasRestoreAction.DropPoison)
+                    {
+                        Debug.WriteLine(
+                            "[WhatsAppService] Dropping persisted alias that confuses our own identity: " +
+                            aliasKey + " -> " + aliasValue);
+                        poisonedAliases++;
+                        continue;
+                    }
+
+                    JidAlias[aliasKey] = aliasValue;
+                }
+
+                _selfAliases.FileInTable();
+            }
+
+            if (poisonedAliases > 0)
+            {
+                Debug.WriteLine(
+                    "[WhatsAppService] Dropped " + poisonedAliases +
+                    " poisoned alias entr(ies) while restoring");
+            }
+        }
+
+        void IInitializeConnectionStateHost.RegisterSelfIdentitySocketAlias() =>
+            _selfAliases.RegisterOnSocket("initialize-identity");
+
+        void IInitializeConnectionStateHost.SyncSelfProfileFromAuth() =>
+            _startupHost.SyncSelfProfileFromAuth();
+
+        /// <summary>
+        /// Compatibility path for callers that genuinely need both connection state and
+        /// the local chat list before continuing. MainView uses the two fast-path methods
+        /// separately.
+        /// </summary>
+        public async Task InitializeAsync()
+        {
+            await InitializeConnectionStateAsync();
+            if (_authSlot.Current?.Registered == true)
+            {
+                await _startupHost.LoadPersistedUiStateAsync();
+            }
+        }
+
+        public async Task<bool> IsRegisteredAsync()
+        {
+            if (_authSlot.Current == null) await InitializeConnectionStateAsync();
+            return LinkedAccountGate.IsRegisteredWithIdentity(
+                _authSlot.Current != null,
+                _authSlot.Current != null && _authSlot.Current.Registered,
+                _authSlot.Current != null && _authSlot.Current.Me != null);
+        }
+
+        /// <summary>
+        /// Sends the unlink notice while the socket is still up. Silent when there is nothing to
+        /// unlink from: an unregistered or already-closed session has nobody to tell.
+        /// </summary>
+        public Task NotifyServerLogoutAsync(string reason = null) =>
+            _connectionSession.ServerLogout.RunAsync(reason);
+
+        public Task ClearSessionAsync() => _clearSession.RunAsync();
+
+        public bool HasSharedKeyStore => _sharedKeyStore != null;
+
+        /// <summary>
+        /// Ensures that the socket is usable before an operation that requires the
+        /// network. This is needed after Windows resumes a suspended UWP process:
+        /// the UI survives, but the WebSocket was intentionally closed on suspend.
+        /// </summary>
+        /// <remarks>
+        /// Orchestration lives in <see cref="ConnectionEnsure"/> (shared with
+        /// <c>ConnectionFacade</c>). This entry is what send/outgoing and internal
+        /// resume still call on the client.
+        /// </remarks>
+        public Task EnsureConnectedAsync(int timeoutMs = 35000, bool forceFreshTransport = false)
+        {
+            return ConnectionEnsure.RunAsync(
+                this,
+                _connectionGates.ResumeGate,
+                timeoutMs,
+                forceFreshTransport);
+        }
+
+        Task IConnectionEnsureHost.EnsureConnectedAsync(int timeoutMs, bool forceFreshTransport) =>
+            EnsureConnectedAsync(timeoutMs, forceFreshTransport);
+
+        /// <summary>
+        /// The verified keep-alive normally produces an inbound IQ result every
+        /// twenty seconds. Fresh frames alone are not sufficient when the ordered
+        /// protocol queue stopped making progress: in that state the socket can
+        /// answer pings while user messages never reach the application.
+        /// </summary>
+        Task<bool> IConnectionEnsureHost.IsCurrentSocketHealthyAsync() =>
+            IsCurrentSocketHealthyDispatch.RunAsync(_currentSocketHealth);
+
+        void IConnectionEnsureHost.DropCurrentSocketForFastResume() =>
+                    DropCurrentSocketForFastResumeDispatch.Run(this);
+
+        Task<bool> IConnectionEnsureHost.IsRegisteredAsync() => IsRegisteredAsync();
+
+        Task IConnectionEnsureHost.ConnectAsync() => ConnectAsync();
+
+        bool IConnectionEnsureHost.IsConnected => IsConnected;
+
+        async Task IConnectionEnsureHost.WaitForSessionEstablishedAsync(int timeoutMs)
+        {
+            Task gate = _sessionEstablished.Task;
+            Task gateCompleted = await Task.WhenAny(gate, Task.Delay(timeoutMs)).ConfigureAwait(false);
+            if (gateCompleted != gate)
+            {
+                return;
+            }
+
+            try
+            {
+                await gate.ConfigureAwait(false);
+                        }
+                        catch
+                        {
+                // The connection check in ConnectionEnsure provides the user-facing error.
+            }
+        }
+
+        // --- IDropCurrentSocketForFastResumeHost -----------------------------
+
+        object IDropCurrentSocketForFastResumeHost.TakeCurrentSocketOrNull()
+        {
+            var socket = _socketSlot.Current;
+            _socketSlot.Current = null;
+            return socket;
+        }
+
+        bool IDropCurrentSocketForFastResumeHost.SuppressReconnect
+        {
+            get => _sessionFlags.SuppressReconnect;
+            set => _sessionFlags.SuppressReconnect = value;
+        }
+
+        void IDropCurrentSocketForFastResumeHost.DisconnectAndDisposeSocket(object socket)
+        {
+            var typed = socket as IWireConnection;
+            if (typed == null)
+            {
+                return;
+            }
+
+            try
+            {
+                typed.Disconnect();
+                typed.Dispose();
+            }
+            catch
+            {
+            }
+        }
+
+        public Task ConnectAsync() => ConnectAsyncDispatch.RunAsync(this);
+
+        // --- IConnectAsyncHost -----------------------------------------------
+
+        Task IConnectAsyncHost.EnterConnectLockAsync() =>
+            _connectionGates.EnterConnectAsync();
+
+        void IConnectAsyncHost.ExitConnectLock()
+        {
+            _isConnecting = false;
+            _connectionGates.ExitConnect();
+        }
+
+        void IConnectAsyncHost.WriteConnectSkippedAlreadyHealthy() =>
+                    _diagnostics.Write(
+                        "connection",
+                        "connect-skipped",
+                        "reason=already-healthy");
+
+        void IConnectAsyncHost.WriteConnectAbortedFatal() =>
+            _diagnostics.Write(
+                "connection",
+                "connect-aborted",
+                "reason=fatal-session-ended");
+
+        void IConnectAsyncHost.WriteConnectForceFreshForQr() =>
+                    _diagnostics.Write(
+                        "connection",
+                        "connect-force-fresh-for-qr",
+                        "reason=unregistered-reconnect");
+
+        void IConnectAsyncHost.TraceForceFreshPairingForQr()
+        {
+                    try
+                    {
+                        _pairingTrace.Write(
+                            "[Pairing] ConnectAsync forcing fresh socket for QR refresh");
+                    }
+            catch
+            {
+            }
+        }
+
+        Task<ConnectionConnectPrepareResult> IConnectAsyncHost.PrepareConnectAsync() =>
+            ConnectionConnectPrepare.RunAsync(this);
+
+        void IConnectAsyncHost.WriteConnectPrepareAbort(ConnectionConnectPrepareResult result)
+                {
+                    _diagnostics.Write(
+                        "connection",
+                ConnectionConnectAbortedJournal.EventName,
+                ConnectionConnectAbortedJournal.DetailForPrepareAbort(result));
+        }
+
+        void IConnectAsyncHost.LogConnectAuthState()
+        {
+            var auth = _authSlot.Current;
+            Debug.WriteLine(
+                "[WhatsAppService] ConnectAsync using AuthState (ObjID: " +
+                auth.GetHashCode() +
+                "), Registered: " +
+                auth.Registered +
+                ", Me: " +
+                auth.Me?.Id);
+        }
+
+        bool IConnectAsyncHost.ComputeReuseLoadedKeyStore()
+        {
+            var auth = _authSlot.Current;
+            return ConnectionConnectPrepare.ShouldReuseLoadedKeyStore(
+                _sharedKeyStore != null,
+                auth.Sessions.Count,
+                auth.PreKeys.Count);
+        }
+
+        Task IConnectAsyncHost.OpenConnectAsync(bool reuseLoadedKeyState) =>
+            ConnectionConnectOpen.RunAsync(_connectionOpen, _socketSessions, reuseLoadedKeyState);
+
+        bool IConnectionPairingStage2Host.ShouldAbortPairingRestart =>
+            ConnectionSoftReconnectGates.ShouldAbortPairingRestart(
+                _sessionFlags.SuppressReconnect,
+                _sessionFlags.FatalSessionEnded);
+
+        bool IConnectionPairingStage2Host.IsRegistered =>
+            _authSlot.Current != null && _authSlot.Current.Registered;
+
+        bool IConnectionPairingStage2Host.CanScheduleSoftReconnect =>
+            ConnectionSoftReconnectGates.CanScheduleSoftReconnect(
+                _sessionFlags.SuppressReconnect,
+                _sessionFlags.FatalSessionEnded);
+
+        void IConnectionPairingStage2Host.ClearPairingRestartPending() =>
+                _sessionFlags.PairingRestartPending = false;
+
+        void IConnectionPairingStage2Host.ClearReconnectingFlag() =>
+            _softReconnect.ClearReconnectingFlag();
+
+        Task IConnectionPairingStage2Host.ConnectAsync() => ConnectAsync();
+
+        void IConnectionPairingStage2Host.RequestSoftReconnect(string reason) =>
+            _softReconnect.Schedule(reason);
+
+        void IConnectionPairingStage2Host.RaisePairingError(Exception error)
+        {
+            Debug.WriteLine(
+                "[WhatsAppService] Pairing stage 2 reconnect failed: " +
+                (error != null ? error.Message : string.Empty));
+            _events.RaiseError(error);
+        }
+
+        void IConnectionPairingStage2Host.TracePairing(string detail)
+        {
+            PairingTrace(detail);
+            if (detail != null &&
+                detail.IndexOf("ConnectAsync returned", StringComparison.Ordinal) >= 0)
+            {
+                Debug.WriteLine("[WhatsAppService] Pairing stage 2 connection established");
+            }
+        }
+
+        void IConnectionPairingStage2Host.LogPairingReset() =>
+            Log("[WhatsAppService] Resetting session and deleting local data...");
+
+        string IConnectionPairingStage2Host.CurrentConnectionStatusOrNull =>
+            CurrentConnectionStatus;
+
+        /// <summary>
+        /// Applied by <see cref="IConnectionService"/> when auto-unlink policy fires.
+        /// Socket-only latch — does not wipe auth or navigate.
+        /// </summary>
+        public void SuppressReconnectFromPolicy(string reason)
+        {
+            _connectionSession.LatchFatalSession("policy-" + (reason ?? "fatal"));
+            _diagnostics.Write(
+                    "connection",
+                "reconnect-suppressed-by-policy",
+                "reason=" + (reason ?? ""));
+            Debug.WriteLine("[WhatsAppService] Reconnect suppressed by ConnectionFacade policy: " + reason);
+        }
+
+        bool IConnectionConnectGateSource.HasHealthyRegisteredSocket
+        {
+            get
+            {
+                var current = _socketSlot.Current;
+                bool ready = ConnectionTransportReady.IsReady(
+                    current != null,
+                    current != null && current.IsConnected,
+                    current != null && current.IsHandshakeComplete);
+                return ConnectionTransportReady.HasHealthyRegistered(
+                    ready,
+                    _authSlot.Current != null,
+                    _authSlot.Current != null && _authSlot.Current.Registered);
+            }
+        }
+
+        bool IConnectionConnectGateSource.HasHealthyUnregisteredSocket
+        {
+            get
+            {
+                var current = _socketSlot.Current;
+                bool ready = ConnectionTransportReady.IsReady(
+                    current != null,
+                    current != null && current.IsConnected,
+                    current != null && current.IsHandshakeComplete);
+                return ConnectionTransportReady.HasHealthyUnregistered(
+                    ready,
+                    _authSlot.Current == null || !_authSlot.Current.Registered);
+            }
+        }
+
+        bool IConnectionConnectGateSource.ShouldRefuseConnectBecauseSessionDied =>
+            ShouldRefuseConnectBecauseSessionDied();
+
+        void IConnectionConnectPrepareHost.ResetPerConnectionGates()
+        {
+            // Only reset per-connection gates when a new transport will actually
+            // be created. Resetting them before waiting on the lock allowed a second
+            // caller to invalidate the first caller's successful session gate.
+            if (!_sessionFlags.FatalSessionEnded)
+            {
+                _sessionFlags.SuppressReconnect = false;
+            }
+
+            _sessionFlags.SessionEstablishedThisConnection = false;
+            _sessionEstablished.Renew();
+            _sessionFlags.QrDeliveredThisConnection = false;
+            _startupHost.ResetEnrichmentStarted();
+            _historyCatchUp.ResetPerConnection();
+        }
+
+        void IConnectionConnectPrepareHost.MarkConnecting() => _isConnecting = true;
+
+        void IConnectionConnectPrepareHost.StopHealthAndDropCurrentSocket()
+        {
+            StopConnectionHealthMonitor("connect-replace-socket");
+            if (_socketSlot.Current == null)
+                {
+                    return;
+                }
+
+            var previousSocket = _socketSlot.Current;
+            _socketSlot.Current = null;
+            previousSocket.Disconnect();
+            previousSocket.Dispose();
+        }
+
+        void IConnectionConnectPrepareHost.CancelDeferredAvatars() =>
+            DeferredAvatars?.Cancel();
+
+        async Task IConnectionConnectPrepareHost.EnsureAuthLoadedAsync()
+        {
+            if (_authSlot.Current == null)
+            {
+                await InitializeConnectionStateAsync().ConfigureAwait(false);
+            }
+        }
+
+        bool IConnectionConnectPrepareHost.HasAuthState => _authSlot.Current != null;
+
+        bool IConnectionConnectPrepareHost.ShouldRefuseConnectBecauseSessionDied =>
+            ShouldRefuseConnectBecauseSessionDied();
+
+        void IConnectionConnectPrepareHost.ApplyRegisteredSessionConnectState()
+        {
+            var auth = _authSlot.Current;
+            if (auth == null)
+            {
+                    return;
+                }
+
+            _syncWork.SetReplayDrainPending(auth.Registered);
+            _offlineReplayWire.ResetForNewOpen();
+            if (!_sessionFlags.FatalSessionEnded)
+            {
+                _sessionFlags.SuppressReconnect = false;
+            }
+
+            _sessionFlags.CountPreSessionCloseAsFatal = ConnectionConnectPrepare.CountPreSessionCloseAsFatal(
+                auth.Registered,
+                _sessionFlags.PairingRestartPending);
+            if (!_sessionFlags.CountPreSessionCloseAsFatal)
+            {
+                _sessionFlags.ResetPreSessionCloseStreak();
+            }
+
+            _historyRequests.ReleaseFull();
+            _historyCatchUp.ResetLastHistorySync();
+            _historyRequests.ClearRequests();
+            _historyRequests.ClearBackoff();
+        }
+
+        ConnectionSocketSessionRequest IConnectionSocketAssignment.CreateSocketSessionRequest(
+            bool reuseLoadedKeyState) =>
+            new ConnectionSocketSessionRequest
+            {
+                AuthState = _authSlot.Current,
+                SharedKeyStore = _sharedKeyStore,
+                ReuseLoadedKeyState = reuseLoadedKeyState,
+                LidMappings = _lidMappings
+            };
+
+        void IConnectionSocketAssignment.AssignSocketSession(object session) =>
+            _socketSlot.Current = session as IWireConnection;
+
+        void IConnectionSocketAssignment.ApplyPersistentKeyStore(object keyStore, bool reuseLoadedKeyState)
+        {
+            _sharedKeyStore = keyStore as FileKeyStore;
+            var auth = _authSlot.Current;
+            if (auth == null)
+            {
+                        return;
+            }
+
+            _diagnostics.Write(
+                "connection",
+                ConnectionKeyStoreOpenJournal.EventName(reuseLoadedKeyState),
+                ConnectionKeyStoreOpenJournal.Detail(auth.Sessions.Count, auth.PreKeys.Count));
+        }
+
+        bool IConnectionSocketAssignment.ShouldRefuseConnectBecauseSessionDied =>
+            ShouldRefuseConnectBecauseSessionDied();
+
+        void IConnectionSocketAssignment.AbortAssignedSocket(string journalReason) =>
+            ConnectionAssignedSocketClear.Abort(this, journalReason);
+
+        void IConnectionSocketAssignment.StartHealthMonitorIfAssignedCurrent()
+        {
+            var socket = _socketSlot.Current;
+            if (socket != null)
+            {
+                StartConnectionHealthMonitor(socket);
+            }
+        }
+
+        void IConnectionSocketAssignment.ClearAssignedSocketAfterFailedConnect() =>
+            ConnectionAssignedSocketClear.AfterFailedConnect(this);
+
+        void IConnectionAssignedSocketClearHost.NoteConnectAborted(string journalReason) =>
+            _diagnostics.Write(
+                "connection",
+                "connect-aborted",
+                "reason=" + (journalReason ?? string.Empty));
+
+        void IConnectionAssignedSocketClearHost.DisposeAndClearAssignedSocket()
+        {
+            var socket = _socketSlot.Current;
+            _socketSlot.Current = null;
+            _socketSessions.DisposeSession(socket);
+        }
+    }
+}

@@ -64,6 +64,19 @@ namespace Unison.Core.Tests.ViewModels
         }
 
         [Fact]
+        public void A_starred_bubble_offers_unstar_instead_of_star()
+        {
+            var selection = new MessageActionSelection();
+            var message = Bubble("1", "oi");
+            message.IsStarred = true;
+
+            selection.Select(message);
+
+            Assert.False(selection.CanStar);
+            Assert.True(selection.CanUnstar);
+        }
+
+        [Fact]
         public void Copy_is_unavailable_when_the_bubble_has_no_text()
         {
             var selection = new MessageActionSelection();
@@ -106,6 +119,47 @@ namespace Unison.Core.Tests.ViewModels
             selection.Select(message);
 
             Assert.False(selection.CanDeleteForMe);
+        }
+
+        [Fact]
+        public void A_failed_send_offers_only_copy_delete_and_resend()
+        {
+            var selection = new MessageActionSelection();
+            var message = new ChatMessageViewModel(
+                new ChatMessage
+                {
+                    Id = "1",
+                    Content = "oi",
+                    IsFromMe = true,
+                    Status = ChatMessage.StatusFailed
+                },
+                copy: new FakeCopy());
+
+            selection.Select(message);
+
+            Assert.True(selection.CanCopy);
+            Assert.True(selection.CanDeleteForMe);
+            Assert.True(selection.CanResend);
+            Assert.False(selection.CanReply);
+            Assert.False(selection.CanForward);
+            Assert.False(selection.CanPin);
+            Assert.False(selection.CanUnpin);
+            Assert.False(selection.CanEdit);
+            Assert.False(selection.CanDeleteForEveryone);
+        }
+
+        [Fact]
+        public void Resend_is_hidden_when_the_send_did_not_fail()
+        {
+            var selection = new MessageActionSelection();
+            var message = Bubble("1", "oi");
+            message.Model.IsFromMe = true;
+            message.Model.Status = ChatMessage.StatusSent;
+
+            selection.Select(message);
+
+            Assert.False(selection.CanResend);
+            Assert.True(selection.CanReply);
         }
 
         [Fact]

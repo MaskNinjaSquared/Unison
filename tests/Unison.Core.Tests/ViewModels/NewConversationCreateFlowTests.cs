@@ -955,6 +955,8 @@ namespace Unison.Core.Tests.ViewModels
 
             public Task<PickedChatMedia> PickChatDocumentAsync() => Task.FromResult<PickedChatMedia>(null);
 
+            public Task<PickedChatMedia> PickStatusVideoAsync() => Task.FromResult<PickedChatMedia>(null);
+
             public Task<string> PickSaveLocalImageAsync(string sourceUriOrPath, string suggestedFileName) =>
                 Task.FromResult<string>(null);
 
@@ -969,6 +971,8 @@ namespace Unison.Core.Tests.ViewModels
         {
             private readonly TaskCompletionSource<bool> _opened =
                 new TaskCompletionSource<bool>();
+
+            public bool LastLoadWasComplete => true;
 
             public int OpenNewContactCount { get; private set; }
 

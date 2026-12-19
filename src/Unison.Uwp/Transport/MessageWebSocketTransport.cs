@@ -148,6 +148,11 @@ namespace Unison.Uwp.Transport
             return Task.FromResult(false);
         }
 
+        public Task<bool> AttachBrokerSocketAsync()
+        {
+            return Task.FromResult(false);
+        }
+
         public Task CloseAsync(ushort code, string reason)
         {
             _connected = false;

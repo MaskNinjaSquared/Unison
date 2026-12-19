@@ -13,28 +13,69 @@ namespace Unison.Uwp.Services.Network
 {
     public sealed class WinRtNetworkAccess : INetworkAccess
     {
-        public bool HasInternetAccess
-        {
-            get
-            {
-                try
-                {
-                    ConnectionProfile profile = NetworkInformation.GetInternetConnectionProfile();
-                    if (profile == null)
-                    {
-                        return false;
-                    }
+        private readonly object _gate = new object();
+        private bool _lastOnline;
 
-                    NetworkConnectivityLevel level = profile.GetNetworkConnectivityLevel();
-                    return level == NetworkConnectivityLevel.InternetAccess ||
-                           level == NetworkConnectivityLevel.ConstrainedInternetAccess;
-                }
-                catch (Exception ex)
+        public WinRtNetworkAccess()
+        {
+            _lastOnline = ProbeOnline();
+            NetworkInformation.NetworkStatusChanged += OnNetworkStatusChanged;
+        }
+
+        public event EventHandler InternetBecameAvailable;
+
+        public bool HasInternetAccess => ProbeOnline();
+
+        private void OnNetworkStatusChanged(object sender)
+        {
+            bool online = ProbeOnline();
+            bool becameAvailable;
+            lock (_gate)
+            {
+                becameAvailable = online && !_lastOnline;
+                _lastOnline = online;
+            }
+
+            if (!becameAvailable)
+            {
+                return;
+            }
+
+            EventHandler handler = InternetBecameAvailable;
+            if (handler == null)
+            {
+                return;
+            }
+
+            try
+            {
+                handler(this, EventArgs.Empty);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[WinRtNetworkAccess] InternetBecameAvailable handler failed: " + ex.Message);
+            }
+        }
+
+        private static bool ProbeOnline()
+        {
+            try
+            {
+                ConnectionProfile profile = NetworkInformation.GetInternetConnectionProfile();
+                if (profile == null)
                 {
-                    Debug.WriteLine("[WinRtNetworkAccess] HasInternetAccess failed: " + ex.Message);
-                    // Prefer "assume online" so a probe failure does not block reconnect / pairing.
-                    return true;
+                    return false;
                 }
+
+                NetworkConnectivityLevel level = profile.GetNetworkConnectivityLevel();
+                return level == NetworkConnectivityLevel.InternetAccess ||
+                       level == NetworkConnectivityLevel.ConstrainedInternetAccess;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[WinRtNetworkAccess] HasInternetAccess failed: " + ex.Message);
+                // Prefer "assume online" so a probe failure does not block reconnect / pairing.
+                return true;
             }
         }
     }

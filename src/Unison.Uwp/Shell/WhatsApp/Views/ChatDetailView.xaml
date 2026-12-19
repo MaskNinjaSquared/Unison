@@ -262,7 +262,7 @@
                                 Visibility="Collapsed">
                         <Button x:Name="ContactVideoCallButton"
                                 Style="{StaticResource WhatsAppIconButtonStyle}"
-                                IsEnabled="False"
+                                Command="{Binding CallVideoCommand}"
                                 Width="40" Height="40" Margin="0,0,2,0"
                                 Foreground="{ThemeResource ChatDetailHeaderTitleBrush}"
                                 ToolTipService.ToolTip="Video call">
@@ -308,7 +308,7 @@
                                     <MenuFlyoutItem Tag="headerVideoCall"
                                                     x:Uid="ChatDetail_VideoCall"
                                                     Text="Video call"
-                                                    IsEnabled="False"
+                                                    Command="{Binding CallVideoCommand}"
                                                     Visibility="Collapsed"
                                                     Style="{StaticResource ModernMenuFlyoutItemStyle}">
                                         <MenuFlyoutItem.Icon>
@@ -321,7 +321,11 @@
                                                     Command="{Binding AddContactCommand}"
                                                     Visibility="Collapsed"
                                                     Style="{StaticResource ModernMenuFlyoutItemStyle}"/>
-                                    <MenuFlyoutItem x:Uid="ChatDetail_Search" Text="Search" IsEnabled="False"
+                                    <MenuFlyoutItem x:Uid="ChatDetail_Search" Text="Search"
+                                                    Command="{Binding OpenSearchCommand}"
+                                                    Style="{StaticResource ModernMenuFlyoutItemStyle}"/>
+                                    <MenuFlyoutItem x:Uid="ChatDetail_JumpToDay" Text="Jump to day"
+                                                    Command="{Binding JumpToDayCommand}"
                                                     Style="{StaticResource ModernMenuFlyoutItemStyle}"/>
                                     <MenuFlyoutItem x:Uid="ChatDetail_MediaLinksDocs" Text="Media, links, and docs" IsEnabled="False"
                                                     Style="{StaticResource ModernMenuFlyoutItemStyle}"/>
@@ -441,7 +445,11 @@
                                             <FontIcon FontFamily="{StaticResource IconFont}" Glyph="&#xE714;"/>
                                         </MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
-                                    <MenuFlyoutItem x:Uid="ChatDetail_Search" Text="Search" IsEnabled="False"
+                                    <MenuFlyoutItem x:Uid="ChatDetail_Search" Text="Search"
+                                                    Command="{Binding OpenSearchCommand}"
+                                                    Style="{StaticResource ModernMenuFlyoutItemStyle}"/>
+                                    <MenuFlyoutItem x:Uid="ChatDetail_JumpToDay" Text="Jump to day"
+                                                    Command="{Binding JumpToDayCommand}"
                                                     Style="{StaticResource ModernMenuFlyoutItemStyle}"/>
                                     <MenuFlyoutItem x:Uid="ChatDetail_GroupMedia" Text="Group media" IsEnabled="False"
                                                     Style="{StaticResource ModernMenuFlyoutItemStyle}"/>
@@ -533,6 +541,57 @@
                 </Grid>
             </toolkit:DropShadowPanel>
 
+            <!-- In-chat search bar: covers the pinned-message row while open. -->
+            <Grid x:Name="SearchBar"
+                  Grid.Row="1"
+                  Canvas.ZIndex="1"
+                  Height="48"
+                  Padding="12,0"
+                  Background="{ThemeResource ChatDetailHeaderBrush}"
+                  Visibility="{Binding IsSearchOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="SearchTextBox"
+                         x:Uid="ChatDetail_SearchBox"
+                         Grid.Column="0"
+                         PlaceholderText="Search"
+                         Text="{Binding SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         VerticalAlignment="Center"
+                         Margin="0,0,8,0"
+                         KeyDown="SearchTextBox_KeyDown"/>
+                <TextBlock Grid.Column="1"
+                           Text="{Binding SearchStatusText}"
+                           FontSize="13"
+                           VerticalAlignment="Center"
+                           Margin="0,0,4,0"
+                           Foreground="{ThemeResource ChatDetailMutedTextBrush}"/>
+                <Button Grid.Column="2"
+                        Style="{StaticResource WhatsAppIconButtonStyle}"
+                        Command="{Binding SearchNextCommand}"
+                        Width="40" Height="40"
+                        Foreground="{ThemeResource ChatDetailHeaderTitleBrush}">
+                    <TextBlock Text="&#xE70E;" FontFamily="{StaticResource IconFont}" FontSize="16"/>
+                </Button>
+                <Button Grid.Column="3"
+                        Style="{StaticResource WhatsAppIconButtonStyle}"
+                        Command="{Binding SearchPrevCommand}"
+                        Width="40" Height="40"
+                        Foreground="{ThemeResource ChatDetailHeaderTitleBrush}">
+                    <TextBlock Text="&#xE70D;" FontFamily="{StaticResource IconFont}" FontSize="16"/>
+                </Button>
+                <Button Grid.Column="4"
+                        Style="{StaticResource WhatsAppIconButtonStyle}"
+                        Command="{Binding CloseSearchCommand}"
+                        Width="40" Height="40"
+                        Foreground="{ThemeResource ChatDetailHeaderTitleBrush}">
+                    <TextBlock Text="&#xE711;" FontFamily="{StaticResource IconFont}" FontSize="16"/>
+                </Button>
+            </Grid>
             <Button Grid.Row="1" x:Name="PinnedMessageButton" Visibility="Collapsed"
                     Click="PinnedMessageButton_Click"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
@@ -672,6 +731,8 @@
                 </Grid.RowDefinitions>
                 <reply:ReplyComposeBar Grid.Row="0"
                                        Visibility="{Binding IsReplyBarOpen, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                <reply:EditComposeBar Grid.Row="0"
+                                      Visibility="{Binding IsEditBarOpen, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                 <controls:MentionSuggestList Grid.Row="1"
                                              ItemClick="MentionSuggestList_ItemClick"
                                              SelectedIndex="{Binding MentionSelectedIndex, Mode=OneWay}"
@@ -787,6 +848,7 @@
                     <controls:ChatComposerInput Grid.Column="2" x:Name="MessageInput" x:Uid="ChatDetail_MessageInput"
                              PlaceholderText="Type a message"
                              BoundText="{Binding MessageText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             BoundWireText="{Binding MessageWireText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                              Margin="8,0"
                              MinHeight="40"
                              MaxHeight="192"
@@ -804,7 +866,8 @@
                              SizeChanged="MessageInput_SizeChanged"
                              SelectionChanged="MessageInput_SelectionChanged"
                              GotFocus="MessageInput_GotFocus"
-                             KeyDown="MessageInput_KeyDown"/>
+                             KeyDown="MessageInput_KeyDown"
+                             Paste="MessageInput_Paste"/>
 
                     <Button x:Name="MicButton" Grid.Column="3"
                             Style="{StaticResource WhatsAppIconButtonStyle}"

@@ -16,6 +16,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Unison.Baileys.Client;
+using Unison.Baileys.Protocol;
 using Unison.Socket.Abstractions;
 using Unison.Socket.Events;
 using Unison.Socket.Session.Pairing;
@@ -89,6 +90,28 @@ namespace Unison.Socket.Session
         public Task ConnectAsync(CancellationToken cancellationToken = default(CancellationToken))
         {
             return Connection.ConnectAsync(cancellationToken);
+        }
+
+        /// <summary>
+        /// Adopts the socket the broker held before this process, in place of
+        /// <see cref="ConnectAsync"/>. The session opens only after the server answered a ping;
+        /// false means nothing was reported and the caller should connect fresh.
+        /// <paramref name="onLive"/> runs between the pong and the open, where a fresh connect
+        /// would report its finished handshake.
+        /// </summary>
+        public async Task<bool> ResumeFromBrokerAsync(
+            NoiseSessionState noise,
+            TimeSpan livenessTimeout,
+            Action onLive = null)
+        {
+            if (!await Connection.ResumeFromBrokerAsync(noise, livenessTimeout).ConfigureAwait(false))
+            {
+                return false;
+            }
+
+            onLive?.Invoke();
+            await _lifecycle.CompleteResumedLoginAsync().ConfigureAwait(false);
+            return true;
         }
 
         public Task CloseAsync(Exception reason = null)

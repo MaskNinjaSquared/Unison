@@ -30,11 +30,19 @@ namespace Unison.WhatsAppClient.Abstractions
 
         bool IsHistoryCatchUpActive { get; }
 
+        bool IsOfflineDrainActive { get; }
+
+        bool IsOfflineDrainStalled { get; }
+
         Task<bool> ProbeBackgroundAsync();
 
         int QueuedNodeProcessingCount { get; }
 
         int PendingQueryCount { get; }
+
+        long LastDispatchDurationMs { get; }
+
+        string LastDispatchNodeTag { get; }
 
         void ForceDisconnectMonitoredSocket();
 

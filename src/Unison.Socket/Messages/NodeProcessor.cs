@@ -86,6 +86,9 @@ namespace Unison.Socket.Messages
             get { return _offline.PendingCount; }
         }
 
+        public bool HasStalledOfflineProcessing(TimeSpan maximumStall) =>
+            _offline.HasStalled(maximumStall);
+
         public async Task ProcessAsync(OfflineNodeKind kind, BinaryNode node)
         {
             if (node == null)

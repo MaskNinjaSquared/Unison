@@ -1,0 +1,185 @@
+using System;
+using System.Diagnostics;
+using System.Threading.Tasks;
+using Unison.Baileys.Client;
+using Unison.Core.Contracts;
+using Unison.Core.Contracts.WhatsApp;
+using Unison.Core.Helpers;
+using Unison.Core.Models;
+using Unison.Core.State;
+using Unison.Socket.Signal;
+using Unison.WhatsAppClient.Abstractions;
+using Unison.WhatsAppClient.Helpers;
+
+namespace Unison.WhatsAppClient.Connection
+{
+    public partial class ConnectionHost
+    {
+        /// <summary>
+        /// First-sync unlock order: persist/catch-up already idle ? resolve names ?
+        /// <c>IsCompleted</c> (list x:Load) ? network photos. Never paints the list on raw JIDs.
+        /// </summary>
+        public ConnectionHost(
+            ChatStateStore chatState,
+            ChatRowIndex chatRows,
+            SyncWorkGate syncWork,
+            JidAliasTable jidAlias,
+            ContactDisplayNames displayNames,
+            HistoryOnDemandRegistry historyRequests,
+            SelfProfileState selfProfile,
+            IMessageStore messageStore,
+            ISystemInfoProvider systemInfo,
+            IDispatcher ui,
+            LidMappingStore lidMappings = null,
+            IConnectionSocketSessionFactory socketSessions = null,
+            IAppMemoryInfo appMemory = null,
+            ILocalSettings localSettings = null,
+            Func<IContactService> resolveContacts = null,
+            Func<IMessageWireIngress> resolveMessages = null,
+            Func<IChatService> resolveChats = null,
+            Func<IHistoryWireIngress> resolveHistory = null,
+            Func<IDeferredAvatarResolution> resolveDeferredAvatars = null,
+            IRuntimeDiagnostics diagnostics = null,
+            InitGateOwner initGate = null,
+            ConnectionSessionFlags sessionFlags = null,
+            ConnectionSlot<IWireConnection> socketSlot = null,
+            ConnectionSlot<AuthState> authSlot = null,
+            ConnectionHostDependencies wire = null)
+        {
+            if (chatState == null)
+            {
+                throw new ArgumentNullException(nameof(chatState));
+            }
+
+            if (wire == null)
+            {
+                throw new ArgumentNullException(nameof(wire));
+            }
+
+            _events = wire.Events;
+            _sessionEstablished = wire.SessionEstablished;
+            _authStore = wire.AuthStore;
+            _quietWaits = wire.QuietWaits;
+            _selfAccount = wire.SelfAccount;
+            _appVisibility = wire.AppVisibility;
+            _selfAliases = wire.SelfAliases;
+            _postSyncIo = wire.PostSyncIo;
+
+            _diagnostics = diagnostics ?? throw new ArgumentNullException(nameof(diagnostics));
+            _initGate = initGate ?? throw new ArgumentNullException(nameof(initGate));
+            _sessionFlags = sessionFlags ?? throw new ArgumentNullException(nameof(sessionFlags));
+            _socketSlot = socketSlot ?? throw new ArgumentNullException(nameof(socketSlot));
+            _authSlot = authSlot ?? throw new ArgumentNullException(nameof(authSlot));
+            _currentSocketHealth = wire.CurrentSocketHealth;
+            _lidMappings = lidMappings;
+            _socketSessions = socketSessions
+                ?? throw new ArgumentNullException(nameof(socketSessions));
+            _connectionOpen = new ConnectionOpenHost(this);
+
+            if (systemInfo == null)
+            {
+                throw new ArgumentNullException(nameof(systemInfo));
+            }
+
+            _catalogPersistence = wire.CatalogPersistence;
+            _historyCatchUp = wire.HistoryCatchUp;
+            _connectionSession = wire.ConnectionSession;
+            _startupHost = wire.StartupMaintenance;
+            _offlineReplayWire = wire.OfflineReplayWire;
+            _reconnectHost = wire.Reconnect;
+            _softReconnect = _reconnectHost.Coordinator;
+            _health = wire.Health;
+            _chatState = chatState;
+            _messageStore = messageStore ?? throw new ArgumentNullException(nameof(messageStore));
+            _appMemory = appMemory ?? throw new ArgumentNullException(nameof(appMemory));
+            _reconnectToast = wire.ReconnectToast;
+            _pairingTrace = wire.PairingTrace;
+            _localSettings = localSettings ?? throw new ArgumentNullException(nameof(localSettings));
+            _resolveContacts = resolveContacts;
+            _resolveMessages = resolveMessages;
+            _resolveChats = resolveChats;
+            _resolveHistory = resolveHistory;
+            _resolveDeferredAvatars = resolveDeferredAvatars;
+            _ui = ui ?? throw new ArgumentNullException(nameof(ui));
+            _chatRows = chatRows ?? throw new ArgumentNullException(nameof(chatRows));
+            _syncWork = syncWork ?? throw new ArgumentNullException(nameof(syncWork));
+            _historyRequests = historyRequests ?? throw new ArgumentNullException(nameof(historyRequests));
+            _selfProfile = selfProfile ?? throw new ArgumentNullException(nameof(selfProfile));
+            _startupHost.BindSelfProfile(_selfAccount.ReadProfileAccount, _selfAccount.IsOwnPhoneEchoLabel);
+            JidAlias = jidAlias ?? throw new ArgumentNullException(nameof(jidAlias));
+            JidAlias.BindSelf(() => _authSlot.Current?.Me?.Id, () => _authSlot.Current?.Me?.Lid, () => CurrentUserPhone);
+            JidAlias.Changed += (s, e) => _chatRows.Invalidate();
+            _displayNames = displayNames ?? throw new ArgumentNullException(nameof(displayNames));
+            _displayNames.Bind(
+                () => new SelfNameInputs
+                {
+                    Id = _authSlot.Current?.Me?.Id,
+                    Lid = _authSlot.Current?.Me?.Lid,
+                    CredentialsName = _authSlot.Current?.Me?.Name,
+                    CurrentUserName = CurrentUserName,
+                    Phone = CurrentUserPhone
+                },
+                wire.ContactLabelLog.Write);
+            _clearSession = new ClearSessionOwner(
+                message => Log("[WhatsAppService] " + message),
+                wire.SessionStorageWipe,
+                () => SetSuppressReconnectToast(true),
+                () => _authSlot.Current = null,
+                () =>
+                {
+                    _sessionFlags.SuppressReconnect = true;
+                    _sessionFlags.FatalSessionEnded = true;
+                    _sessionFlags.PairingRestartPending = false;
+                    _sessionFlags.CountPreSessionCloseAsFatal = false;
+                    _sessionFlags.ResetPreSessionCloseStreak();
+                    _sessionFlags.SessionEstablishedThisConnection = false;
+                },
+                StopConnectionHealthMonitor,
+                () =>
+                {
+                    if (_socketSlot.Current != null)
+                    {
+                        var socket = _socketSlot.Current;
+                        _socketSlot.Current = null;
+                        try { socket.Disconnect(); } catch { /* ignore */ }
+                        try { socket.Dispose(); } catch { /* ignore */ }
+                    }
+                },
+                _sessionEstablished.CancelAndRenew,
+                startPairing => _connectionSession.SessionCleared.RunAsync(startPairing),
+                async () => await Task.Yield(),
+                () =>
+                {
+                    _sharedKeyStore = null;
+                    _startupHost.ResetPersistedUiLoaded();
+                    _sessionFlags.ClearForceFreshConnectOnResume();
+                },
+                () =>
+                {
+                    _sessionFlags.FatalSessionEnded = false;
+                    _sessionFlags.SuppressReconnect = false;
+                },
+                () => _ui.RunAsync(() =>
+                {
+                    _chatState.Chats.Clear();
+                    if (ChatFacade != null)
+                    {
+                        ChatFacade.ClearInMemoryTimelines();
+                    }
+                    else
+                    {
+                        _chatState.MessagesByChat.Clear();
+                    }
+                    _historyRequests.ClearRequests();
+                    _chatState.PushNames.Clear();
+                    _chatState.AddressBookNames.Clear();
+                    JidAlias.Clear();
+                }));
+            _chatState.Chats.CollectionChanged += (s, e) => _chatRows.Invalidate();
+
+            Debug.WriteLine(
+                "[WhatsAppService] mobile=" + systemInfo.IsMobile() +
+                ", memory=" + _appMemory.UsageLevel);
+        }
+    }
+}

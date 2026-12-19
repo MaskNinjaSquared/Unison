@@ -460,6 +460,36 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             ChatSelected?.Invoke(this, new ChatSelectedEventArgs(chat));
         }
 
+        /// <summary>
+        /// Re-tap of the already selected row does not raise SelectionChanged. After a
+        /// failed Mobile open the row stays highlighted, so the next tap must still open.
+        /// </summary>
+        private void ChatList_ItemClick(object sender, ItemClickEventArgs e)
+        {
+            if (_ignoreNextSelectionFromContext || IsRightMouseButtonDown())
+            {
+                return;
+            }
+
+            var chat = e?.ClickedItem as ChatItem;
+            if (chat == null || ViewModel == null)
+            {
+                return;
+            }
+
+            DismissChatActions();
+
+            if (ViewModel.TryOpenCommunityHub(chat))
+            {
+                SetSelectionQuiet(null);
+                SyncCommunityHubSelection();
+                return;
+            }
+
+            ViewModel.OnChatSelected(chat);
+            ChatSelected?.Invoke(this, new ChatSelectedEventArgs(chat));
+        }
+
         private void CommunityHubList_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_ignoreNextSelectionFromContext || IsRightMouseButtonDown())

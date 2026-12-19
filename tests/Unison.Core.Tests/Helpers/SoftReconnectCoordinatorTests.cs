@@ -1,3 +1,4 @@
+using System;
 using System.Threading.Tasks;
 using Unison.WhatsAppClient.Abstractions;
 using Unison.WhatsAppClient.Connection;
@@ -86,6 +87,24 @@ namespace Unison.Core.Tests.Helpers
             Assert.True(soft.IsReconnecting);
 
             await Task.CompletedTask;
+        }
+
+        [Fact]
+        public async Task NotifyNetworkAvailable_cancels_pending_backoff_only_while_reconnecting()
+        {
+            var soft = new SoftReconnectCoordinator(new RecordingIoHost());
+            Assert.True(soft.TryClaimReconnectSlot());
+
+            Task delay = soft.DelayBackoffAsync(TimeSpan.FromSeconds(30));
+            await Task.Delay(20).ConfigureAwait(false);
+            soft.NotifyNetworkAvailable();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => delay).ConfigureAwait(false);
+
+            soft.ClearReconnectingFlag();
+            Task idle = soft.DelayBackoffAsync(TimeSpan.FromMilliseconds(40));
+            soft.NotifyNetworkAvailable();
+            await idle.ConfigureAwait(false);
         }
 
         private sealed class RecordingIoHost : ISoftReconnectIoHost

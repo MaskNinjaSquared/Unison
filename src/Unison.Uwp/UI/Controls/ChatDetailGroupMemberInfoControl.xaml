@@ -146,5 +146,9 @@
         <PivotItem x:Name="FilesPivotItem" x:Uid="ChatDetailInfo_Files" Header="FILES">
             <controls:ChatInfoFilesPane x:Name="FilesPane"/>
         </PivotItem>
+
+        <PivotItem x:Name="LinksPivotItem" x:Uid="ChatDetailInfo_Links" Header="LINKS">
+            <controls:ChatInfoFilesPane x:Name="LinksPane"/>
+        </PivotItem>
     </Pivot>
 </UserControl>

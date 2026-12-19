@@ -74,5 +74,11 @@ namespace Unison.Socket.Abstractions
         Task<bool> TransferToBrokerAsync(string reason, Func<string, Task> beforeTransfer);
 
         Task<bool> ReclaimFromBrokerAsync();
+
+        /// <summary>
+        /// Adopts the socket the broker still held when the previous process ended, replaying
+        /// its journal through <see cref="MessageReceived"/>. False when there is none to adopt.
+        /// </summary>
+        Task<bool> AttachBrokerSocketAsync();
     }
 }

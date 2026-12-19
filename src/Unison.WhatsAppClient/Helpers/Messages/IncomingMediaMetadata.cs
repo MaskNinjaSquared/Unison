@@ -54,6 +54,32 @@ namespace Unison.WhatsAppClient.Helpers
             {
                 ApplyContact(target, renderInfo);
             }
+
+            if (renderInfo.IsLocation)
+            {
+                ApplyLocation(target, renderInfo);
+            }
+        }
+
+        public static void ApplyLocation(ChatMessage target, MessageRenderInfo renderInfo)
+        {
+            if (target == null || renderInfo == null || !renderInfo.IsLocation)
+            {
+                return;
+            }
+
+            target.Kind = ChatMessageKind.Location;
+            if (renderInfo.HasLocationCoordinates)
+            {
+                target.LocationLatitude = renderInfo.LocationLatitude;
+                target.LocationLongitude = renderInfo.LocationLongitude;
+                target.HasLocationCoordinates = true;
+            }
+
+            if (!string.IsNullOrWhiteSpace(renderInfo.LocationAddress))
+            {
+                target.LocationAddress = renderInfo.LocationAddress.Trim();
+            }
         }
 
         public static void ApplyContact(ChatMessage target, MessageRenderInfo renderInfo)

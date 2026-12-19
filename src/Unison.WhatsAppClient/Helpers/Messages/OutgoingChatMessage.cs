@@ -88,6 +88,20 @@ namespace Unison.WhatsAppClient.Helpers
             return message;
         }
 
+        /// <summary>
+        /// Sticker bubble. The file is shown from <see cref="ChatMessage.ImageUri"/> like an
+        /// incoming sticker, so the same display path (and WebP repair) applies.
+        /// </summary>
+        public static ChatMessage Sticker(OutgoingMessageStamp stamp, string localUri, string mimeType)
+        {
+            ChatMessage message = FromStamp(stamp);
+            message.Content = MediaPreviewTag.Sticker;
+            message.Kind = ChatMessageKind.Sticker;
+            message.ImageUri = localUri;
+            message.ImageMimeType = mimeType;
+            return message;
+        }
+
         public static ChatMessage Audio(
             OutgoingMessageStamp stamp,
             string localUri,

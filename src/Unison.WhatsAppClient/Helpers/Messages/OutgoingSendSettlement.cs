@@ -28,5 +28,15 @@ namespace Unison.WhatsAppClient.Helpers
         {
             return ConnectionStabilityExperiment.ShouldPromoteBubbleAfterAccept(currentStatus);
         }
+
+        /// <summary>
+        /// After the in-send retry budget is spent: only a refused message is failed.
+        /// Socket / transport problems stay <see cref="ChatMessage.StatusPending"/> so the
+        /// next open can drain them.
+        /// </summary>
+        public static bool ShouldMarkFailed(OutgoingSendAttemptOutcome lastOutcome)
+        {
+            return lastOutcome == OutgoingSendAttemptOutcome.MessageRefused;
+        }
     }
 }

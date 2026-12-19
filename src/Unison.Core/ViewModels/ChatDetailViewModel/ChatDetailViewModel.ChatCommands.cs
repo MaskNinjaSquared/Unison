@@ -94,10 +94,14 @@ namespace Unison.Core.ViewModels
             if (chatChanged || chat == null)
             {
                 CloseChatDetailInfo();
+                ResetSearchForChatChange();
                 ResetTimelinePaging();
                 _groupSubjectRefreshJid = null;
                 _mentionRosterEnsureJid = null;
             }
+
+            (OpenSearchCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (JumpToDayCommand as RelayCommand)?.RaiseCanExecuteChanged();
 
             RaisePinToStartCanExecuteChanged();
             RaiseMuteCommandsCanExecuteChanged();
@@ -228,6 +232,7 @@ namespace Unison.Core.ViewModels
                     CloseMentionMenu();
                     CloseStickerBox();
                     DismissReply();
+                    DismissEdit();
                 }
             }
 
@@ -380,7 +385,7 @@ namespace Unison.Core.ViewModels
         private async Task DeleteActiveChatAsync()
         {
             bool deleted = _chatService != null &&
-                await _chatService.ConfirmAndDeleteAsync(ActiveChat);
+                await Helpers.Chats.ChatDeletionPrompt.ConfirmAndDeleteAsync(ActiveChat, _chatService, _dialogs, _strings);
 
             if (deleted)
             {

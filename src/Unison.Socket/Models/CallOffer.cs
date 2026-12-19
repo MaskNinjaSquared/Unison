@@ -86,5 +86,20 @@ namespace Unison.Socket.Models
 
         /// <summary>Caller relaylatency candidates the callee must echo back.</summary>
         public System.Collections.Generic.List<CallRelayLatencyProbe> RelayLatencyProbes { get; set; }
+
+        /// <summary>
+        /// Mid-call <c>&lt;video state&gt;</c> value when <see cref="ActionTag"/> is
+        /// <c>video</c>; otherwise 0.
+        /// </summary>
+        public int VideoState { get; set; }
+
+        /// <summary>Peer device orientation from a video stanza (0..3).</summary>
+        public int VideoOrientation { get; set; }
+
+        /// <summary>True when the video stanza carried <c>device_orientation</c>.</summary>
+        public bool HasVideoOrientation { get; set; }
+
+        /// <summary><c>dec</c> attribute on a mid-call video stanza.</summary>
+        public string VideoDec { get; set; }
     }
 }

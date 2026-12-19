@@ -15,4 +15,4 @@ Read `docs/wiki/Socket-Stack.md`. Spec: `docs/wiki/Coding-Standards.md` §8.
 - LID mapping is `LidMappingStore`, not a new JidAlias table.
 - `TransferSocketToBrokerAsync` / reclaim stay false until the session can lend the transport.
 
-Do not compile `SocketClient.cs`. Do not add protocol switches back onto `WhatsAppService`.
+Do not bring back the deleted legacy `SocketClient.cs`. Do not add protocol switches back onto `WhatsAppService`.

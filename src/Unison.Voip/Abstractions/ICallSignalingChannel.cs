@@ -13,6 +13,12 @@ namespace Unison.Voip.Abstractions
             string peerJid,
             CancellationToken cancellationToken);
 
+        /// <summary>Places a 1:1 offer; <paramref name="isVideo"/> adds the offer <c>&lt;video&gt;</c> child.</summary>
+        Task<CallOfferWireResult> OfferCallAsync(
+            string peerJid,
+            bool isVideo,
+            CancellationToken cancellationToken);
+
         /// <summary>Eager prep when an inbound offer rings (meowcaller sendPreaccept).</summary>
         Task PreacceptAsync(
             string callId,
@@ -68,6 +74,19 @@ namespace Unison.Voip.Abstractions
             string callCreatorJid,
             string transportMessageType,
             string p2pCandRound,
+            CancellationToken cancellationToken);
+
+        /// <summary>
+        /// Mid-call <c>&lt;video state&gt;</c> (meowcaller BuildVideoState). Used for
+        /// audio→video upgrade, accept/reject, stop, and camera on/off.
+        /// </summary>
+        Task SendVideoStateAsync(
+            string callId,
+            string toJid,
+            string callCreatorJid,
+            int state,
+            string dec,
+            int? deviceOrientation,
             CancellationToken cancellationToken);
     }
 }

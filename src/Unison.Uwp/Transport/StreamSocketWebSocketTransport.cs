@@ -19,6 +19,11 @@ namespace Unison.Uwp.Transport
 {
     internal sealed class StreamSocketWebSocketTransport : IWhatsAppTransport
     {
+        private static readonly TimeSpan ColdRestoreProbeBudget = TimeSpan.FromSeconds(3);
+        // The broker sends no keep-alive, so the server drops its session within minutes.
+        private static readonly TimeSpan ColdRestoreSnapshotMaxAge = TimeSpan.FromMinutes(2);
+        private static int _coldRestoreProbed;
+
         private readonly SemaphoreSlim _ownershipLock = new SemaphoreSlim(1, 1);
         private StreamSocket _socket;
         private RawWebSocketConnection _connection;
@@ -132,8 +137,114 @@ namespace Unison.Uwp.Transport
                 "; transferEnabled=False");
 
             // Broker/LocalFolder only after the socket is live — never concurrent with TLS.
-            _ = ClearBrokerSessionArtifactsAsync();
-            _ = PersistOwnershipAfterConnectAsync();
+            _ = RunPostConnectBrokerWorkAsync();
+        }
+
+        private async Task RunPostConnectBrokerWorkAsync()
+        {
+            // The probe reads the previous owner and Noise snapshot, which the clear and the
+            // ownership save below overwrite.
+            await ProbeColdRestoreOnceAsync();
+            await Task.WhenAll(
+                ClearBrokerSessionArtifactsAsync(),
+                PersistOwnershipAfterConnectAsync());
+        }
+
+        /// <summary>
+        /// Journals, once per process, whether the socket the broker held before this launch
+        /// could have been adopted instead of reconnecting. Measurement only; nothing acts on it.
+        /// </summary>
+        private static async Task ProbeColdRestoreOnceAsync()
+        {
+            if (Interlocked.Exchange(ref _coldRestoreProbed, 1) != 0)
+            {
+                return;
+            }
+
+            try
+            {
+                Task<string> probe = Task.Run(DescribeColdRestoreCandidateAsync);
+                Task winner = await Task.WhenAny(probe, Task.Delay(ColdRestoreProbeBudget));
+                if (!ReferenceEquals(winner, probe))
+                {
+                    RuntimeDiagnosticsService.Instance.Write(
+                        "socket-broker",
+                        "cold-restore-probe-timeout",
+                        "budgetMs=" + (int)ColdRestoreProbeBudget.TotalMilliseconds);
+                    return;
+                }
+
+                RuntimeDiagnosticsService.Instance.Write(
+                    "socket-broker",
+                    "cold-restore-probe",
+                    await probe);
+            }
+            catch (Exception ex)
+            {
+                RuntimeDiagnosticsService.Instance.RecordException(
+                    "socket-broker",
+                    "cold-restore-probe-failed",
+                    ex);
+            }
+        }
+
+        private static async Task<string> DescribeColdRestoreCandidateAsync()
+        {
+            return (await FindColdRestoreCandidateAsync()).Describe();
+        }
+
+        /// <summary>
+        /// The socket the broker held before this process, when it is still registered and its
+        /// Noise snapshot is recent enough for the server to still have the session.
+        /// </summary>
+        internal static async Task<ColdRestoreCandidate> FindColdRestoreCandidateAsync()
+        {
+            BrokerOwnershipState ownership = await BrokerOwnershipStore.LoadAsync();
+            bool ownerIsBroker = IsBrokerHeldOwner(ownership);
+            bool socketStillRegistered =
+                ownership != null &&
+                !string.IsNullOrEmpty(ownership.SocketId) &&
+                SocketActivityInformation.AllSockets.ContainsKey(ownership.SocketId);
+
+            NoiseSessionSnapshot snapshot = ownerIsBroker
+                ? await NoiseSessionStore.LoadSnapshotAsync()
+                : null;
+            int snapshotAgeSeconds = snapshot == null
+                ? -1
+                : (int)Math.Max(0, (DateTime.UtcNow - snapshot.SavedUtc).TotalSeconds);
+
+            return new ColdRestoreCandidate
+            {
+                OwnerIsBroker = ownerIsBroker,
+                SocketStillRegistered = socketStillRegistered,
+                SnapshotAgeSeconds = snapshotAgeSeconds,
+                IsCandidate =
+                    ownerIsBroker &&
+                    socketStillRegistered &&
+                    snapshotAgeSeconds >= 0 &&
+                    snapshotAgeSeconds <= ColdRestoreSnapshotMaxAge.TotalSeconds,
+                SocketId = ownership?.SocketId,
+                Snapshot = snapshot
+            };
+        }
+
+        internal sealed class ColdRestoreCandidate
+        {
+            internal bool OwnerIsBroker { get; set; }
+            internal bool SocketStillRegistered { get; set; }
+            internal int SnapshotAgeSeconds { get; set; }
+            internal bool IsCandidate { get; set; }
+            internal string SocketId { get; set; }
+            internal NoiseSessionSnapshot Snapshot { get; set; }
+
+            internal string Describe()
+            {
+                return "ownerIsBroker=" + OwnerIsBroker +
+                       "; socketStillRegistered=" + SocketStillRegistered +
+                       "; snapshotAgeSec=" + SnapshotAgeSeconds +
+                       "; maxAgeSec=" + (int)ColdRestoreSnapshotMaxAge.TotalSeconds +
+                       "; candidate=" + IsCandidate;
+            }
         }
 
         private async Task ConnectTlsWithBudgetAsync(string host, string service, TimeSpan budget)
@@ -243,6 +354,14 @@ namespace Unison.Uwp.Transport
                 await BackgroundSignalSnapshotStore.ClearAsync();
                 await BackgroundDisplayNameStore.ClearAsync();
                 await BrokerFrameJournal.ClearAsync();
+                try
+                {
+                    await BrokerToastSummaryStore.ClearAsync();
+                }
+                catch
+                {
+                }
+
                 await BrokerLog.AppendAsync(
                     "journal",
                     "journal-cleared reason=fresh-connection; tlsFirst=True");
@@ -729,6 +848,20 @@ namespace Unison.Uwp.Transport
             }
         }
 
+        public async Task<bool> AttachBrokerSocketAsync()
+        {
+            ThrowIfDisposed();
+            try
+            {
+                return await AttachExistingBrokerSocketAsync();
+            }
+            catch (Exception ex)
+            {
+                RuntimeDiagnosticsService.Instance.RecordException("socket-broker", "attach-existing-failed", ex);
+                return false;
+            }
+        }
+
         internal async Task<bool> AttachExistingBrokerSocketAsync()
         {
             await _ownershipLock.WaitAsync();
@@ -871,6 +1004,14 @@ namespace Unison.Uwp.Transport
                         "socket-broker",
                         "ownership-reclaimed",
                         "id=" + _socketId);
+                    // Spike B: toast summary is UX-only; clear after a successful reclaim.
+                    try
+                    {
+                        await BrokerToastSummaryStore.ClearAsync();
+                    }
+                    catch
+                    {
+                    }
                 }
                 return attached;
             }

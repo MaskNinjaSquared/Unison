@@ -23,17 +23,20 @@ namespace Unison.Uwp.Services.Calls
         private readonly IRuntimeDiagnostics _diagnostics;
         private readonly IVoipSystemCallHost _systemCalls;
         private readonly Func<ActiveCallSnapshot> _activeCall;
+        private readonly UwpCallVideoRenderer _videoRenderer;
 
         public UwpCallIoFactory(
             IVoicePlaybackRoutingService routing,
             IRuntimeDiagnostics diagnostics,
             IVoipSystemCallHost systemCalls = null,
-            Func<ActiveCallSnapshot> activeCall = null)
+            Func<ActiveCallSnapshot> activeCall = null,
+            UwpCallVideoRenderer videoRenderer = null)
         {
             _routing = routing;
             _diagnostics = diagnostics;
             _systemCalls = systemCalls;
             _activeCall = activeCall;
+            _videoRenderer = videoRenderer;
         }
 
         public ICallAudioSource CreateAudioSource() => new UwpCallAudioSource(LogAudio);
@@ -45,7 +48,21 @@ namespace Unison.Uwp.Services.Calls
                 _systemCalls,
                 _activeCall);
 
+        public ICallVideoSink CreateVideoSink() =>
+            _videoRenderer ?? (ICallVideoSink)new NullVideoSink();
+
         public ICallUdpTransport CreateUdpTransport() => new UwpDatagramCallUdpTransport();
+
+        private sealed class NullVideoSink : ICallVideoSink
+        {
+            public void WriteAccessUnit(byte[] annexB, int? rotationTurns = null)
+            {
+            }
+
+            public void Dispose()
+            {
+            }
+        }
 
         private void LogAudio(string line) => _diagnostics?.Write("call", "audio-graph", line);
 

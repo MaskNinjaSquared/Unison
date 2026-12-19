@@ -673,6 +673,32 @@ namespace Unison.Core.ViewModels
             }
         }
 
+        public async Task SetStarredAsync(bool starred)
+        {
+            if (_messages == null || string.IsNullOrWhiteSpace(Model.Id))
+            {
+                return;
+            }
+
+            string chatJid = Model.RemoteJid;
+            if (string.IsNullOrWhiteSpace(chatJid))
+            {
+                LogMedia("star-skip", "no-remote-jid");
+                return;
+            }
+
+            LogMedia("star-start", "starred=" + starred);
+            try
+            {
+                await _messages.SetMessageStarredAsync(chatJid, Model, starred);
+                LogMedia("star-ok", "starred=" + starred);
+            }
+            catch (Exception ex)
+            {
+                LogMediaError("star-fail", ex);
+            }
+        }
+
         /// <summary>
         /// Single delete entry: shows for-me / for-everyone (when eligible) / cancel, then runs the choice.
         /// </summary>

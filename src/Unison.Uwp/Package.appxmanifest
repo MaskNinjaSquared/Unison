@@ -97,6 +97,12 @@
             <Task Type="systemEvent" />
           </BackgroundTasks>
         </Extension>
+        <!-- Spike C: TimeTrigger ≥15 min wakeup → pending flag (no WA login in winmd). -->
+        <Extension Category="windows.backgroundTasks" EntryPoint="Unison.Background.WhatsAppPeriodicCatchUpTask">
+          <BackgroundTasks>
+            <Task Type="timer" />
+          </BackgroundTasks>
+        </Extension>
         <!-- VoipCallCoordinator.ReserveCallResourcesAsync entry point. -->
         <Extension Category="windows.backgroundTasks" EntryPoint="Unison.Background.VoipCallResourceTask">
           <BackgroundTasks>

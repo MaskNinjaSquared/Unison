@@ -146,6 +146,10 @@ namespace Unison.Core.ViewModels
                 () => _ = MessageContactAddAsync(),
                 () => CanAddSharedContact);
 
+            OpenLocationCommand = new RelayCommand(
+                () => _ = OpenLocationAsync(),
+                () => CanOpenLocation);
+
             CopyCommand = new RelayCommand(CopyText, () => !string.IsNullOrWhiteSpace(CopyableText));
             ReplyCommand = new RelayCommand(() => ReplyRequested?.Invoke(this, EventArgs.Empty));
             CallBackCommand = new RelayCommand(() => CallBackRequested?.Invoke(this, EventArgs.Empty));
@@ -174,6 +178,9 @@ namespace Unison.Core.ViewModels
                     IsDeleteGroupChat,
                     _viewerIsGroupAdmin,
                     DateTime.UtcNow));
+            EditCommand = new RelayCommand(
+                () => EditRequested?.Invoke(this, EventArgs.Empty),
+                () => MessageEditEligibility.CanEdit(Model, DateTime.UtcNow));
 
             PlayPauseAudioCommand = new RelayCommand(
                 () => AudioPlayPauseRequested?.Invoke(this, EventArgs.Empty),
@@ -208,6 +215,9 @@ namespace Unison.Core.ViewModels
 
         /// <summary>Adds the shared contact to the device address book when not already saved.</summary>
         public ICommand MessageContactAddCommand { get; }
+
+        /// <summary>Opens the shared pin in Windows Maps (<c>bingmaps:</c>).</summary>
+        public ICommand OpenLocationCommand { get; }
 
         /// <summary>
         /// Drops the model subscription so cleared/trimmed timeline rows can be GC'd.
@@ -263,6 +273,7 @@ namespace Unison.Core.ViewModels
                 name == nameof(ChatMessage.Kind))
             {
                 (CopyCommand as RelayCommand)?.RaiseCanExecuteChanged();
+                (EditCommand as RelayCommand)?.RaiseCanExecuteChanged();
                 RaiseCore(nameof(ReplyDockPreviewText));
             }
 
@@ -270,11 +281,13 @@ namespace Unison.Core.ViewModels
                 name == nameof(ChatMessage.IsRevoked) ||
                 name == nameof(ChatMessage.Id) ||
                 name == nameof(ChatMessage.Timestamp) ||
+                name == nameof(ChatMessage.Status) ||
                 name == nameof(ChatMessage.RemoteJid))
             {
                 (DeleteCommand as RelayCommand)?.RaiseCanExecuteChanged();
                 (DeleteForMeCommand as RelayCommand)?.RaiseCanExecuteChanged();
                 (DeleteForEveryoneCommand as RelayCommand)?.RaiseCanExecuteChanged();
+                (EditCommand as RelayCommand)?.RaiseCanExecuteChanged();
                 (ViewDeletedContentCommand as RelayCommand)?.RaiseCanExecuteChanged();
             }
 
@@ -288,6 +301,12 @@ namespace Unison.Core.ViewModels
                 RaiseCore(nameof(IsForwarded));
                 RaiseCore(nameof(ShowForwardedLabel));
                 RaiseCore(nameof(ForwardedLabelText));
+            }
+
+            if (name == nameof(ChatMessage.IsEdited) ||
+                name == nameof(ChatMessage.IsRevoked))
+            {
+                RaiseCore(nameof(ShowEditedLabel));
             }
 
             if (name == nameof(ChatMessage.ViewCount) ||
@@ -329,6 +348,11 @@ namespace Unison.Core.ViewModels
             if (IsContactProperty(name))
             {
                 RaiseContactUiChanged();
+            }
+
+            if (IsLocationProperty(name))
+            {
+                RaiseLocationUiChanged();
             }
 
             if (IsGroupJoinProperty(name))
@@ -441,6 +465,14 @@ namespace Unison.Core.ViewModels
             name == nameof(ChatMessage.IsDocument) ||
             name == nameof(ChatMessage.Kind);
 
+        private static bool IsLocationProperty(string name) =>
+            name == nameof(ChatMessage.IsLocation) ||
+            name == nameof(ChatMessage.LocationLatitude) ||
+            name == nameof(ChatMessage.LocationLongitude) ||
+            name == nameof(ChatMessage.HasLocationCoordinates) ||
+            name == nameof(ChatMessage.LocationAddress) ||
+            name == nameof(ChatMessage.HasLocationAddress);
+
         private static bool IsContactProperty(string name) =>
             name == nameof(ChatMessage.IsContact) ||
             name == nameof(ChatMessage.ContactCardDisplayName) ||
@@ -533,7 +565,12 @@ namespace Unison.Core.ViewModels
         /// <summary>Delete for everyone — FAQ window + own / group-admin rules.</summary>
         public ICommand DeleteForEveryoneCommand { get; }
 
+        /// <summary>Edit this bubble's text for everyone. The conversation opens the composer in edit mode.</summary>
+        public ICommand EditCommand { get; }
+
         public event EventHandler ReplyRequested;
+
+        public event EventHandler EditRequested;
 
         public event EventHandler CallBackRequested;
 
@@ -1200,6 +1237,7 @@ namespace Unison.Core.ViewModels
         public bool ShowTextContent => Model.ShowTextContent;
 
         public bool IsRevoked => Model.IsRevoked;
+        public bool IsEdited => Model.IsEdited;
         public bool HasQuote => Model.HasQuote;
         public string QuotedText => Model.QuotedText;
         public ChatPreviewKind QuotedKind => Model.QuotedKind;
@@ -1492,6 +1530,8 @@ namespace Unison.Core.ViewModels
 
         public bool IsContact => Model.IsContact;
 
+        public bool IsLocation => Model.IsLocation;
+
         public bool IsGroupJoin => Model.IsGroupJoin;
 
         public bool IsCallEvent => Model.IsCallEvent;
@@ -1555,6 +1595,61 @@ namespace Unison.Core.ViewModels
 
         public bool ShowMessageContactAddButton => CanAddSharedContact;
 
+        /// <summary>Title under the map card (place name, else address, else generic label).</summary>
+        public string LocationTitle
+        {
+            get
+            {
+                if (!IsLocation)
+                {
+                    return string.Empty;
+                }
+
+                ChatPreviewNormalizer.Normalize(
+                    Model.Content,
+                    ChatPreviewKind.Location,
+                    out _,
+                    out string fromContent);
+                if (!string.IsNullOrWhiteSpace(fromContent) &&
+                    !string.Equals(fromContent, MediaPreviewTag.Location, StringComparison.Ordinal))
+                {
+                    return fromContent.Trim();
+                }
+
+                if (!string.IsNullOrWhiteSpace(Model.LocationAddress))
+                {
+                    return Model.LocationAddress.Trim();
+                }
+
+                return _strings?.Get("ChatDetail_LocationFallbackName", "Location") ?? "Location";
+            }
+        }
+
+        public string LocationAddress => Model.LocationAddress ?? string.Empty;
+
+        public bool HasLocationAddress =>
+            IsLocation &&
+            Model.HasLocationAddress &&
+            !string.Equals(
+                (Model.LocationAddress ?? string.Empty).Trim(),
+                LocationTitle,
+                StringComparison.OrdinalIgnoreCase);
+
+        public bool CanOpenLocation =>
+            IsLocation && Model.HasLocationCoordinates && _uriLauncher != null;
+
+        private void RaiseLocationUiChanged()
+        {
+            Raise(
+                nameof(IsLocation),
+                nameof(LocationTitle),
+                nameof(LocationAddress),
+                nameof(HasLocationAddress),
+                nameof(CanOpenLocation),
+                nameof(ShowTextContent));
+            (OpenLocationCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        }
+
         private void EnsureContactCardPhoto()
         {
             if (!IsContact || HasContactCardPhoto || _people == null)
@@ -1615,6 +1710,28 @@ namespace Unison.Core.ViewModels
                 nameof(CanAddSharedContact),
                 nameof(ShowMessageContactAddButton));
             (MessageContactAddCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        }
+
+        private async Task OpenLocationAsync()
+        {
+            if (!CanOpenLocation)
+            {
+                return;
+            }
+
+            string uri = LocationGeoCodec.ToBingMapsUri(
+                Model.LocationLatitude,
+                Model.LocationLongitude,
+                LocationTitle);
+            try
+            {
+                await _uriLauncher.LaunchAsync(uri);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine(
+                    "[ChatMessageViewModel] OpenLocation failed: " + ex.Message);
+            }
         }
 
         public string DocumentFileName => Model.DocumentFileName;
@@ -1699,6 +1816,12 @@ namespace Unison.Core.ViewModels
         {
             get => Model.IsPinned;
             set => Model.IsPinned = value;
+        }
+
+        public bool IsStarred
+        {
+            get => Model.IsStarred;
+            set => Model.IsStarred = value;
         }
 
         public DateTime? PinnedAtUtc
@@ -1788,6 +1911,13 @@ namespace Unison.Core.ViewModels
             _strings != null
                 ? _strings.Get("ChatDetail_Forwarded", "Forwarded")
                 : "Forwarded";
+
+        public bool ShowEditedLabel => Model.IsEdited && !Model.IsRevoked;
+
+        public string EditedLabelText =>
+            _strings != null
+                ? _strings.Get("ChatDetail_Edited", "Edited")
+                : "Edited";
 
         /// <summary>Group author photo URI for the bubble-side avatar.</summary>
         public string ContactUri

@@ -7,39 +7,48 @@ Unison is split so that **WhatsApp protocol and session** live in a portable lib
 1. **Wire ≠ domain.** `ConnectionHandler` connects, handshakes, frames, and correlates IQs. It never calls a use case and never holds chats or messages.
 2. **Session ≠ host.** `WhatsAppSession` is the small composition root (`makeWASocket` over `makeSocket`). Feature modules attach to its dispatcher. Reconnect policy lives in the UWP host.
 3. **Facades own policy.** Screens subscribe to `IConnectionService`, `IMessageService`, `IContactService`, and the other WhatsApp contracts — not to raw client events.
-4. **Core has no XAML.** `Unison.Core` is netstandard2.0. WinRT types stay in `Unison.Uwp` behind interfaces.
-5. **Background has no Core.** The out-of-process task references only `Unison.Baileys` (plus the generated `Unison.Proto`), so it can decode frames and show toasts without pulling in ViewModels.
+4. **Core has no XAML.** `Unison.Core` and `Unison.Domain` are netstandard2.0. WinRT types stay in `Unison.Uwp` behind interfaces.
+5. **The client never sees ViewModels.** `Unison.WhatsAppClient` and `Unison.Persistence` reference `Unison.Domain` only. `Unison.Core` (ViewModels, factories, navigation, presentation helpers) sits on top of Domain. A type the client or a store needs belongs in Domain; a type only the UI reads stays in Core.
+6. **Background has no Core.** The out-of-process task references `Unison.Baileys` + `Unison.Proto` for the broker. **Spike C2 exception:** it may also reference `Unison.Socket` solely for `PeriodicSilentConnect` (TimeTrigger silent MD login when the process is dead). No ViewModels, no SQLite writes in the winmd.
 
 ## Project graph
 
 ```mermaid
 flowchart TB
     Uwp["Unison.Uwp<br/>UWP app, facades today, SocketBridge"]
-    Core["Unison.Core<br/>contracts, models, ViewModels"]
-    App["Unison.WhatsAppClient<br/>facades + domain helpers scaffold"]
+    Core["Unison.Core<br/>ViewModels, presentation"]
+    Domain["Unison.Domain<br/>contracts, models, state"]
+    Persist["Unison.Persistence<br/>SQLite stores"]
+    App["Unison.WhatsAppClient<br/>facades + domain helpers"]
     Socket["Unison.Socket<br/>session, use cases, events"]
     Baileys["Unison.Baileys<br/>Noise, Signal, binary XML, proto"]
     Bg["Unison.Background<br/>SocketActivity task"]
 
     Uwp --> Core
+    Uwp --> App
+    Uwp --> Persist
     Uwp --> Socket
     Uwp --> Baileys
     Uwp --> Bg
-    App --> Core
+    Core --> Domain
+    Persist --> Domain
+    App --> Domain
     App --> Socket
-    Core --> Baileys
     Socket --> Baileys
     Bg --> Baileys
+    Bg -.->|C2 silent connect only| Socket
 ```
 
 | Project | Target | Role |
 |---|---|---|
 | `Unison.Uwp` | UAP 10.0.16299+ | App, views, DI, stores, `SocketBridge` (façades still here until phase C move) |
-| `Unison.Core` | netstandard2.0 | Contracts, models, ViewModels, presentation helpers |
-| `Unison.WhatsAppClient` | netstandard2.0 | Facades + domain helpers (scaffold; see [Netstandard WhatsApp client](Netstandard-WhatsApp-Client)) |
+| `Unison.Core` | netstandard2.0 | ViewModels, factories, navigation, presentation helpers; references Domain |
+| `Unison.Domain` | netstandard2.0 | Contracts, models, state, product policy and pure helpers shared by Core, client and stores (namespaces stay `Unison.Core.*`) |
+| `Unison.WhatsAppClient` | netstandard2.0 | Facades + domain helpers over Domain and Socket (see [Netstandard WhatsApp client](Netstandard-WhatsApp-Client)) |
+| `Unison.Persistence` | netstandard2.0 | SQLite stores over `IAppDataPaths`; references Domain |
 | `Unison.Socket` | netstandard2.0 | Baileys 7.0.0-rc14 session and protocol |
 | `Unison.Baileys` | netstandard2.0 | Crypto, Noise, Signal, protobuf, `AuthState` |
-| `Unison.Background` | UAP winmdobj | Out-of-process broker; **no** Core / Socket / Application reference |
+| `Unison.Background` | UAP winmdobj | Out-of-process broker; Baileys/Proto; **Spike C2 exception:** `Unison.Socket` only for `PeriodicSilentConnect` (TimeTrigger silent login) |
 
 Solution file: `Unison.slnx`. Ignore the nested stub `src/Unison.Socket/Unison.Socket/` (empty WinUI project). The real library is `src/Unison.Socket/Unison.Socket.csproj`.
 
@@ -114,21 +123,23 @@ v6.9 already split **connection client vs policy**. The socket PR then split the
 
 ## SocketBridge
 
-`Unison.Uwp/Client/SocketBridge.cs` implements the legacy `IWhatsAppSocket` over `WhatsAppSession`.
+`Unison.Uwp/Client/SocketBridge.cs` implements the client's socket slices over `WhatsAppSession`: `IWireConnection` (state, health, diagnostics, lifecycle; what the socket slot holds) plus one slice per role (`IMessageWireSocket`, `IGroupWireSocket`, `IChatAccountSocket`, `IChannelWireSocket`, `IHistoryWireSocket`, `IContactWireSocket`, `IAvatarSocket`). Each consumer names only its slice. The old god interface `IWhatsAppSocket` is gone.
 
 That is intentional:
 
-- `WhatsAppService` already talked to one connection through `IWhatsAppSocket`.
+- `WhatsAppService` already talked to one connection through one interface (`IWhatsAppSocket`, since split into the slices above).
 - Replacing the connection first, without dismantling the 16k-line client in the same step, is how a real account could move onto rc14.
 - Facades that are ready (`ConnectionFacade`, `HistoryFacade`, `ProfileFacade`, parts of `ContactFacade`) reach `WhatsAppSession` directly via `IWhatsAppSessionProvider`.
 
 Broker transfer and reclaim go through `ConnectionHandler` and answer `true` only when ownership actually moved. Two things the bridge **does not fake**:
 
 1. **Legacy app-state raw events** — `AppStateModule` decodes patches inside the session; changes arrive as callbacks.
-2. **Cold restore of a broker-owned socket** — after process termination the next connect closes that socket and opens a new transport.
+2. **Cold restore of a broker-owned socket** — opt-in (`BrokerColdRestoreEnabled`); by default the next connect after process termination closes that socket and opens a new transport.
 
-## WhatsAppService today
+## WhatsAppService today (`ConnectionHost`)
 
+Renamed `ConnectionHost` and moved to `Unison.WhatsAppClient/Connection`; UWP only supplies
+adapters (`IDispatcher`, `IAppMemoryInfo`, `IReconnectRequiredToast`, `IPairingTraceSink`).
 Still the concrete singleton registered in `App.ConfigureServices` (host ports + lifecycle).
 `IWhatsAppService` is gone — UI uses façades (`IConnectionService`, …). It still owns:
 
@@ -149,7 +160,7 @@ Facades extracted **policy** around it (pairing/logout, pin/mark-read, contact o
 |---|---|---|
 | `AuthStore` | `LocalSettings` container `WhatsAppAuth` | Credentials (`AuthState` JSON) |
 | `FileKeyStore` | `SignalKeys\` | Sessions, prekeys, sender keys, app-state keys |
-| `SqliteLidMappingStorage` | SQLite | PN ↔ LID map (durable). RAM LRU is tier-capped; Mobile never full-warms — see [Socket stack](Socket-Stack#addressing-lid-not-jidalias) |
+| `SqliteLidMappingStorage` (Persistence, via `LidMappingStorageAdapter`) | SQLite | PN ↔ LID map (durable). RAM LRU is tier-capped; Mobile never full-warms — see [Socket stack](Socket-Stack#addressing-lid-not-jidalias) |
 | `ChatStore` / `PersonStore` | SQLite | Local chat flags (mute/pin) and people |
 | `MessageStore` | App data JSON | Leftover identity sidecars (contact names / aliases); chat/message JSON no longer the live path |
 | `HistoryChatPreviewStore` | SQLite `history_chat_preview` | List catalog, schema 6: `ChatStatus` Active/Deleted/Archived plus `DeletedAtUtc` tombstone; history chunks apply as **delta** (insert new / update lifecycle + tip when newer); UI hydrates via `ChatPreviewChunkPersisted` |

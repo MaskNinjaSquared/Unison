@@ -27,6 +27,7 @@ namespace Unison.Core.ViewModels
             (AttachAudioCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (AttachCameraCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (AttachFileCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (CreateStickerCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (PasteClipboardCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (StartRecordingCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (CancelRecordingCommand as RelayCommand)?.RaiseCanExecuteChanged();
@@ -56,17 +57,26 @@ namespace Unison.Core.ViewModels
         {
             if (string.IsNullOrWhiteSpace(MessageText) || _activeChat == null) return;
 
+            if (_composerEdit != null)
+            {
+                await SendEditAsync();
+                return;
+            }
+
             string jid = _activeChat.JID;
-            OutgoingTextMentions wire = _mentions.GetMessage();
+            OutgoingTextMentions wire = _mentions.GetMessage(_messageWireText);
             if (ComposerReply != null)
             {
                 wire.Quote = OutgoingQuote.From(ComposerReply.Model, jid);
             }
             string text = _mentions.Text;
+            string restoreWire = _messageWireText;
             IsSending = true;
             _composerHeld = true;
             _messageText = string.Empty;
+            _messageWireText = string.Empty;
             OnPropertyChanged(nameof(MessageText));
+            OnPropertyChanged(nameof(MessageWireText));
             CloseMentionMenu();
             DismissReply();
             RaiseSendMessageCanExecuteChanged();
@@ -93,13 +103,17 @@ namespace Unison.Core.ViewModels
             catch (UnisonUserException ex)
             {
                 _composerHeld = false;
+                _messageWireText = restoreWire;
                 MessageText = text;
+                OnPropertyChanged(nameof(MessageWireText));
                 await PresentUserExceptionAsync(ex, "text-fail");
             }
             catch (Exception ex)
             {
                 _composerHeld = false;
+                _messageWireText = restoreWire;
                 MessageText = text;
+                OnPropertyChanged(nameof(MessageWireText));
                 await PresentUserExceptionAsync(
                     new TextSendException("SendText failed: " + ex.Message, ex),
                     "text-fail");
@@ -111,6 +125,54 @@ namespace Unison.Core.ViewModels
             }
         }
 
+        /// <summary>
+        /// Sends the composer text as an edit of <see cref="ComposerEdit"/>. Edits carry plain text
+        /// only. On failure the composer stays in edit mode with the user's text.
+        /// </summary>
+        private async Task SendEditAsync()
+        {
+            ChatMessageViewModel target = _composerEdit;
+            string jid = _activeChat.JID;
+            string text = _mentions.GetMessage(_messageWireText).Text ?? string.Empty;
+            if (string.Equals(text.Trim(), (target.Model.Content ?? string.Empty).Trim(), StringComparison.Ordinal))
+            {
+                DismissEdit();
+                return;
+            }
+
+            if (!MessageEditEligibility.CanEdit(target.Model, DateTime.UtcNow))
+            {
+                await PresentUserExceptionAsync(MessageEditException.WindowExpired(), "edit-expired");
+                return;
+            }
+
+            IsSending = true;
+            CloseMentionMenu();
+            RaiseSendMessageCanExecuteChanged();
+            LogSend("edit-start", "jid=" + jid + "; id=" + target.Model.Id + "; chars=" + text.Length);
+            try
+            {
+                await _messageService.EditMessageAsync(jid, target.Model, text);
+                DismissEdit();
+                _uiSounds?.PlayMessageSent();
+                LogSend("edit-ok", "jid=" + jid);
+            }
+            catch (UnisonUserException ex)
+            {
+                await PresentUserExceptionAsync(ex, "edit-fail");
+            }
+            catch (Exception ex)
+            {
+                await PresentUserExceptionAsync(
+                    MessageEditException.SendFailed("EditText failed: " + ex.Message, ex),
+                    "edit-fail");
+            }
+            finally
+            {
+                IsSending = false;
+            }
+        }
+
         private Task AttachMediaAsync() => AttachImagesAsync();
 
         private Task AttachAudioAsync() =>
@@ -118,6 +180,129 @@ namespace Unison.Core.ViewModels
 
         private Task AttachDocumentAsync() =>
             AttachAsync(() => _filePicker.PickChatDocumentAsync(), SendPickedDocumentAsync, "document");
+
+        private async Task AttachContactAsync()
+        {
+            if (_contactCards == null || _activeChat == null || _isSending || IsRecording)
+            {
+                return;
+            }
+
+            ContactCardShare card = await _contactCards.PickAsync().ConfigureAwait(true);
+            if (card == null || string.IsNullOrWhiteSpace(card.Vcard))
+            {
+                return;
+            }
+
+            try
+            {
+                await _messageService.SendContactCardAsync(_activeChat.JID, card).ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("[ChatDetail] AttachContact failed: " + ex.Message);
+                if (_dialogs != null)
+                {
+                    await _dialogs.ShowMessageAsync(
+                        _strings?.Get("ChatDetail_AttachContactFailedTitle", "Contact not sent")
+                            ?? "Contact not sent",
+                        _strings?.Get(
+                            "ChatDetail_AttachContactFailedBody",
+                            "WhatsApp could not send this contact. Check your connection and try again.")
+                            ?? "WhatsApp could not send this contact. Check your connection and try again.",
+                        _strings?.Get("Common_Close", "Close") ?? "Close")
+                        .ConfigureAwait(true);
+                }
+            }
+        }
+
+        private async Task AttachStickerAsync()
+        {
+            if (_stickerPicker == null || _activeChat == null || _isSending || IsRecording)
+            {
+                return;
+            }
+
+            string jid = _activeChat.JID;
+            StickerShare sticker;
+            try
+            {
+                sticker = await _stickerPicker.PickOrCreateAsync().ConfigureAwait(true);
+            }
+            catch (UnisonUserException ex)
+            {
+                await PresentUserExceptionAsync(ex, "sticker-pick-fail");
+                return;
+            }
+            catch (Exception ex)
+            {
+                await PresentUserExceptionAsync(
+                    StickerException.CreateFailed("PickSticker failed: " + ex.Message, ex),
+                    "sticker-pick-fail");
+                return;
+            }
+
+            if (sticker == null || !sticker.IsValid)
+            {
+                return;
+            }
+
+            LogSend("sticker-start", "jid=" + jid + "; bytes=" + sticker.Bytes.Length);
+            try
+            {
+                await _messageService.SendStickerAsync(
+                    jid,
+                    sticker.Bytes,
+                    sticker.Width,
+                    sticker.Height,
+                    sticker.IsAnimated).ConfigureAwait(true);
+                CloseStickerBox();
+                MessageSent?.Invoke(this, EventArgs.Empty);
+                _uiSounds?.PlayMessageSent();
+                LogSend("sticker-ok", "jid=" + jid);
+            }
+            catch (Exception ex)
+            {
+                await PresentUserExceptionAsync(
+                    StickerException.SendFailed("SendSticker failed: " + ex.Message, ex),
+                    "sticker-fail");
+            }
+        }
+
+        private async Task AttachLocationAsync()
+        {
+            if (_locations == null || _activeChat == null || _isSending || IsRecording)
+            {
+                return;
+            }
+
+            LocationShare location = await _locations.PickAsync().ConfigureAwait(true);
+            if (location == null)
+            {
+                return;
+            }
+
+            try
+            {
+                await _messageService.SendLocationAsync(_activeChat.JID, location).ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("[ChatDetail] AttachLocation failed: " + ex.Message);
+                if (_dialogs != null)
+                {
+                    await _dialogs.ShowMessageAsync(
+                        _strings?.Get("ChatDetail_AttachLocationFailedTitle", "Location not sent")
+                            ?? "Location not sent",
+                        _strings?.Get(
+                            "ChatDetail_AttachLocationFailedBody",
+                            "WhatsApp could not send this location. Check your connection and try again.")
+                            ?? "WhatsApp could not send this location. Check your connection and try again.",
+                        _strings?.Get("Common_Close", "Close") ?? "Close")
+                        .ConfigureAwait(true);
+                }
+            }
+        }
 
         /// <summary>
         /// Feeds a camera JPEG into the same image-send preview used by gallery attach.
@@ -448,27 +633,29 @@ namespace Unison.Core.ViewModels
         }
 
         /// <summary>
-        /// Sync peek for Ctrl+V: true when clipboard advertises media and paste can run.
-        /// Starts <see cref="PasteClipboardCommand"/> when true (caller marks KeyDown Handled).
+        /// Sync peek for a composer paste (Ctrl+V or the context menu): true when the clipboard
+        /// advertises media, and the caller must cancel the text box's own paste, which would
+        /// embed the picture in the composer. Starts <see cref="PasteClipboardCommand"/> when the
+        /// composer allows it; otherwise the media is dropped rather than embedded.
         /// </summary>
         public bool TryBeginPasteClipboardMedia()
         {
-            if (!CanCompose || _copy == null || !_copy.HasPasteableMedia())
+            if (_copy == null || !_copy.HasPasteableMedia())
             {
                 return false;
             }
 
-            if (PasteClipboardCommand == null || !PasteClipboardCommand.CanExecute(null))
+            if (CanCompose && PasteClipboardCommand != null && PasteClipboardCommand.CanExecute(null))
             {
-                return false;
+                PasteClipboardCommand.Execute(null);
             }
 
-            PasteClipboardCommand.Execute(null);
             return true;
         }
 
         /// <summary>
-        /// Ctrl+V when the clipboard holds Image / Audio / Document bytes (not plain text).
+        /// Composer paste (Ctrl+V or the context menu) when the clipboard holds Image / Audio /
+        /// Document bytes (not plain text).
         /// </summary>
         private async Task PasteClipboardAsync()
         {

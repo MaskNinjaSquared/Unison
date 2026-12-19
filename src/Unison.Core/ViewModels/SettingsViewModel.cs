@@ -7,6 +7,7 @@ using Unison.Core.Constants;
 using Unison.Core.Contracts;
 using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Helpers;
+using Unison.Core.Helpers.Calls;
 using Unison.Core.Helpers.Notifications;
 using Unison.Core.Mappers;
 using Unison.Core.Models;
@@ -50,6 +51,7 @@ namespace Unison.Core.ViewModels
         private bool _timeFormatChangeBusy;
         private bool _messageSoundChangeBusy;
         private bool _groupSoundChangeBusy;
+        private bool _callRingtoneChangeBusy;
         private bool _lockScreenScopeChangeBusy;
         private bool _notificationFilterBusy;
         private bool _disconnectBusy;
@@ -166,6 +168,15 @@ namespace Unison.Core.ViewModels
                 }
 
                 ChangeGroupNotificationSound(index);
+            });
+            ChangeCallRingtoneCommand = new RelayCommand<int>(index =>
+            {
+                if (_callRingtoneChangeBusy)
+                {
+                    return;
+                }
+
+                ChangeCallRingtone(index);
             });
             ChangeLockScreenNotificationScopeCommand = new RelayCommand<int>(index =>
             {
@@ -348,6 +359,17 @@ namespace Unison.Core.ViewModels
             {
                 _localSettings.Set(LocalSettingsConstants.LiveTilesEnabled, value);
                 _ = _liveTilesService.OnLiveTilesConfigChangedAsync();
+                OnPropertyChanged();
+            }
+        }
+
+        /// <summary>Read on the first connect of the next launch.</summary>
+        public bool BrokerColdRestoreEnabled
+        {
+            get => _localSettings.Get<bool>(LocalSettingsConstants.BrokerColdRestoreEnabled);
+            set
+            {
+                _localSettings.Set(LocalSettingsConstants.BrokerColdRestoreEnabled, value);
                 OnPropertyChanged();
             }
         }
@@ -560,6 +582,13 @@ namespace Unison.Core.ViewModels
         /// <summary>ComboBox SelectedIndex for group toast sound.</summary>
         public int SelectedGroupNotificationSoundIndex => (int)SelectedGroupNotificationSound;
 
+        /// <summary>In-app + system-wake call ringtone.</summary>
+        public CallRingtone SelectedCallRingtone =>
+            CallRingtonePreference.Resolve(_localSettings);
+
+        /// <summary>ComboBox SelectedIndex for call ringtone (0 = WhatsApp, 1 = Windows).</summary>
+        public int SelectedCallRingtoneIndex => (int)SelectedCallRingtone;
+
         /// <summary>Live Tile / lock-screen audience filter.</summary>
         public LockScreenNotificationScope SelectedLockScreenNotificationScope
         {
@@ -757,6 +786,9 @@ namespace Unison.Core.ViewModels
         /// <summary>Applies group toast sound. Parameter: <see cref="NotificationSound"/> index.</summary>
         public ICommand ChangeGroupNotificationSoundCommand { get; }
 
+        /// <summary>Applies call ringtone. Parameter: <see cref="CallRingtone"/> index.</summary>
+        public ICommand ChangeCallRingtoneCommand { get; }
+
         /// <summary>Applies lock-screen / Live Tile audience. Parameter: <see cref="LockScreenNotificationScope"/> index.</summary>
         public ICommand ChangeLockScreenNotificationScopeCommand { get; }
 
@@ -772,6 +804,7 @@ namespace Unison.Core.ViewModels
             RaiseLanguageSelectionChanged();
             RaiseTimeFormatSelectionChanged();
             RaiseNotificationSoundSelectionChanged();
+            RaiseCallRingtoneSelectionChanged();
             RaiseLockScreenScopeChanged();
             RaiseNotificationFilterChanged();
             RaiseAboutCopyChanged();
@@ -937,6 +970,11 @@ namespace Unison.Core.ViewModels
                 nameof(SelectedGroupNotificationSoundIndex));
         }
 
+        private void RaiseCallRingtoneSelectionChanged()
+        {
+            RaiseProperties(nameof(SelectedCallRingtone), nameof(SelectedCallRingtoneIndex));
+        }
+
         private void RaiseLockScreenScopeChanged()
         {
             RaiseProperties(
@@ -1050,6 +1088,31 @@ namespace Unison.Core.ViewModels
             {
                 _groupSoundChangeBusy = false;
                 RaiseNotificationSoundSelectionChanged();
+            }
+        }
+
+        private void ChangeCallRingtone(int index)
+        {
+            if (!Enum.IsDefined(typeof(CallRingtone), index))
+            {
+                return;
+            }
+
+            var ringtone = (CallRingtone)index;
+            if (ringtone == SelectedCallRingtone)
+            {
+                return;
+            }
+
+            _callRingtoneChangeBusy = true;
+            try
+            {
+                _localSettings.Set(LocalSettingsConstants.CallRingtone, (int)ringtone);
+            }
+            finally
+            {
+                _callRingtoneChangeBusy = false;
+                RaiseCallRingtoneSelectionChanged();
             }
         }
 

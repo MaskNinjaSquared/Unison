@@ -77,4 +77,58 @@ namespace Unison.Core.Exceptions
         {
         }
     }
+
+    /// <summary>Failed to edit a sent message, or its edit window has closed.</summary>
+    public sealed class MessageEditException : UnisonUserException
+    {
+        private MessageEditException(string resourceKey, string fallback, string technicalMessage, Exception innerException)
+            : base(resourceKey, fallback, technicalMessage, innerException)
+        {
+        }
+
+        public static MessageEditException SendFailed(string technicalMessage = null, Exception innerException = null) =>
+            new MessageEditException(
+                "ChatDetail_EditSendFailed",
+                "Could not edit the message.",
+                technicalMessage,
+                innerException);
+
+        public static MessageEditException WindowExpired() =>
+            new MessageEditException(
+                "ChatDetail_EditWindowExpired",
+                "This message can no longer be edited.",
+                null,
+                null);
+    }
+
+    /// <summary>A sticker could not be created from the picked file, or could not be sent.</summary>
+    public sealed class StickerException : UnisonUserException
+    {
+        private StickerException(string resourceKey, string fallback, string technicalMessage, Exception innerException)
+            : base(resourceKey, fallback, technicalMessage, innerException)
+        {
+        }
+
+        /// <summary>A JPG / PNG was picked but the device has no WebP encoder.</summary>
+        public static StickerException EncoderUnavailable(string technicalMessage = null, Exception innerException = null) =>
+            new StickerException(
+                "ChatDetail_StickerEncoderUnavailable",
+                "This device cannot convert JPG or PNG images into stickers. Pick a WebP image instead.",
+                technicalMessage,
+                innerException);
+
+        public static StickerException CreateFailed(string technicalMessage = null, Exception innerException = null) =>
+            new StickerException(
+                "ChatDetail_StickerCreateFailed",
+                "Could not create the sticker from this file.",
+                technicalMessage,
+                innerException);
+
+        public static StickerException SendFailed(string technicalMessage = null, Exception innerException = null) =>
+            new StickerException(
+                "ChatDetail_StickerSendFailed",
+                "Could not send the sticker.",
+                technicalMessage,
+                innerException);
+    }
 }

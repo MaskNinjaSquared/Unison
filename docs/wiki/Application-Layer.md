@@ -4,21 +4,21 @@ UWP hosts the app. Core holds contracts and ViewModels. WhatsApp **facades** are
 
 Rules for new code (MVVM, DI, folders): [Coding standards](Coding-Standards).
 
-## Unison.Core
+## Unison.Core and Unison.Domain
 
-netstandard2.0, no XAML, no WinRT.
+Both netstandard2.0, no XAML, no WinRT, same `Unison.Core.*` namespaces. Domain holds what WhatsAppClient and Persistence read; Core sits on top with the UI-only parts. The same folder exists on both sides; the type lives on the side that needs it.
 
 ```
-Unison.Core/
-  Contracts/           platform adapters + stores
+Unison.Domain/
+  Contracts/           platform adapters + stores the client or Persistence touches
   Contracts/WhatsApp/  domain façades ViewModels consume (host ports live in WhatsAppClient/Abstractions)
+  Models/  State/  Mappers/  Product/  Helpers/  Constants/
+
+Unison.Core/
   ViewModels/
-  Models/
   Factories/
-  State/               IChatStateStore
-  Mappers/
-  Helpers/
-  Constants/           NavigationRoutes, LocalSettingsConstants
+  Navigation/
+  Contracts/  Models/  State/  Helpers/  Constants/   UI-only leftovers (NavigationRoutes, …)
 ```
 
 ### WhatsApp contracts
@@ -35,7 +35,7 @@ Unison.Core/
 | `IHistoryService` | `HistoryFacade` (WhatsAppClient) | Sync status, chunks, on-demand full resync, initial-sync counters + frugal budget |
 | `IStatusService` | `StatusFacade` (WhatsAppClient) | Active Status authors/items, live status@broadcast ingest, on-demand media |
 | `IDebugSendService` | `DebugSendService` (UWP) | File-watch test send (`#if DEBUG`) |
-| *(concrete)* | `WhatsAppService` (UWP) | Compatibility client + host ports (socket, persist); not registered as an aggregating façade contract |
+| *(concrete)* | `ConnectionHost` (WhatsAppClient; ex-`WhatsAppService`) | Compatibility client + host ports (socket, persist); not registered as an aggregating façade contract |
 
 `IPairingService` stays in `Contracts/` (not under `WhatsApp/`). Login talks to `IConnectionService`, which owns pairing.
 
@@ -79,23 +79,28 @@ Unison.WhatsAppClient/          (netstandard — portable façades)
   Abstractions/IMessageWireActions.cs
   Abstractions/IAvatarFetchActions.cs
   Abstractions/IChatAvatarFetch.cs
+  Abstractions/IWireSocket.cs      readiness + message id shared by every slice
+  Abstractions/IWireConnection.cs  socket slot type: state, health, diagnostics, lifecycle
+  Abstractions/I*WireSocket.cs / IChatAccountSocket.cs   one slice per role (Bridge* adapters take a Func of theirs)
+  Abstractions/IAvatarSocket.cs    picture / metadata reads; group + channel slices extend it
+  Abstractions/SocketEventArgs.cs  shapes of SocketBridge's legacy events
+  Messages/BridgeMessageWireActions.cs / Status/BridgeStatusWireActions.cs
+  Chats/BridgeChatAccountActions.cs / Groups/BridgeGroupWireActions.cs
+  Channels/BridgeChannelWireActions.cs / History/BridgeHistoryOnDemandSocket.cs
+  Contacts/BridgeContactBlockActions.cs / BridgeSocketAliasRegistrar.cs
+  Messages/MediaAvailability.cs
+  Helpers/Contacts/AvatarFetcher.cs / ChatAvatarFetch.cs / JidResolver.cs
+  Helpers/Messages/MediaDownloadGate.cs / BaileysMediaDownload.cs
+  Helpers/History/HistoryThumbnailMaterializer.cs   over IMediaCacheFiles (Core)
   Helpers/…                   domain policy helpers (closed batches from Core)
 
 Unison.Uwp/Services/WhatsApp/
-  Messages/BridgeMessageWireActions.cs
-  Messages/MediaAvailability.cs
-  Chats/BridgeChatAccountActions.cs
-  Groups/BridgeGroupWireActions.cs
-  Groups/BridgeGroupAvatarActions.cs
-  Contacts/AvatarFetcher.cs
-  Contacts/ChatAvatarFetch.cs
-  History/HistoryThumbnailMaterializer.cs
-  History/WinRtHistoryMessageThumbnailMaterializer.cs
-  Status/WinRtStatusThumbnailMaterializer.cs
   Diagnostics/DebugSendService.cs
-  WhatsAppService.cs         compatibility client (partial)
-  WhatsAppService.*.cs       Connection / Media / Groups / Avatars / Identity /
-                             AppState / Persistence / Receipts / IncomingPump / OutgoingHost
+  BackgroundReconnectRequiredToast.cs / SessionLoggerPairingTrace.cs   host ports
+
+Unison.WhatsAppClient/Connection/
+  ConnectionHost.cs          compatibility client (partial; ex-WhatsAppService)
+  ConnectionHost.*.cs        Connection / CtorWiring / Identity
 ```
 
 `IWhatsAppSessionProvider` / `BridgeSessionProvider` hand the **live** `WhatsAppSession` to facades. They do not cache it: reconnect replaces the session.
@@ -122,14 +127,14 @@ Order that matters:
 
 1. Dispatcher, `ChatStateStore`, navigator, dialogs, settings
 2. `IAuthPersistence` → `AuthStore`; `IKeyStore` → `FileKeyStore`
-3. `IWhatsAppService` → `WhatsAppService.Create(ChatStateStore)`
-4. `IWhatsAppSessionProvider` from `WhatsAppService.Socket` (the `SocketBridge`)
+3. `ConnectionHost` (concrete; `new ConnectionHost(...)`)
+4. `IWhatsAppSessionProvider` from `ConnectionHost.Socket` (the `SocketBridge`)
 5. Facades (`Profile`, `History`, `Status`, `Message`, `Contact`, `Chat`, `Connection`)
 6. Stores + `LidMappingStore`
 7. ViewModel factories and platform adapters
 8. ViewModels: `ShellViewModel` **singleton**; others transient
 
-After `BuildServiceProvider`, Message/Chat/Contact façades resolve lazily via `Func<>` on `WhatsAppService.Create` (no `Attach*`). `IConnectionService` is resolved once so `ConnectionFacade` can subscribe to `IConnectionEventSource` in its ctor. Profile, History, and Status are resolved immediately because they subscribe to client events in their constructors and would otherwise miss the early ones.
+After `BuildServiceProvider`, Message/Chat/Contact façades resolve lazily via `Func<>` in the `ConnectionHost` ctor (no `Attach*`). `IConnectionService` is resolved once so `ConnectionFacade` can subscribe to `IConnectionEventSource` in its ctor. Profile, History, and Status are resolved immediately because they subscribe to client events in their constructors and would otherwise miss the early ones.
 
 `App.GetWhatsAppService()` is the only remaining central resolve for the concrete client.
 
@@ -185,7 +190,7 @@ UI / ViewModels
     └── façades (connection, message, chat, contact, profile, history)
             ├── IWhatsAppSessionProvider → SocketBridge → WhatsAppSession
             └── IWhatsAppService (chats in RAM, send/history body, persist)
-                    └── IWhatsAppSocket (SocketBridge)
+                    └── IWireConnection + role slices (SocketBridge)
 ```
 
 The client is still large on purpose. How it shrinks (phase 0 done, phases 1–4): [WhatsAppService extraction](WhatsAppService-Extraction). SQLite history / broker / `SocketClient` leftovers: [Migration](Migration).

@@ -72,6 +72,42 @@ namespace Unison.Core.Tests.Helpers
             Assert.Equal(expected, CallEventChromeMap.ResolveContent(kind, isVideo, strings: null));
         }
 
+        [Theory]
+        [InlineData(false, false, "Missed voice call")]
+        [InlineData(true, false, "Missed video call")]
+        [InlineData(false, true, "Unanswered voice call")]
+        [InlineData(true, true, "Unanswered video call")]
+        public void ResolveTitle_missed_splits_incoming_and_outgoing(
+            bool isVideo,
+            bool isOutgoing,
+            string expected)
+        {
+            Assert.Equal(
+                expected,
+                CallEventChromeMap.ResolveTitle(
+                    CallEventChromeKind.Missed,
+                    isVideo,
+                    isOutgoing,
+                    strings: null));
+        }
+
+        [Fact]
+        public void ResolveTitle_completed_video_is_generic_with_duration_in_subtitle()
+        {
+            Assert.Equal(
+                "Video call",
+                CallEventChromeMap.ResolveTitle(
+                    CallEventChromeKind.Completed,
+                    isVideo: true,
+                    isOutgoing: false,
+                    strings: null));
+            string subtitle = CallEventChromeMap.ResolveSubtitle(
+                CallEventChromeKind.Completed,
+                65,
+                strings: null);
+            Assert.Contains("1", subtitle);
+        }
+
         [Fact]
         public void ResolveSubtitle_missed_is_tap_to_return()
         {

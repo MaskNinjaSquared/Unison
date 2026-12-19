@@ -480,6 +480,53 @@
                                           VerticalAlignment="Center"
                                           x:Load="{x:Bind IsDocumentDownloading, Mode=OneWay}"/>
                         </Grid>
+                        <!-- Shared location: Sup/Unigram-style map placeholder + pin; tap opens Windows Maps. -->
+                        <Button x:Name="SentLocationHost"
+                                x:Load="{x:Bind IsLocation, Mode=OneWay}"
+                                Style="{StaticResource TransparentMediaButtonStyle}"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Padding="0"
+                                Margin="0,0,0,2"
+                                MinWidth="200"
+                                MaxWidth="280"
+                                Command="{x:Bind OpenLocationCommand, Mode=OneWay}"
+                                IsEnabled="{x:Bind CanOpenLocation, Mode=OneWay}">
+                            <StackPanel>
+                                <Grid Height="120" Margin="0,0,0,8">
+                                    <Border Background="#E8E4DC" CornerRadius="6"/>
+                                    <Border CornerRadius="6">
+                                        <Border.Background>
+                                            <ImageBrush ImageSource="ms-appx:///Assets/Maps/map_loading.png"
+                                                        Stretch="UniformToFill"/>
+                                        </Border.Background>
+                                    </Border>
+                                    <FontIcon Glyph="&#xE707;"
+                                              FontFamily="{StaticResource IconFont}"
+                                              FontSize="28"
+                                              Foreground="#E53935"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"
+                                              Margin="0,0,0,12"/>
+                                </Grid>
+                                <TextBlock helpers:EmojiTextBlock.Text="{x:Bind LocationTitle, Mode=OneWay}"
+                                           Foreground="{ThemeResource ChatDetailSentTextBrush}"
+                                           FontSize="15"
+                                           FontFamily="{StaticResource MainFont}"
+                                           FontWeight="SemiBold"
+                                           TextWrapping="WrapWholeWords"
+                                           TextTrimming="CharacterEllipsis"
+                                           MaxLines="2"/>
+                                <TextBlock Text="{x:Bind LocationAddress, Mode=OneWay}"
+                                           Foreground="{ThemeResource ChatDetailSentMetaBrush}"
+                                           FontSize="13"
+                                           FontFamily="{StaticResource MainFont}"
+                                           TextWrapping="WrapWholeWords"
+                                           TextTrimming="CharacterEllipsis"
+                                           MaxLines="2"
+                                           Visibility="{x:Bind HasLocationAddress, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                            </StackPanel>
+                        </Button>
                         <!-- Shared contact card: photo + name, then transparent Message / Add actions. -->
                         <StackPanel x:Name="SentContactHost"
                                     x:Load="{x:Bind IsContact, Mode=OneWay}"
@@ -668,6 +715,13 @@
                                                FontFamily="{StaticResource MainFont}"
                                                VerticalAlignment="Center"/>
                                 </StackPanel>
+                                <TextBlock Text="{x:Bind EditedLabelText}"
+                                           Foreground="{ThemeResource ChatDetailSentMetaBrush}"
+                                           FontSize="11"
+                                           FontFamily="{StaticResource MainFont}"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,4,0"
+                                           Visibility="{x:Bind ShowEditedLabel, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                                 <TextBlock Text="{x:Bind Timestamp, Mode=OneWay, Converter={StaticResource LocalTimeConverter}}"
                                            Foreground="{ThemeResource ChatDetailSentMetaBrush}"
                                            FontSize="11"
@@ -1214,6 +1268,52 @@
                                           VerticalAlignment="Center"
                                           x:Load="{x:Bind IsDocumentDownloading, Mode=OneWay}"/>
                         </Grid>
+                        <Button x:Name="ReceivedLocationHost"
+                                x:Load="{x:Bind IsLocation, Mode=OneWay}"
+                                Style="{StaticResource TransparentMediaButtonStyle}"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Padding="0"
+                                Margin="0,0,0,2"
+                                MinWidth="200"
+                                MaxWidth="280"
+                                Command="{x:Bind OpenLocationCommand, Mode=OneWay}"
+                                IsEnabled="{x:Bind CanOpenLocation, Mode=OneWay}">
+                            <StackPanel>
+                                <Grid Height="120" Margin="0,0,0,8">
+                                    <Border Background="#E8E4DC" CornerRadius="6"/>
+                                    <Border CornerRadius="6">
+                                        <Border.Background>
+                                            <ImageBrush ImageSource="ms-appx:///Assets/Maps/map_loading.png"
+                                                        Stretch="UniformToFill"/>
+                                        </Border.Background>
+                                    </Border>
+                                    <FontIcon Glyph="&#xE707;"
+                                              FontFamily="{StaticResource IconFont}"
+                                              FontSize="28"
+                                              Foreground="#E53935"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"
+                                              Margin="0,0,0,12"/>
+                                </Grid>
+                                <TextBlock helpers:EmojiTextBlock.Text="{x:Bind LocationTitle, Mode=OneWay}"
+                                           Foreground="{ThemeResource ChatDetailReceivedTextBrush}"
+                                           FontSize="15"
+                                           FontFamily="{StaticResource MainFont}"
+                                           FontWeight="SemiBold"
+                                           TextWrapping="WrapWholeWords"
+                                           TextTrimming="CharacterEllipsis"
+                                           MaxLines="2"/>
+                                <TextBlock Text="{x:Bind LocationAddress, Mode=OneWay}"
+                                           Foreground="{ThemeResource ChatDetailReceivedMetaBrush}"
+                                           FontSize="13"
+                                           FontFamily="{StaticResource MainFont}"
+                                           TextWrapping="WrapWholeWords"
+                                           TextTrimming="CharacterEllipsis"
+                                           MaxLines="2"
+                                           Visibility="{x:Bind HasLocationAddress, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                            </StackPanel>
+                        </Button>
                         <StackPanel x:Name="ReceivedContactHost"
                                     x:Load="{x:Bind IsContact, Mode=OneWay}"
                                     HorizontalAlignment="Stretch"
@@ -1385,6 +1485,13 @@
                             <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                 <TextBlock Text="&#xE718;" FontFamily="{StaticResource IconFont}" Foreground="{ThemeResource ChatDetailReceivedMetaBrush}" FontSize="10" Margin="0,0,4,0"
                                            Visibility="{x:Bind IsPinned, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                <TextBlock Text="{x:Bind EditedLabelText}"
+                                           Foreground="{ThemeResource ChatDetailReceivedMetaBrush}"
+                                           FontSize="11"
+                                           FontFamily="{StaticResource MainFont}"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,4,0"
+                                           Visibility="{x:Bind ShowEditedLabel, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                                 <TextBlock Text="{x:Bind Timestamp, Mode=OneWay, Converter={StaticResource LocalTimeConverter}}"
                                            Foreground="{ThemeResource ChatDetailReceivedMetaBrush}"
                                            FontSize="11"

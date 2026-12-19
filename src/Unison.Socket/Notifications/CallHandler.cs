@@ -79,8 +79,43 @@ namespace Unison.Socket.Notifications
             }
             finally
             {
-                await _ack.ExecuteAsync(node).ConfigureAwait(false);
+                // Mid-call <video> needs type=video (meowcaller BuildVideoAck).
+                BinaryNode toAck = IsStandaloneVideoAction(node)
+                    ? StampCallAckType(node, "video")
+                    : node;
+                await _ack.ExecuteAsync(toAck).ConfigureAwait(false);
             }
+        }
+
+        private static bool IsStandaloneVideoAction(BinaryNode node)
+        {
+            if (node == null)
+            {
+                return false;
+            }
+
+            var children = node.GetAllChildren();
+            return children != null &&
+                   children.Count > 0 &&
+                   string.Equals(children[0].Tag, "video", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Shallow call node with <c>type</c> set so <c>StanzaAck</c> stamps the video ack.
+        /// </summary>
+        private static BinaryNode StampCallAckType(BinaryNode node, string type)
+        {
+            var attrs = new Dictionary<string, string>();
+            if (node.Attrs != null)
+            {
+                foreach (var pair in node.Attrs)
+                {
+                    attrs[pair.Key] = pair.Value;
+                }
+            }
+
+            attrs["type"] = type;
+            return new BinaryNode(node.Tag, attrs, node.Content);
         }
 
         private CallOffer Read(BinaryNode node)
@@ -133,6 +168,40 @@ namespace Unison.Socket.Notifications
 
             // Log every action (preaccept/relaylatency included) — otherwise outbound
             // dialing looks "stuck" when the peer actually rang and we dropped the tags.
+            if (string.Equals(info.Tag, "video", StringComparison.OrdinalIgnoreCase))
+            {
+                call.VideoState = ParseInt(info.GetAttribute("state"));
+                string orientation = info.GetAttribute("device_orientation");
+                if (orientation != null)
+                {
+                    call.VideoOrientation = ParseInt(orientation);
+                    call.HasVideoOrientation = true;
+                }
+
+                call.VideoDec = info.GetAttribute("dec");
+            }
+
+            if (status == CallStatus.Offer)
+            {
+                call.IsVideo = info.GetChild("video") != null;
+                call.GroupJid = info.GetAttribute("group-jid");
+                call.IsGroup = info.GetAttribute("type") == "group" || !string.IsNullOrEmpty(call.GroupJid);
+
+                if (!string.IsNullOrEmpty(call.Id))
+                {
+                    _offers.Set(call.Id, call);
+                }
+
+                _log.Info(
+                    "[Call] status " + (info.Tag ?? "-") +
+                    " callId=" + (call.Id ?? "-") +
+                    " statusEnum=" + status +
+                    " video=" + call.IsVideo +
+                    " from=" + (call.ChatId ?? call.From ?? "-") +
+                    " creator=" + (call.CallCreator ?? "-"));
+                return call;
+            }
+
             _log.Info(
                 "[Call] status " + (info.Tag ?? "-") +
                 " callId=" + (call.Id ?? "-") +
@@ -146,20 +215,6 @@ namespace Unison.Socket.Notifications
                       " kids=" + call.OpaqueChildCount +
                       " teBytes=" + TeContentLength(info)
                     : string.Empty));
-
-            if (status == CallStatus.Offer)
-            {
-                call.IsVideo = info.GetChild("video") != null;
-                call.GroupJid = info.GetAttribute("group-jid");
-                call.IsGroup = info.GetAttribute("type") == "group" || !string.IsNullOrEmpty(call.GroupJid);
-
-                if (!string.IsNullOrEmpty(call.Id))
-                {
-                    _offers.Set(call.Id, call);
-                }
-
-                return call;
-            }
 
             // Carry the media type forward from the offer, which is the only stanza that stated it.
             CallOffer offer;
@@ -175,7 +230,12 @@ namespace Unison.Socket.Notifications
                 call.IsVideo = info.GetChild("video") != null;
             }
 
-            if (!string.IsNullOrEmpty(call.Id) && status != CallStatus.Ringing)
+            // Keep the offer cache across engine controls (mute_v2 / video / relay…);
+            // only terminal statuses forget the media type.
+            if (!string.IsNullOrEmpty(call.Id) &&
+                status != CallStatus.Ringing &&
+                status != CallStatus.Control &&
+                status != CallStatus.Offer)
             {
                 _offers.Remove(call.Id);
             }
@@ -232,6 +292,12 @@ namespace Unison.Socket.Notifications
             return long.TryParse(value, out parsed) ? parsed : 0;
         }
 
+        private static int ParseInt(string value)
+        {
+            int parsed;
+            return int.TryParse(value, out parsed) ? parsed : 0;
+        }
+
         private static string FirstNonEmpty(string a, string b)
         {
             if (!string.IsNullOrEmpty(a))
@@ -243,7 +309,8 @@ namespace Unison.Socket.Notifications
         }
 
         /// <summary>
-        /// Best-effort duration from terminate/accept attrs (Baileys call log uses seconds).
+        /// Best-effort duration from terminate/accept attrs (WACRG SIG-14: seconds).
+        /// Upper layers normalize millisecond lookalikes via CallWireMetrics.
         /// </summary>
         private static int ReadDurationSeconds(BinaryNode info)
         {
@@ -253,6 +320,11 @@ namespace Unison.Socket.Notifications
             }
 
             string raw = info.GetAttribute("duration");
+            if (string.IsNullOrEmpty(raw))
+            {
+                raw = info.GetAttribute("audio_duration");
+            }
+
             if (string.IsNullOrEmpty(raw))
             {
                 raw = info.GetAttribute("secs");

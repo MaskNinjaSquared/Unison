@@ -45,6 +45,14 @@ namespace Unison.Core.Contracts
         Task<PickedChatMedia> PickChatDocumentAsync();
 
         /// <summary>
+        /// Status video (.mp4 / .mov / .3gp) with duration, display size and a JPEG thumbnail.
+        /// A clip over <see cref="Helpers.StatusVideoLimits"/> comes back with metadata only
+        /// (<see cref="PickedChatMedia.Bytes"/> null) so the caller can explain the refusal.
+        /// Returns null if the user cancels.
+        /// </summary>
+        Task<PickedChatMedia> PickStatusVideoAsync();
+
+        /// <summary>
         /// Saves a local cached image (<c>ms-appdata</c> / path) via FileSavePicker.
         /// Returns the destination path, or null if cancelled.
         /// </summary>

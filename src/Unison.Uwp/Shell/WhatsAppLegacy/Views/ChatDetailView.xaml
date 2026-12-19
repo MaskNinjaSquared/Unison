@@ -301,7 +301,7 @@
                                 Visibility="Collapsed">
                         <Button x:Name="ContactVideoCallButton"
                                 Style="{StaticResource WhatsAppIconButtonStyle}"
-                                IsEnabled="False"
+                                Command="{Binding CallVideoCommand}"
                                 Width="40" Height="40" Margin="0,0,2,0"
                                 Foreground="{ThemeResource ChatDetailHeaderTitleBrush}"
                                 ToolTipService.ToolTip="Video call">
@@ -347,7 +347,7 @@
                                     <MenuFlyoutItem Tag="headerVideoCall"
                                                     x:Uid="ChatDetail_VideoCall"
                                                     Text="Video call"
-                                                    IsEnabled="False"
+                                                    Command="{Binding CallVideoCommand}"
                                                     Visibility="Collapsed"
                                                     Style="{StaticResource ModernMenuFlyoutItemStyle}">
                                         <MenuFlyoutItem.Icon>
@@ -360,9 +360,14 @@
                                                     Command="{Binding AddContactCommand}"
                                                     Visibility="Collapsed"
                                                     Style="{StaticResource ModernMenuFlyoutItemStyle}"/>
-                                    <MenuFlyoutItem x:Uid="ChatDetail_Search" Text="Search" IsEnabled="False"
+                                    <MenuFlyoutItem x:Uid="ChatDetail_Search" Text="Search"
+                                                    Command="{Binding OpenSearchCommand}"
                                                     Style="{StaticResource ModernMenuFlyoutItemStyle}"/>
-                                    <MenuFlyoutItem x:Uid="ChatDetail_MediaLinksDocs" Text="Media, links, and docs" IsEnabled="False"
+                                    <MenuFlyoutItem x:Uid="ChatDetail_JumpToDay" Text="Jump to day"
+                                                    Command="{Binding JumpToDayCommand}"
+                                                    Style="{StaticResource ModernMenuFlyoutItemStyle}"/>
+                                    <MenuFlyoutItem x:Uid="ChatDetail_MediaLinksDocs" Text="Media, links, and docs"
+                                                    Command="{Binding OpenChatDetailInfoCommand}"
                                                     Style="{StaticResource ModernMenuFlyoutItemStyle}"/>
                                     <MenuFlyoutSubItem Tag="localMuteSub"
                                                        x:Uid="ChatDetail_MuteNotifications"
@@ -480,7 +485,11 @@
                                             <FontIcon FontFamily="{StaticResource IconFont}" Glyph="&#xE714;"/>
                                         </MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
-                                    <MenuFlyoutItem x:Uid="ChatDetail_Search" Text="Search" IsEnabled="False"
+                                    <MenuFlyoutItem x:Uid="ChatDetail_Search" Text="Search"
+                                                    Command="{Binding OpenSearchCommand}"
+                                                    Style="{StaticResource ModernMenuFlyoutItemStyle}"/>
+                                    <MenuFlyoutItem x:Uid="ChatDetail_JumpToDay" Text="Jump to day"
+                                                    Command="{Binding JumpToDayCommand}"
                                                     Style="{StaticResource ModernMenuFlyoutItemStyle}"/>
                                     <MenuFlyoutItem x:Uid="ChatDetail_GroupMedia" Text="Group media" IsEnabled="False"
                                                     Style="{StaticResource ModernMenuFlyoutItemStyle}"/>
@@ -572,6 +581,57 @@
                 </Grid>
             </toolkit:DropShadowPanel>
 
+            <!-- In-chat search bar: covers the pinned-message row while open. -->
+            <Grid x:Name="SearchBar"
+                  Grid.Row="1"
+                  Canvas.ZIndex="1"
+                  Height="48"
+                  Padding="12,0"
+                  Background="{ThemeResource ChatDetailHeaderBrush}"
+                  Visibility="{Binding IsSearchOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="SearchTextBox"
+                         x:Uid="ChatDetail_SearchBox"
+                         Grid.Column="0"
+                         PlaceholderText="Search"
+                         Text="{Binding SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         VerticalAlignment="Center"
+                         Margin="0,0,8,0"
+                         KeyDown="SearchTextBox_KeyDown"/>
+                <TextBlock Grid.Column="1"
+                           Text="{Binding SearchStatusText}"
+                           FontSize="13"
+                           VerticalAlignment="Center"
+                           Margin="0,0,4,0"
+                           Foreground="{ThemeResource ChatDetailMutedTextBrush}"/>
+                <Button Grid.Column="2"
+                        Style="{StaticResource WhatsAppIconButtonStyle}"
+                        Command="{Binding SearchNextCommand}"
+                        Width="40" Height="40"
+                        Foreground="{ThemeResource ChatDetailHeaderTitleBrush}">
+                    <TextBlock Text="&#xE70E;" FontFamily="{StaticResource IconFont}" FontSize="16"/>
+                </Button>
+                <Button Grid.Column="3"
+                        Style="{StaticResource WhatsAppIconButtonStyle}"
+                        Command="{Binding SearchPrevCommand}"
+                        Width="40" Height="40"
+                        Foreground="{ThemeResource ChatDetailHeaderTitleBrush}">
+                    <TextBlock Text="&#xE70D;" FontFamily="{StaticResource IconFont}" FontSize="16"/>
+                </Button>
+                <Button Grid.Column="4"
+                        Style="{StaticResource WhatsAppIconButtonStyle}"
+                        Command="{Binding CloseSearchCommand}"
+                        Width="40" Height="40"
+                        Foreground="{ThemeResource ChatDetailHeaderTitleBrush}">
+                    <TextBlock Text="&#xE711;" FontFamily="{StaticResource IconFont}" FontSize="16"/>
+                </Button>
+            </Grid>
             <Button Grid.Row="1" x:Name="PinnedMessageButton" Visibility="Collapsed"
                     Click="PinnedMessageButton_Click"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
@@ -725,6 +785,8 @@
                 </Grid.RowDefinitions>
                 <reply:ReplyComposeBar Grid.Row="0"
                                        Visibility="{Binding IsReplyBarOpen, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                <reply:EditComposeBar Grid.Row="0"
+                                      Visibility="{Binding IsEditBarOpen, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                 <controls:MentionSuggestList Grid.Row="1"
                                              ItemClick="MentionSuggestList_ItemClick"
                                              SelectedIndex="{Binding MentionSelectedIndex, Mode=OneWay}"
@@ -857,6 +919,7 @@
                     <controls:ChatComposerInput Grid.Column="2" x:Name="MessageInput" x:Uid="ChatDetail_MessageInput"
                              PlaceholderText="Type a message"
                              BoundText="{Binding MessageText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             BoundWireText="{Binding MessageWireText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                              Margin="8,0"
                              MinHeight="40"
                              MaxHeight="192"
@@ -874,7 +937,8 @@
                              SizeChanged="MessageInput_SizeChanged"
                              SelectionChanged="MessageInput_SelectionChanged"
                              GotFocus="MessageInput_GotFocus"
-                             KeyDown="MessageInput_KeyDown"/>
+                             KeyDown="MessageInput_KeyDown"
+                             Paste="MessageInput_Paste"/>
 
                     <Button x:Name="MicButton" Grid.Column="3"
                             Style="{StaticResource WhatsAppIconButtonStyle}"
@@ -1242,9 +1306,22 @@
                     <AppBarButton x:Name="ReplyMessageButton"
                                   Style="{StaticResource LegacyAppBarButtonStyle}"
                                   Label="Reply"
-                                  Command="{Binding ReplySelectedMessageCommand}">
+                                  Command="{Binding ReplySelectedMessageCommand}"
+                                  Visibility="{Binding CanReplySelectedMessage, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <TextBlock Text="&#xE97A;"
                                    FontFamily="{StaticResource IconFont}"
+                                   FontSize="{StaticResource LegacyAppBarGlyphSize}"
+                                   TextLineBounds="Tight"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"/>
+                    </AppBarButton>
+                    <AppBarButton x:Name="EditMessageButton"
+                                  Style="{StaticResource LegacyAppBarButtonStyle}"
+                                  Label="Edit"
+                                  Command="{Binding EditSelectedMessageCommand}"
+                                  Visibility="{Binding CanEditSelectedMessage, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <TextBlock Text="&#xE70F;"
+                                   FontFamily="Segoe MDL2 Assets"
                                    FontSize="{StaticResource LegacyAppBarGlyphSize}"
                                    TextLineBounds="Tight"
                                    HorizontalAlignment="Center"
@@ -1253,10 +1330,23 @@
                     <AppBarButton x:Name="ForwardMessageButton"
                                   Style="{StaticResource LegacyAppBarButtonStyle}"
                                   Label="Forward"
-                                  Command="{Binding ForwardSelectedMessageCommand}">
+                                  Command="{Binding ForwardSelectedMessageCommand}"
+                                  Visibility="{Binding CanForwardSelectedMessage, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <!-- Same forward glyph as bubble Forwarded label; Segoe MDL2 (not Fluent). -->
                         <TextBlock Text="&#xEA54;"
                                    FontFamily="Segoe MDL2 Assets"
+                                   FontSize="{StaticResource LegacyAppBarGlyphSize}"
+                                   TextLineBounds="Tight"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"/>
+                    </AppBarButton>
+                    <AppBarButton x:Name="ResendMessageButton"
+                                  Style="{StaticResource LegacyAppBarButtonStyle}"
+                                  Label="Resend"
+                                  Command="{Binding ResendSelectedMessageCommand}"
+                                  Visibility="{Binding CanResendSelectedMessage, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <TextBlock Text="&#xE72C;"
+                                   FontFamily="{StaticResource IconFont}"
                                    FontSize="{StaticResource LegacyAppBarGlyphSize}"
                                    TextLineBounds="Tight"
                                    HorizontalAlignment="Center"
@@ -1305,6 +1395,24 @@
                                       Visibility="{Binding CanUnpinSelectedMessage, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <AppBarButton.Icon>
                                 <FontIcon FontFamily="{StaticResource IconFont}" Glyph="&#xE840;"/>
+                            </AppBarButton.Icon>
+                        </AppBarButton>
+                        <AppBarButton x:Name="StarMessageButton"
+                                      x:Uid="ChatDetail_StarMessage"
+                                      Label="Star"
+                                      Command="{Binding StarSelectedMessageCommand}"
+                                      Visibility="{Binding CanStarSelectedMessage, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <AppBarButton.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFont}" Glyph="&#xE734;"/>
+                            </AppBarButton.Icon>
+                        </AppBarButton>
+                        <AppBarButton x:Name="UnstarMessageButton"
+                                      x:Uid="ChatDetail_UnstarMessage"
+                                      Label="Unstar"
+                                      Command="{Binding UnstarSelectedMessageCommand}"
+                                      Visibility="{Binding CanUnstarSelectedMessage, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <AppBarButton.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFont}" Glyph="&#xE735;"/>
                             </AppBarButton.Icon>
                         </AppBarButton>
                     </CommandBar.SecondaryCommands>

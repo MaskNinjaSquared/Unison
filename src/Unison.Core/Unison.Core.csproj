@@ -12,4 +12,8 @@
     <PackageReference Include="System.ObjectModel" Version="4.3.0" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\Unison.Domain\Unison.Domain.csproj" />
+  </ItemGroup>
+
 </Project>

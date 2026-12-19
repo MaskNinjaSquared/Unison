@@ -50,25 +50,31 @@ namespace Unison.Uwp.UI.Helpers
             Paragraph paragraph,
             string text,
             FontWeight? weight = null,
-            Brush foreground = null)
+            Brush foreground = null,
+            FontStyle? style = null,
+            TextDecorations? decorations = null,
+            bool monospace = false)
         {
             if (paragraph == null || string.IsNullOrEmpty(text))
             {
                 return;
             }
 
-            AppendInlines(paragraph.Inlines, text, weight, foreground);
+            AppendInlines(paragraph.Inlines, text, weight, foreground, style, decorations, monospace);
         }
 
         private static void AppendInlines(
             InlineCollection inlines,
             string text,
             FontWeight? weight = null,
-            Brush foreground = null)
+            Brush foreground = null,
+            FontStyle? style = null,
+            TextDecorations? decorations = null,
+            bool monospace = false)
         {
             if (!EmojiText.MayContainEmoji(text))
             {
-                inlines.Add(BuildRun(text, weight, foreground, false, null));
+                inlines.Add(BuildRun(text, weight, foreground, false, null, style, decorations, monospace));
                 return;
             }
 
@@ -82,7 +88,15 @@ namespace Unison.Uwp.UI.Helpers
                     continue;
                 }
 
-                inlines.Add(BuildRun(segment.Text, weight, foreground, segment.IsEmoji, emojiFont));
+                inlines.Add(BuildRun(
+                    segment.Text,
+                    weight,
+                    foreground,
+                    segment.IsEmoji,
+                    emojiFont,
+                    style,
+                    decorations,
+                    monospace));
             }
         }
 
@@ -91,12 +105,25 @@ namespace Unison.Uwp.UI.Helpers
             FontWeight? weight,
             Brush foreground,
             bool isEmoji,
-            FontFamily emojiFont)
+            FontFamily emojiFont,
+            FontStyle? style = null,
+            TextDecorations? decorations = null,
+            bool monospace = false)
         {
             var run = new Run { Text = text };
             if (weight.HasValue)
             {
                 run.FontWeight = weight.Value;
+            }
+
+            if (style.HasValue)
+            {
+                run.FontStyle = style.Value;
+            }
+
+            if (decorations.HasValue)
+            {
+                run.TextDecorations = decorations.Value;
             }
 
             if (foreground != null)
@@ -107,6 +134,10 @@ namespace Unison.Uwp.UI.Helpers
             if (isEmoji && emojiFont != null)
             {
                 run.FontFamily = emojiFont;
+            }
+            else if (monospace)
+            {
+                run.FontFamily = new FontFamily("Consolas");
             }
 
             return run;

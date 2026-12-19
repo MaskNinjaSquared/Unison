@@ -6,7 +6,7 @@ using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Models;
 using Unison.Core.State;
 using Unison.WhatsAppClient.Helpers;
-using Xunit;
+using Xunit;
 using Unison.WhatsAppClient.Abstractions;
 
 namespace Unison.Core.Tests.Helpers
@@ -131,6 +131,7 @@ namespace Unison.Core.Tests.Helpers
             public event EventHandler<HistoryMessageChunkEventArgs> ChunkPersisted;
 
             public Task InitializeAsync() => Task.CompletedTask;
+            public void InterruptOpenReads() { }
 
             public Task<int> DeleteForChatKeysAsync(IReadOnlyList<string> chatJids)
             {
@@ -162,6 +163,9 @@ namespace Unison.Core.Tests.Helpers
             public Task<HistoryMessage> GetAsync(string chatJid, string messageId) =>
                 Task.FromResult<HistoryMessage>(null);
 
+            public Task<byte[]> GetMessageSecretAsync(string messageId) =>
+                Task.FromResult<byte[]>(null);
+
             public Task<IReadOnlyList<HistoryMessage>> GetForChatAsync(
                 string chatJid,
                 int limit = 100,
@@ -180,6 +184,24 @@ namespace Unison.Core.Tests.Helpers
                 IReadOnlyList<string> chatJids,
                 int maxPinned = 3) =>
                 Task.FromResult<IReadOnlyList<HistoryMessage>>(Array.Empty<HistoryMessage>());
+
+            public Task<IReadOnlyList<HistoryMessage>> SearchMessagesInChatKeysAsync(
+                IReadOnlyList<string> chatJids,
+                string query,
+                int limit = 200) =>
+                Task.FromResult<IReadOnlyList<HistoryMessage>>(Array.Empty<HistoryMessage>());
+
+            public Task<IReadOnlyList<HistoryMessage>> SearchMessagesInChatAsync(
+                string chatJid,
+                string query,
+                int limit = 200) =>
+                Task.FromResult<IReadOnlyList<HistoryMessage>>(Array.Empty<HistoryMessage>());
+
+            public Task<IReadOnlyList<ChatMessageDayMarker>> ListMessageDayMarkersForChatKeysAsync(
+                IReadOnlyList<string> chatJids,
+                int limit = 400) =>
+                Task.FromResult<IReadOnlyList<ChatMessageDayMarker>>(
+                    Array.Empty<ChatMessageDayMarker>());
 
             public Task<IReadOnlyList<HistoryMessage>> GetMediaForChatAsync(
                 string chatJid,
@@ -221,6 +243,11 @@ namespace Unison.Core.Tests.Helpers
             public Task<int> PromoteOutgoingSendStatesAsync(
                 IReadOnlyList<KeyValuePair<string, MessageSendState>> states) =>
                 Task.FromResult(0);
+
+            public Task<IReadOnlyList<PendingOutgoingText>> ListPendingOutgoingTextsAsync(
+                int limit = 200) =>
+                Task.FromResult<IReadOnlyList<PendingOutgoingText>>(
+                    Array.Empty<PendingOutgoingText>());
         }
 
         private sealed class SpyMessageStore : IMessageStore

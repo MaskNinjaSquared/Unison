@@ -7,6 +7,7 @@
 // (same shape as OfflineReplayFlush / HistoryHydrationBackfill).
 // =============================================================================
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Unison.WhatsAppClient.Abstractions;
 using Unison.WhatsAppClient.Helpers;
@@ -18,6 +19,7 @@ namespace Unison.WhatsAppClient.Connection
         private readonly object _lock = new object();
         private readonly ISoftReconnectIoHost _io;
         private bool _isReconnecting;
+        private CancellationTokenSource _backoffCts;
 
         public SoftReconnectCoordinator(ISoftReconnectIoHost io)
         {
@@ -64,6 +66,73 @@ namespace Unison.WhatsAppClient.Connection
             lock (_lock)
             {
                 _isReconnecting = false;
+                DisposeBackoffCts_NoLock();
+            }
+        }
+
+        /// <summary>
+        /// Awaits the reconnect backoff. Cancelled when <see cref="NotifyNetworkAvailable"/>
+        /// runs while this coordinator still holds the reconnect slot.
+        /// </summary>
+        public async Task DelayBackoffAsync(TimeSpan delay)
+        {
+            if (delay <= TimeSpan.Zero)
+            {
+                return;
+            }
+
+            CancellationTokenSource cts;
+            lock (_lock)
+            {
+                DisposeBackoffCts_NoLock();
+                _backoffCts = new CancellationTokenSource();
+                cts = _backoffCts;
+            }
+
+            try
+            {
+                await Task.Delay(delay, cts.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                lock (_lock)
+                {
+                    if (ReferenceEquals(_backoffCts, cts))
+                    {
+                        DisposeBackoffCts_NoLock();
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Cuts a pending backoff delay when the network path comes back. No-op unless a
+        /// reconnect loop currently holds the slot (mirrors “networkUp only while retrying”).
+        /// </summary>
+        public void NotifyNetworkAvailable()
+        {
+            CancellationTokenSource cts;
+            lock (_lock)
+            {
+                if (!_isReconnecting)
+                {
+                    return;
+                }
+
+                cts = _backoffCts;
+            }
+
+            if (cts == null)
+            {
+                return;
+            }
+
+            try
+            {
+                cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
             }
         }
 
@@ -114,6 +183,7 @@ namespace Unison.WhatsAppClient.Connection
             lock (_lock)
             {
                 _isReconnecting = false;
+                DisposeBackoffCts_NoLock();
                 return ConnectionSoftReconnectGates.DecidePostLoop(
                     _io.SuppressReconnect,
                     _io.FatalSessionEnded,
@@ -129,5 +199,25 @@ namespace Unison.WhatsAppClient.Connection
 
         void IScheduleAutoReconnectHost.TryStartPairingStage2Reconnect(string reason) =>
             _io.TryStartPairingStage2Reconnect(reason);
+
+        private void DisposeBackoffCts_NoLock()
+        {
+            CancellationTokenSource cts = _backoffCts;
+            _backoffCts = null;
+            if (cts == null)
+            {
+                return;
+            }
+
+            try
+            {
+                cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            cts.Dispose();
+        }
     }
 }

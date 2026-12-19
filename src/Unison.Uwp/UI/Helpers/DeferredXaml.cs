@@ -32,7 +32,10 @@ namespace Unison.Uwp.UI.Helpers
                 return cache;
             }
 
-            if (!isMaterialized)
+            // Always flip/update when the instance is missing. On Creators Update (15063)
+            // x:Load inside a Collapsed parent can leave the field null; a later Ensure
+            // must Bindings.Update again after the host is Visible.
+            if (!isMaterialized || generatedField?.Invoke() == null)
             {
                 materialize?.Invoke();
             }
@@ -43,6 +46,17 @@ namespace Unison.Uwp.UI.Helpers
                 realized = nameScope.FindName(name) as T;
             }
 
+            if (realized == null && nameScope != null)
+            {
+                nameScope.UpdateLayout();
+                materialize?.Invoke();
+                realized = generatedField?.Invoke();
+                if (realized == null && !string.IsNullOrEmpty(name))
+                {
+                    realized = nameScope.FindName(name) as T;
+                }
+            }
+
             if (realized == null)
             {
                 return null;
@@ -51,6 +65,22 @@ namespace Unison.Uwp.UI.Helpers
             cache = realized;
             onFirstRealize?.Invoke(realized);
             return cache;
+        }
+
+        /// <summary>
+        /// Turns an <c>x:Load</c> gate on. If it was already true and the instance is
+        /// still missing, toggles false first so OneWay <c>x:Bind</c> runs again.
+        /// </summary>
+        public static void Realize(ref bool materialized, bool instanceMissing, Action updateBindings)
+        {
+            if (materialized && instanceMissing)
+            {
+                materialized = false;
+                updateBindings?.Invoke();
+            }
+
+            materialized = true;
+            updateBindings?.Invoke();
         }
 
         /// <summary>Clears the cache when the host sets x:Load back to false.</summary>

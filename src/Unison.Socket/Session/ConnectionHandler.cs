@@ -62,6 +62,10 @@ namespace Unison.Socket.Session
 
         private readonly object _dispatchGate = new object();
         private Task _dispatchChain = Task.FromResult(true);
+        private int _dispatchQueued;
+        private long _dispatchBusySinceTicks;
+        private long _lastDispatchDurationMs;
+        private string _lastDispatchNodeTag = string.Empty;
 
         private TaskCompletionSource<bool> _handshakeCompletion;
         private KeepAlive _keepAlive;
@@ -72,6 +76,7 @@ namespace Unison.Socket.Session
         private Exception _endError;
         private bool _closed;
         private bool _closeEmitted;
+        private bool _resuming;
         private bool _disposed;
 
         public ConnectionHandler(
@@ -369,6 +374,86 @@ namespace Unison.Socket.Session
         }
 
         /// <summary>
+        /// Adopts the socket the broker held when the previous process ended, instead of a new
+        /// handshake. True only once the server answered a ping over <paramref name="state"/>.
+        /// </summary>
+        /// <remarks>
+        /// Until then nothing reaches the host: no connection update and no close. A failed
+        /// attempt closes the adopted socket and the caller connects fresh, exactly as if there
+        /// had been nothing to adopt.
+        /// </remarks>
+        public async Task<bool> ResumeFromBrokerAsync(NoiseSessionState state, TimeSpan livenessTimeout)
+        {
+            ThrowIfDisposed();
+            if (state == null || !state.IsValidEstablishedState())
+            {
+                return false;
+            }
+
+            Volatile.Write(ref _resuming, true);
+            try
+            {
+                _noise.ImportState(state);
+                MarkFrameReceived();
+                _transport.MessageReceived += OnTransportMessageAsync;
+                _transport.Closed += OnTransportClosed;
+
+                bool attached;
+                try
+                {
+                    attached = await _transport.AttachBrokerSocketAsync().ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _log.Warn("Broker socket attach failed", ex);
+                    attached = false;
+                }
+
+                if (!attached)
+                {
+                    await AbandonResumeAsync("no broker socket").ConfigureAwait(false);
+                    return false;
+                }
+
+                if (!await AnswersPingAsync(livenessTimeout).ConfigureAwait(false))
+                {
+                    await AbandonResumeAsync("ping unanswered").ConfigureAwait(false);
+                    return false;
+                }
+
+                MarkFrameReceived();
+                StartKeepAlive();
+                _log.Info("Resumed the broker socket");
+                return true;
+            }
+            finally
+            {
+                Volatile.Write(ref _resuming, false);
+            }
+        }
+
+        private async Task<bool> AnswersPingAsync(TimeSpan timeout)
+        {
+            try
+            {
+                return await QueryAsync(BuildPing(), timeout).ConfigureAwait(false) != null;
+            }
+            catch (Exception ex)
+            {
+                _log.Warn("Broker resume ping failed: " + ex.Message);
+                return false;
+            }
+        }
+
+        private Task AbandonResumeAsync(string reason)
+        {
+            _log.Info("Broker resume abandoned: " + reason);
+            return EndAsync(new WaConnectionException(
+                "Broker resume abandoned: " + reason,
+                DisconnectReason.ConnectionLost));
+        }
+
+        /// <summary>
         /// Sends a node and waits for the reply carrying the same id, generating one when absent.
         /// </summary>
         public Task<BinaryNode> QueryAsync(
@@ -495,6 +580,7 @@ namespace Unison.Socket.Session
         {
             bool firstClose;
             bool reemit;
+            bool quiet = false;
             Exception emitError;
 
             lock (_endGate)
@@ -504,6 +590,7 @@ namespace Unison.Socket.Session
                     _closed = true;
                     _endError = error;
                     firstClose = true;
+                    quiet = Volatile.Read(ref _resuming);
                     reemit = false;
                     emitError = error;
                 }
@@ -567,6 +654,13 @@ namespace Unison.Socket.Session
                     {
                         _log.Error("Error in socket end handler", ex);
                     }
+                }
+
+                // A broker resume that did not prove live never told the host it was open,
+                // so it has no close to report either.
+                if (quiet)
+                {
+                    return;
                 }
 
                 Exception latest;
@@ -853,10 +947,54 @@ namespace Unison.Socket.Session
         /// Handlers still run one after another, in arrival order, on a chain of their own.
         /// Queries answer from the read loop above, which is what lets a handler wait for one.
         /// </summary>
+        /// <summary>Nodes waiting on or running in the serial dispatch chain.</summary>
+        public int QueuedNodeProcessingCount => Volatile.Read(ref _dispatchQueued);
+
+        /// <summary>Outstanding IQ waiters correlated by id.</summary>
+        public int PendingQueryCount => _waiters.Count;
+
+        /// <summary>Wall-clock duration of the last finished dispatch handler pass.</summary>
+        public long LastDispatchDurationMs => Interlocked.Read(ref _lastDispatchDurationMs);
+
+        /// <summary>Tag of the node that last finished dispatch (empty when none yet).</summary>
+        public string LastDispatchNodeTag => Volatile.Read(ref _lastDispatchNodeTag) ?? string.Empty;
+
+        /// <summary>
+        /// True when the dispatch chain has held work longer than
+        /// <paramref name="maximumStall"/> without draining to empty. Distinct from
+        /// inbound-frame silence: frames can still arrive while handlers are stuck.
+        /// </summary>
+        public bool HasStalledNodeProcessing(TimeSpan maximumStall)
+        {
+            if (maximumStall <= TimeSpan.Zero)
+            {
+                return QueuedNodeProcessingCount > 0;
+            }
+
+            if (QueuedNodeProcessingCount <= 0)
+            {
+                return false;
+            }
+
+            long busySince = Interlocked.Read(ref _dispatchBusySinceTicks);
+            if (busySince <= 0)
+            {
+                return false;
+            }
+
+            return (DateTime.UtcNow.Ticks - busySince) >= maximumStall.Ticks;
+        }
+
         private void QueueForDispatch(BinaryNode node, bool answeredAQuery)
         {
             lock (_dispatchGate)
             {
+                int depth = Interlocked.Increment(ref _dispatchQueued);
+                if (depth == 1)
+                {
+                    Interlocked.Exchange(ref _dispatchBusySinceTicks, DateTime.UtcNow.Ticks);
+                }
+
                 _dispatchChain = _dispatchChain
                     .ContinueWith(
                         _ => DispatchQueuedAsync(node, answeredAQuery),
@@ -869,6 +1007,7 @@ namespace Unison.Socket.Session
 
         private async Task DispatchQueuedAsync(BinaryNode node, bool answeredAQuery)
         {
+            var started = DateTime.UtcNow;
             try
             {
                 var triggered = await Dispatcher.DispatchAsync(node).ConfigureAwait(false);
@@ -884,6 +1023,27 @@ namespace Unison.Socket.Session
             catch (Exception ex)
             {
                 _log.Error("Failed to handle node " + node.Tag, ex);
+            }
+            finally
+            {
+                long elapsedMs = (long)(DateTime.UtcNow - started).TotalMilliseconds;
+                if (elapsedMs < 0)
+                {
+                    elapsedMs = 0;
+                }
+
+                Interlocked.Exchange(ref _lastDispatchDurationMs, elapsedMs);
+                Volatile.Write(ref _lastDispatchNodeTag, node != null ? (node.Tag ?? string.Empty) : string.Empty);
+
+                int remaining = Interlocked.Decrement(ref _dispatchQueued);
+                if (remaining <= 0)
+                {
+                    Interlocked.Exchange(ref _dispatchBusySinceTicks, 0);
+                    if (remaining < 0)
+                    {
+                        Interlocked.Exchange(ref _dispatchQueued, 0);
+                    }
+                }
             }
         }
 
@@ -988,7 +1148,12 @@ namespace Unison.Socket.Session
 
         private Task SendPingAsync()
         {
-            var ping = new BinaryNode(
+            return QueryAsync(BuildPing(), _config.KeepAliveInterval);
+        }
+
+        private BinaryNode BuildPing()
+        {
+            return new BinaryNode(
                 "iq",
                 new Dictionary<string, string>
                 {
@@ -998,8 +1163,6 @@ namespace Unison.Socket.Session
                     { "xmlns", "w:p" }
                 },
                 new List<BinaryNode> { new BinaryNode("ping") });
-
-            return QueryAsync(ping, _config.KeepAliveInterval);
         }
 
         private TaskCompletionSource<BinaryNode> ArmWaiter(string msgId)

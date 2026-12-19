@@ -56,6 +56,50 @@ public class UiWorkHoldPolicyTests
         Assert.Equal(expected, UiWorkHoldPolicy.Describe(UiWorkKind.AliasFollowUp, s));
     }
 
+    [Theory]
+    [MemberData(nameof(AllSnapshots))]
+    public void Avatar_batch_waits_only_on_a_chat_opening(int mask)
+    {
+        UiHoldSnapshot s = FromMask(mask);
+        string expected = s.TimelineHeld ? "timeline" : null;
+
+        Assert.Equal(expected, UiWorkHoldPolicy.Describe(UiWorkKind.AvatarBatch, s));
+    }
+
+    [Theory]
+    [MemberData(nameof(AllSnapshots))]
+    public void Tip_heal_keeps_every_tip_slice_gate_except_offline_tips(int mask)
+    {
+        UiHoldSnapshot s = FromMask(mask);
+        UiHoldSnapshot withoutOfflineTip = s;
+        withoutOfflineTip.OfflineTipBusy = false;
+
+        Assert.Equal(
+            UiWorkHoldPolicy.Describe(UiWorkKind.TipSlice, withoutOfflineTip),
+            UiWorkHoldPolicy.Describe(UiWorkKind.TipHeal, s));
+    }
+
+    [Fact]
+    public void Tip_heal_runs_while_offline_tips_are_busy()
+    {
+        var s = new UiHoldSnapshot { WindowVisible = true, OfflineTipBusy = true };
+
+        Assert.Null(UiWorkHoldPolicy.Describe(UiWorkKind.TipHeal, s));
+        Assert.Equal("offline-tip", UiWorkHoldPolicy.Describe(UiWorkKind.TipSlice, s));
+    }
+
+    [Fact]
+    public void Tip_heal_shares_the_tip_slice_ceiling()
+    {
+        Assert.Equal(UiWorkHoldPolicy.BudgetFor(UiWorkKind.TipSlice).MaxWait, UiWorkHoldPolicy.BudgetFor(UiWorkKind.TipHeal).MaxWait);
+    }
+
+    [Fact]
+    public void Avatar_batch_gives_up_waiting_at_the_timeline_ceiling()
+    {
+        Assert.Equal(ChatTimelineOpenPriority.TimelineHoldWaitMax, UiWorkHoldPolicy.BudgetFor(UiWorkKind.AvatarBatch).MaxWait);
+    }
+
     [Fact]
     public void Budgets_keep_former_ceilings_and_cap_silent_work()
     {

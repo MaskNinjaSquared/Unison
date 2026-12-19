@@ -6,7 +6,9 @@
 // on health / suspend / resume — handle path goes to IMessageService.
 // =============================================================================
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Unison.Core.Contracts;
@@ -30,22 +32,44 @@ namespace Unison.WhatsAppClient.Messages
                 message => message.IsOffline,
                 message => message.MessageId);
 
+        private static readonly TimeSpan DefaultHandOffDelay = TimeSpan.FromSeconds(2);
+
         private readonly Func<IMessageWireIngress> _resolveMessages;
         private readonly IRuntimeDiagnostics _diagnostics;
         private readonly Action _onMessageApplied;
+        private readonly IIncomingIntakeJournal _intake;
+        private readonly Func<Task> _flushHandedOff;
+        private readonly int _handOffDelayMs;
+        // Held across journal append + queue enqueue, so an empty idle queue proves every
+        // appended sequence has left the pump.
+        private readonly object _intakeGate = new object();
+        private Timer _handOffTimer;
+        private long _handedOffThrough;
 
         private IncomingDecryptedNotifyRequest _current;
         private long _appliedCount;
 
+        /// <param name="intakeJournal">Write-ahead log for queued messages. Optional.</param>
+        /// <param name="flushHandedOff">
+        /// Makes durable whatever the pump has handed on (the pending-incoming journal) before
+        /// the intake records are dropped.
+        /// </param>
+        /// <param name="handOffDelay">Idle time before the intake journal is trimmed.</param>
         public IncomingMessagePump(
             Func<IMessageWireIngress> resolveMessages,
             IRuntimeDiagnostics diagnostics = null,
-            Action onMessageApplied = null)
+            Action onMessageApplied = null,
+            IIncomingIntakeJournal intakeJournal = null,
+            Func<Task> flushHandedOff = null,
+            TimeSpan? handOffDelay = null)
         {
             _resolveMessages = resolveMessages
                 ?? throw new ArgumentNullException(nameof(resolveMessages));
             _diagnostics = diagnostics;
             _onMessageApplied = onMessageApplied;
+            _intake = intakeJournal;
+            _flushHandedOff = flushHandedOff;
+            _handOffDelayMs = (int)(handOffDelay ?? DefaultHandOffDelay).TotalMilliseconds;
         }
 
         public long AppliedCount => Interlocked.Read(ref _appliedCount);
@@ -61,8 +85,152 @@ namespace Unison.WhatsAppClient.Messages
                 return;
             }
 
-            _queue.Enqueue(message);
+            lock (_intakeGate)
+            {
+                AppendIntake(message);
+                _queue.Enqueue(message);
+            }
+
             RestartIfNeeded();
+        }
+
+        /// <summary>
+        /// Puts back what an earlier process journaled but never handed on. Each message goes
+        /// through the pump again as offline replay; the old records are dropped only after
+        /// their new copies are on disk.
+        /// </summary>
+        public async Task ReplayIntakeJournalAsync(
+            Func<IncomingDecryptedNotifyRequest, Task<bool>> isAlreadyStored)
+        {
+            if (_intake == null)
+            {
+                return;
+            }
+
+            try
+            {
+                List<IncomingIntakeRecord> previous = await _intake.LoadPreviousAsync().ConfigureAwait(false);
+                if (previous.Count == 0)
+                {
+                    return;
+                }
+
+                int replayed = 0;
+                foreach (IncomingIntakeRecord record in previous.OrderBy(r => r.Timestamp))
+                {
+                    IncomingDecryptedNotifyRequest request = IncomingIntakeRecordMap.ToReplayRequest(record);
+                    if (request == null ||
+                        (isAlreadyStored != null && await isAlreadyStored(request).ConfigureAwait(false)))
+                    {
+                        continue;
+                    }
+
+                    Enqueue(request);
+                    replayed++;
+                }
+
+                await _intake.FlushAsync().ConfigureAwait(false);
+                await _intake.RemovePreviousAsync().ConfigureAwait(false);
+
+                _diagnostics?.Write(
+                    "messages",
+                    "incoming-intake-replayed",
+                    "replayed=" + replayed + "; skipped=" + (previous.Count - replayed));
+            }
+            catch (Exception ex)
+            {
+                _diagnostics?.RecordException("messages", "incoming-intake-replay-failed", ex);
+            }
+        }
+
+        public Task FlushIntakeJournalAsync() =>
+            _intake == null ? Task.CompletedTask : _intake.FlushAsync();
+
+        private void AppendIntake(IncomingDecryptedNotifyRequest message)
+        {
+            if (_intake == null)
+            {
+                return;
+            }
+
+            try
+            {
+                _intake.Append(IncomingIntakeRecordMap.ToRecord(message));
+            }
+            catch (Exception ex)
+            {
+                // The message still goes into the pump; it is only less durable.
+                _diagnostics?.RecordException(
+                    "messages",
+                    "incoming-intake-append-failed",
+                    ex,
+                    "id=" + (message.MessageId ?? "<none>"));
+            }
+        }
+
+        private void ScheduleHandOff()
+        {
+            if (_intake == null)
+            {
+                return;
+            }
+
+            lock (_intakeGate)
+            {
+                if (_handOffTimer != null)
+                {
+                    return;
+                }
+
+                _handOffTimer = new Timer(
+                    _ => _ = HandOffIdleAsync(),
+                    null,
+                    _handOffDelayMs,
+                    Timeout.Infinite);
+            }
+        }
+
+        private async Task HandOffIdleAsync()
+        {
+            long through;
+            lock (_intakeGate)
+            {
+                _handOffTimer?.Dispose();
+                _handOffTimer = null;
+
+                // Busy again: the drain that empties the queue next schedules another pass.
+                IncomingQueueSnapshot snapshot = _queue.Snapshot();
+                if (snapshot.Running || snapshot.LiveDepth > 0 || snapshot.OfflineDepth > 0)
+                {
+                    return;
+                }
+
+                through = _intake.LastSequence;
+            }
+
+            if (through <= Interlocked.Read(ref _handedOffThrough))
+            {
+                return;
+            }
+
+            try
+            {
+                if (_flushHandedOff != null)
+                {
+                    await _flushHandedOff().ConfigureAwait(false);
+                }
+
+                await _intake.RemoveHandedOffAsync(through).ConfigureAwait(false);
+                Interlocked.Exchange(ref _handedOffThrough, through);
+            }
+            catch (Exception ex)
+            {
+                _diagnostics?.RecordException(
+                    "messages",
+                    "incoming-intake-hand-off-failed",
+                    ex,
+                    "through=" + through);
+            }
         }
 
         public void EnqueueRecoveredDecryptedMessage(
@@ -166,6 +334,7 @@ namespace Unison.WhatsAppClient.Messages
             if (!_queue.TryTakeNext(generation, utcNow, out next))
             {
                 _current = null;
+                ScheduleHandOff();
                 return false;
             }
 

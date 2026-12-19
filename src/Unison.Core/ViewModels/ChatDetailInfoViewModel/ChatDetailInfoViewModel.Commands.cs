@@ -100,7 +100,7 @@ namespace Unison.Core.ViewModels
         private async Task DeleteChatAsync()
         {
             bool deleted = _chatService != null &&
-                await _chatService.ConfirmAndDeleteAsync(_source);
+                await Helpers.Chats.ChatDeletionPrompt.ConfirmAndDeleteAsync(_source, _chatService, _dialogs, _strings);
 
             if (deleted)
             {

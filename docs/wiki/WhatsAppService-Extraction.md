@@ -36,20 +36,20 @@ No behaviour change for users. Prep so later diffs are one cluster, not a 16k-li
 
 | File | Cluster |
 |---|---|
-| `WhatsAppService.cs` | Fields, properties, ctor/`Create`/`Func<>` façades, leftovers (~2.1k lines after Auto batch) |
-| `WhatsAppService.Connection.cs` | Connect / resume / pairing / reconnect / suspend / broker transfer |
+| `WhatsAppService.cs` | Fields, properties, ctor/`Create`/`Func<>` façades, leftovers (whole type ~1.2k lines, four files) |
+| `WhatsAppService.Connection.cs` | Connect / pairing / initialize / ensure / connect gates + public lifecycle entry points (~0.7k lines). Health is `ConnectionHealthHost`; resume + broker reclaim `ConnectionResumeHost`; broker transfer `ConnectionBrokerTransferHost`; suspend/shutdown `ConnectionLifecycleHost`; reconnect port `ReconnectLifecycleOwner` (all WhatsAppClient, DI). Broker reconnect consume is `BrokerReconnectConsumeHost` (UWP, WinRT) |
 | ~~`WhatsAppService.Media.cs`~~ | Removed earlier — media on façades / cache services |
-| `WhatsAppService.StartupPhases.cs` | Quiet-wait / memory-headroom host wiring (`StartupQuietGate`) |
-| `WhatsAppService.Identity.cs` | Canonical JID, alias LID/PN, `IResolvedNameApplyHost`, `ISelfIdentityHealHost` |
+| ~~`WhatsAppService.StartupPhases.cs`~~ | Removed — `StartupQuietWaits` (WhatsAppClient) |
+| `WhatsAppService.Identity.cs` | `ResolveDisplayName` / `GetCanonicalJid` only. Self PN<->LID filing is `SelfIdentityAliases`; label rejection log is `ContactLabelDecisionLog`; account reads are `SelfAccountReader` |
 | ~~`WhatsAppService.AppState.cs`~~ | Removed — `ForgetChatStorageHost` + `AppStateLocalHost` |
-| `WhatsAppService.Persistence.cs` | chats.json debounce, load persisted UI, suspend tail |
-| `WhatsAppService.Receipts.cs` | Receipt nodes → send state; receipt-path group metadata apply via `IGroupService` |
-| `WhatsAppService.IncomingPump.cs` | Thin ports only (~70 lines): placeholder resend, bound mutation, offline-replay host — queue/drain on DI `IncomingMessagePump` |
-| `WhatsAppService.HostAdapters.cs` | `IPostReplayMaintenanceHost`, `IBackgroundResolutionGate`, `IPostSyncMaintenanceIoHost`, `IPostMessageEnrichmentHost`, wire-owner accessors |
-| `WhatsAppService.SessionFlagsHost.cs` | Resume flag getters over `ConnectionSessionFlags` (no policy) |
-| `WhatsAppService.HistoryHosts.cs` | `IHistoryHydrationBackfillHost` + `ISqliteHistoryQuietFinalizeHost` |
-| `WhatsAppService.OutgoingHost.cs` | Explicit `IOutgoingMessageHost`: the caches and socket the send flows on `MessageFacade` reach (3.4) |
-| `ConnectionHealthSocketHost.cs` | Health-monitor socket adapter (Phase D) on the socket slot + `IConnectionHealthOwnerPort` |
+| ~~`WhatsAppService.Persistence.cs`~~ | Removed — forwards had no callers; `IStartupUiHost` is `StartupMaintenanceHost` |
+| ~~`WhatsAppService.Receipts.cs`~~ | Removed — `IOutgoingReceiptHost` is the UWP `OutgoingReceiptHost` (DI) |
+| ~~`WhatsAppService.IncomingPump.cs`~~ | Removed — `PlaceholderResendSocketOwner`, `UiBoundMutationGate` (UWP, needs the dispatcher), `OfflineReplayHostOwner` |
+| ~~`WhatsAppService.HostAdapters.cs`~~ | Removed — post-sync I/O is `PostSyncMaintenanceIo`; socket events go through the DI `SocketEventHandlerWiring` over the wire owners |
+| ~~`WhatsAppService.SessionFlagsHost.cs`~~ | Removed — resume lives on `ConnectionResumeHost`; the force-fresh latch is on `ConnectionSessionFlags` |
+| ~~`WhatsAppService.HistoryHosts.cs`~~ | Removed — `HistoryCatchUpHostPortOwner`, `SoftReconnectHostOwner` |
+| ~~`WhatsAppService.OutgoingHost.cs`~~ | Removed — `OutgoingMessageOwner` (WhatsAppClient) |
+| ~~`ConnectionHealthSocketHost.cs`~~ | Moved to WhatsAppClient (`Helpers/Connection`); `IConnectionHealthOwnerPort` is in `Abstractions` |
 | `CurrentSocketHealthHost.cs` | On-demand socket health probe host over socket slot + flags |
 | ~~`ReconnectHostAdapter.cs` + `IReconnectLifecyclePort.cs`~~ | Moved to WhatsAppClient as `ReconnectHost` (`Helpers/Connection`) + `Abstractions/IReconnectLifecyclePort.cs` |
 
@@ -176,9 +176,30 @@ see [Netstandard WhatsApp client — Product policy / coordinators](Netstandard-
 when the host shrinks to connection-only (Phase D).
 
 **Cheaper-model safe on this page:** extract another **Owner** only when a host interface
-already exists, the wiki lists it as a next step, and the path is **not** the incoming pump
-or auto-reconnect / health timers. Those two stay until Opus + on-device + explicit ask.
+already exists and the wiki lists it as a next step. Health, resume / broker reclaim, broker
+transfer / consume, suspend / shutdown and the reconnect port already left the host (see the
+slice below); changing their behaviour still needs Opus + on-device + explicit ask.
 Full agent boundary table: [Netstandard WhatsApp client — Agent execution boundaries](Netstandard-WhatsApp-Client#agent-execution-boundaries-opus-vs-cheaper-models).
+
+### Recent slice (connection ports out of the host)
+
+One commit each, revertable on its own, in this order:
+
+1. `ConnectionHealthHost` (WhatsAppClient) — health monitor start/stop, silent FULL_HISTORY chain arm/disarm, loop bodies, `IConnectionHealthOwnerPort`. The host no longer holds `SyncProductPolicy` or `IUsyncGate`.
+2. `BrokerReconnectConsumeHost` (UWP, `SocketActivityInformation` is WinRT) — lease, ownership snapshot, broker socket + Noise teardown.
+3. `ConnectionBrokerTransferHost` — `IConnectionBrokerTransferHost`. Still answers true only when the socket reports ownership moved.
+4. `ConnectionLifecycleHost` — suspend / shutdown, pump drain / reset, persist tail budget. Force-fresh-on-resume latch moved into `ConnectionSessionFlags`.
+5. `ConnectionResumeHost` — resume, broker reclaim, consume (through a delegate to the UWP host). The host no longer holds `IncomingMessagePump`.
+6. `ReconnectLifecycleOwner` — `IReconnectLifecyclePort` for `ReconnectHost`. Initialize / connect / pairing stage 2 stay host entry points behind lazy delegates.
+
+All build-verified; the only new unit test is the flags latch. Smoke on device: cold start, QR pairing, background → broker transfer → resume reclaim, suspend / resume, network drop → auto-reconnect, 515 pairing stage 2.
+
+### Recent slice (host diet — 20 steps after `PostSyncMaintenanceIo`)
+
+- Owners in WhatsAppClient: `SelfIdentityHealOwner`, `ResolvedNameApplyOwner`, `StartupQuietWaits`, `BackgroundResolutionGateOwner`, `SendDiagnosticsCounters`, `OutgoingMessageOwner`, `RuntimeSnapshotOwner`, `ConversationResyncOwner`, `PostSyncMaintenanceIo`, `SelfAccountReader`, `SelfIdentityAliases`, `ContactLabelDecisionLog`, `PlaceholderResendSocketOwner`, `OfflineReplayHostOwner`. Persistence: `CatalogStoreWarmup`. UWP: `UiBoundMutationGate`, `WebPSnapshotFields`.
+- `UwpConnectionSocketSessionFactory` no longer needs the client: retry lookup is the DI `PersistedMessageLookup`, remote façades come through `SocketRemoteFacades` (lazy `Func`s), events through `SocketEventHandlerWiring`. `ConnectionSocketSessionRequest.WireOwner` is gone.
+- Ctor diet: unused deps removed (avatar fetcher, media cache, catch-up continuation, initial-sync state, coordinators, pending queue, list-paint gate, stores, live persist, history store, active chat, sync status). Window flag from injected `IAppVisibility` (no `App.Services` locator).
+- Untested owners (heavy host deps; build-verified only, smoke on device): `BackgroundResolutionGateOwner`, `OutgoingMessageOwner`, `RuntimeSnapshotOwner`, `ConversationResyncOwner`, `PostSyncMaintenanceIo`, `OfflineReplayHostOwner`, `SocketEventHandlerWiring`, `HistoryCatchUpHostPortOwner`, `SoftReconnectHostOwner`.
 
 ### Recent slice (Auto batch 2 — Build 33 host hygiene)
 
@@ -198,7 +219,7 @@ Full agent boundary table: [Netstandard WhatsApp client — Agent execution boun
 
 - `IncomingMessagePump` is a DI singleton (`IIncomingMessageEnqueueHost` + `IIncomingPumpControl`); the client no longer implements enqueue.
 - `IHistoryOnDemandSocket` → `BridgeHistoryOnDemandSocket` (HistoryFacade); client dispatch uses `SocketOwnedHistoryOnDemand`.
-- `ISocketAliasRegistrar` → `BridgeSocketAliasRegistrar`; auth heal is `ISelfIdentityHealHost` on the client.
+- `ISocketAliasRegistrar` → `BridgeSocketAliasRegistrar`; auth heal is `ISelfIdentityHealHost` → `SelfIdentityHealOwner` (WhatsAppClient, over the auth slot + `JidAliasTable` + `PersistAuthState`).
 - Catalogue debounce Timer lives in `ChatCatalogDebounceTimer` (not Persistence fields).
 - Pin/reaction durable writes use `ILiveMessagePersist` / shared `LiveMessagePersist`; `ChatMessageCache.TryApplyPinFields` owns pin field writes.
 - MessageFacade initial-sync probe reads `UwpSessionProvider.Socket`, not `WhatsAppService` directly (cuts one Create/DI cycle through the god client).
@@ -237,7 +258,8 @@ hold-flag reset are `PublishInitialSyncProgressOwner` /
 `ResetFirstSyncListHoldFlagsOwner`. Catch-up banner begin+end is
 `HistoryCatchUpBannerOwner`. Socket invalidate is `InvalidateCurrentSocketOwner`.
 Server unlink notice is `NotifyServerLogoutOwner`. Hard session wipe is `ClearSessionOwner`
-(+ `RaiseSessionClearedOwner` for the UI/history notify step). QR and auth-state
+(+ `RaiseSessionClearedOwner` for the UI/history notify step); its disk / OS steps go
+through `ISessionStorageWipe` (UWP `UwpSessionStorageWipe`, DI). QR and auth-state
 socket wire are `QrCodeWireOwner` / `AuthStateWireOwner`; session-initialized /
 stream-error / connection-update wire are `SessionInitializedOwner` /
 `SocketErrorOwner` / `ConnectionUpdateOwner`; remaining inbound wire /
@@ -449,8 +471,8 @@ write is skipped, while documents, posters and transcodes are things we produced
 
 Two follow-ups, both real:
 
-- The same folder boilerplate is still duplicated in `OggOpusToWavConverter` and
-  `OggOpusHandlerService`. They should take `IMediaCache`. Left out of 3.3a deliberately — the audio
+- The same folder boilerplate is still duplicated in `OggOpusHandlerService` (the uncompiled
+  `OggOpusToWavConverter` copy is deleted). It should take `IMediaCache`. Left out of 3.3a deliberately — the audio
   path is the fragile one on Mobile and deserves its own change.
 - `HistoryThumbnailMaterializer` reads the folder path and the URI from `MediaCacheService`
   (`LocalFolderPath`, `UriFor`) but keeps writing with `System.IO`. It does **not** take
@@ -566,9 +588,8 @@ Two traps worth recording, because both fail silently rather than loudly:
 
 **3.8's premise no longer holds.** The step was written as "each applier goes to the façade of that
 fact, and `AppStateSyncService` talks to façades rather than the concrete client". The second half
-cannot be done: `AppStateSyncService.cs` is **not in the csproj**, exactly like `SocketClient.cs`. It
-takes a `SocketClient` in its constructor, nothing builds it, and the only reference left to it is a
-comment. Repointing it would be a day spent on a file the compiler never sees.
+cannot be done: `AppStateSyncService.cs` was **not in the csproj**, exactly like `SocketClient.cs`, and
+both are now deleted. It took a `SocketClient` in its constructor and nothing built it.
 
 The live path replaced it and is already inside the client — `SocketBridge` calls back in:
 
@@ -1670,7 +1691,7 @@ list rows; remote subject / contact / account-contact paths call it. Startup
 `NormalizePersistedChatNamesAsync` and catch-up / self-name
 `ApplyResolvedNamesToChatListAsync` are on `IContactService` over `ChatNameRefresh`.
 `ContactFacade` owns the `Applied` subscription (`DisplayNamesUpdated` + diagnostics).
-`IResolvedNameApplyHost` is auth/sidebar write (`WriteSelfDisplayName`) plus identity reads;
+`IResolvedNameApplyHost` is auth/sidebar write (`WriteSelfDisplayName`) plus identity reads, owned by `ResolvedNameApplyOwner` (WhatsAppClient) over the auth slot, `SelfProfileState` and `ISelfMarkerNaming`;
 capture policy is `ContactFacade.CaptureSelfPushName`. The client no longer holds
 `ChatNameRefresh` or `StoredChatPreviewRefresh` (post-replay memory tip repair goes through
 `IChatService.ReconcileChatListFromStoredAsync` / `RefreshAllChatPreviewsFromStoredAsync`).
@@ -1714,6 +1735,19 @@ host and still attaches the client for events and the rest of lifecycle.
 
 **Done when:** `.Connection.cs` + a small main file; no façade needs send/history/avatar/group/list methods on the client; leftover `IWhatsAppSocket` drop is [Migration](Migration) item 9, after this.
 
+**Done: the host left UWP.** `WhatsAppService` is now `ConnectionHost` in
+`Unison.WhatsAppClient/Connection` (`ConnectionHost.cs`, `.Connection.cs`, `.CtorWiring.cs`,
+`.Identity.cs`), with `ConnectionHostDependencies` beside it and `CurrentSocketHealthHost` in
+`Helpers/Connection`. Move-only: timers, pump and broker paths are unchanged. The UWP bits it
+used became ports: `IDispatcher` (was `AttachedUiDispatcher`), required `IAppMemoryInfo`,
+`IReconnectRequiredToast` (`BackgroundReconnectRequiredToast` over the background presenter) and
+`IPairingTraceSink` (`SessionLoggerPairingTrace` over `SessionLogger`). The verbose switch and the
+protocol log sink stay on UWP as `VerboseLog.Write` / `VerboseLog.InitializeLoggingSettings`; the
+host logs through `ProtocolRuntimeLog`. `App.ConfigureServices` news `ConnectionHost` directly
+(no static `Create`). Log tags still read `[WhatsAppService]` so existing log greps keep working.
+
+**Done: `IWhatsAppSocket` dropped** ([Migration](Migration) item 9). The slot holds `IWireConnection`; every other reader names one slice (`IMessageWireSocket`, `IGroupWireSocket`, `IChatAccountSocket`, `IChannelWireSocket`, `IHistoryWireSocket`, `IContactWireSocket`, `IAvatarSocket`).
+
 ---
 
 ## Risks (do not skip)
@@ -1721,7 +1755,7 @@ host and still attaches the client for events and the rest of lifecycle.
 1. **UI-thread mutations of `Chats`.** Off-thread `ObservableCollection` writes crash the list. Use `IChatStateStore` APIs that marshal.
 2. **`GetCanonicalJid` everywhere.** Wrapper first (phase 1), table move later (3.7).
 3. **Do not register** resurrected `MessageService` / `ContactService` / `ConnectionService` / `ProfileService` under `Services/WhatsApp/` — deleted on purpose; live types are `*Facade`.
-4. **Broker transfer** is wired on `SocketBridge` (warm transfer and reclaim; no cold restore). Unrelated to this extraction; see [Background broker](Background-Broker).
+4. **Broker transfer** is wired on `SocketBridge` (warm transfer and reclaim; cold restore opt-in). Unrelated to this extraction; see [Background broker](Background-Broker).
 
 ---
 

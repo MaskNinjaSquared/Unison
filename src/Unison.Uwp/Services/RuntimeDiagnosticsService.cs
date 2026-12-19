@@ -11,6 +11,7 @@ using Unison.Core.Constants;
 using Unison.Core.Contracts;
 using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Helpers.Connection;
+using Unison.Core.Helpers.Diagnostics;
 using Unison.Core.Models;
 using Unison.Uwp.Helpers;
 using Unison.Uwp.Transport;
@@ -61,6 +62,7 @@ namespace Unison.Uwp.Services
         private int _flushRequested;
         private int _droppedLineCount;
         private long _uiHoldTimeoutCount;
+        private readonly LifecycleBaseline _baseline = new LifecycleBaseline();
         private string _lastHealthFingerprint;
         private IRuntimeSnapshotSource _snapshotSource;
         private Func<CallRuntimeDiagnostics> _callDiagnosticsSource;
@@ -134,6 +136,10 @@ namespace Unison.Uwp.Services
                 {
                     Interlocked.Increment(ref _uiHoldTimeoutCount);
                 }
+
+                // Same Phase source as the health dump's Active call block.
+                _baseline.SetCallActive(IsCallActiveForBaseline());
+                _baseline.Observe(category, eventName, details, DateTime.UtcNow);
 
                 string line = string.Format(
                     "{0:O}|run={1}|tid={2}|{3}|{4}|{5}",
@@ -235,6 +241,7 @@ namespace Unison.Uwp.Services
 
                 RuntimeDiagnosticsSnapshot snapshot = source.CaptureRuntimeSnapshot();
                 snapshot.UiHoldTimeoutCount = UiHoldTimeoutCount;
+                snapshot.LifecycleBaseline = _baseline.ToDisplayLines();
                 ApplyCallDiagnostics(snapshot);
                 return ApplyWaWebClientVersion(snapshot);
             }
@@ -446,6 +453,34 @@ namespace Unison.Uwp.Services
             sb.AppendLine("=== RECENT IN-MEMORY EVENTS ===");
             sb.AppendLine(GetRecentText());
             return sb.ToString();
+        }
+
+        private bool IsCallActiveForBaseline()
+        {
+            Func<CallRuntimeDiagnostics> source = _callDiagnosticsSource;
+            if (source == null)
+            {
+                return false;
+            }
+
+            CallRuntimeDiagnostics call;
+            try
+            {
+                call = source();
+            }
+            catch
+            {
+                return false;
+            }
+
+            if (call == null || string.IsNullOrWhiteSpace(call.CallId))
+            {
+                return false;
+            }
+
+            string phase = call.Phase;
+            return !string.IsNullOrWhiteSpace(phase) &&
+                   !string.Equals(phase, "Ended", StringComparison.Ordinal);
         }
 
         private void ApplyCallDiagnostics(RuntimeDiagnosticsSnapshot snapshot)

@@ -181,15 +181,31 @@ namespace Unison.Core.Helpers
             return tokenStart + label.Length + 1;
         }
 
-        public OutgoingTextMentions GetMessage()
+        /// <summary>
+        /// Builds the outgoing payload. When <paramref name="markupWithMarkers"/> parses to the
+        /// same display text as the field, mention spans are rewritten inside that markup so
+        /// <c>*bold*</c> survives send; otherwise the plain field text is used.
+        /// </summary>
+        public OutgoingTextMentions GetMessage(string markupWithMarkers = null)
         {
             string wire = _text;
+            int[] displayToSource = null;
+            if (!string.IsNullOrEmpty(markupWithMarkers))
+            {
+                WhatsAppInlineMarkupResult parsed = WhatsAppInlineMarkup.Parse(markupWithMarkers);
+                if (string.Equals(parsed.DisplayText, _text, StringComparison.Ordinal))
+                {
+                    wire = markupWithMarkers;
+                    displayToSource = parsed.DisplayToSource;
+                }
+            }
+
             var mentions = new List<string>();
             bool mentionAll = false;
             for (int i = _spans.Count - 1; i >= 0; i--)
             {
                 Span span = _spans[i];
-                if (span.Start < 0 || span.End > wire.Length)
+                if (span.Start < 0 || span.End > _text.Length)
                 {
                     continue;
                 }
@@ -206,7 +222,28 @@ namespace Unison.Core.Helpers
                     continue;
                 }
 
-                wire = wire.Substring(0, span.Start) + "@" + digits + wire.Substring(span.End);
+                int replaceStart;
+                int replaceEnd;
+                if (displayToSource != null &&
+                    span.Start < displayToSource.Length &&
+                    span.End > 0 &&
+                    span.End - 1 < displayToSource.Length)
+                {
+                    replaceStart = displayToSource[span.Start];
+                    replaceEnd = displayToSource[span.End - 1] + 1;
+                }
+                else
+                {
+                    replaceStart = span.Start;
+                    replaceEnd = span.End;
+                }
+
+                if (replaceStart < 0 || replaceEnd > wire.Length || replaceStart > replaceEnd)
+                {
+                    continue;
+                }
+
+                wire = wire.Substring(0, replaceStart) + "@" + digits + wire.Substring(replaceEnd);
                 mentions.Insert(0, span.Jid);
             }
 

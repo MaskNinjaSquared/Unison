@@ -25,6 +25,7 @@ namespace Unison.WhatsAppClient.Helpers
         private readonly IIsCurrentSocketHealthyHost _currentSocketHealth;
         private readonly ConnectionEventHub _events;
         private readonly IRuntimeDiagnostics _diagnostics;
+        private readonly INetworkAccess _network;
 
         /// <param name="resolveLifecycle">
         /// Lazy: the connection owner itself takes this host's coordinator in its ctor.
@@ -35,7 +36,8 @@ namespace Unison.WhatsAppClient.Helpers
             ConnectionSlot<AuthState> authSlot,
             IIsCurrentSocketHealthyHost currentSocketHealth,
             ConnectionEventHub events,
-            IRuntimeDiagnostics diagnostics)
+            IRuntimeDiagnostics diagnostics,
+            INetworkAccess network)
         {
             _resolveLifecycle = resolveLifecycle ?? throw new ArgumentNullException(nameof(resolveLifecycle));
             _flags = flags ?? throw new ArgumentNullException(nameof(flags));
@@ -43,7 +45,9 @@ namespace Unison.WhatsAppClient.Helpers
             _currentSocketHealth = currentSocketHealth ?? throw new ArgumentNullException(nameof(currentSocketHealth));
             _events = events ?? throw new ArgumentNullException(nameof(events));
             _diagnostics = diagnostics ?? throw new ArgumentNullException(nameof(diagnostics));
+            _network = network ?? throw new ArgumentNullException(nameof(network));
             Coordinator = new SoftReconnectCoordinator(this);
+            _network.InternetBecameAvailable += OnInternetBecameAvailable;
         }
 
         public SoftReconnectCoordinator Coordinator { get; }
@@ -102,6 +106,9 @@ namespace Unison.WhatsAppClient.Helpers
         TimeSpan IAutoReconnectLoopHost.ReconnectDelayForAttempt(int attempt) =>
             ConnectionHealthPolicy.ReconnectDelay(attempt);
 
+        Task IAutoReconnectLoopHost.DelayForReconnectAsync(TimeSpan delay) =>
+            Coordinator.DelayBackoffAsync(delay);
+
         void IAutoReconnectLoopHost.PublishReconnectingStatus() =>
             Lifecycle.PublishReconnectingStatus();
 
@@ -134,5 +141,8 @@ namespace Unison.WhatsAppClient.Helpers
 
         void ITryStartPairingStage2ReconnectHost.FireAndForgetPairingStage2Reconnect() =>
             Lifecycle.FireAndForgetPairingStage2Reconnect();
+
+        private void OnInternetBecameAvailable(object sender, EventArgs e) =>
+            Coordinator.NotifyNetworkAvailable();
     }
 }

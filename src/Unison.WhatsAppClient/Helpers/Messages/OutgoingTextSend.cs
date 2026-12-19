@@ -3,12 +3,13 @@
 //
 // Sending a text, start to finish: the bubble goes on screen and into the
 // outbox before the transport is touched, then one bounded reconnect-and-retry
-// with the same id, then the bubble is settled as sent or failed and queued for
-// the normal flush. A send never throws for a transport problem; the failure is
-// the bubble's status. The I/O boundary returns ChatMessageDto; the timeline
-// still holds Core ChatMessage until a later Phase E cut.
+// with the same id. A refused message settles failed; a socket/transport miss
+// stays pending for the reconnect drain. A send never throws for a transport
+// problem. The I/O boundary returns ChatMessageDto; the timeline still holds
+// Core ChatMessage until a later Phase E cut.
 // =============================================================================
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Unison.Baileys.Crypto;
 using Unison.Core.Contracts;
@@ -103,8 +104,82 @@ namespace Unison.WhatsAppClient.Helpers
             _notifyChatChanged(chatJid);
             await _host.PersistLiveAsync(chatJid, bubble);
 
-            Exception failure = await SendWithRetryAsync(chatJid, request, quote, messageId);
-            if (failure == null)
+            await SettleAfterTransportAsync(
+                chatJid,
+                bubble,
+                await SendWithRetryAsync(
+                    chatJid,
+                    request.Text,
+                    request.Mentions,
+                    request.MentionAll,
+                    quote,
+                    request.MarkAsForwarded,
+                    request.ForwardingScore,
+                    messageId));
+            return ChatMessageDtoMapper.FromBubble(bubble);
+        }
+
+        /// <summary>
+        /// Re-attempts a bubble that stayed pending after a soft transport miss.
+        /// Does not mint a new id or re-accept the timeline row.
+        /// </summary>
+        public async Task<ChatMessageDto> RetryPendingAsync(string chatJid, ChatMessage bubble)
+        {
+            if (bubble == null)
+            {
+                throw new ArgumentNullException(nameof(bubble));
+            }
+
+            if (string.IsNullOrWhiteSpace(chatJid))
+            {
+                throw new ArgumentException("A destination JID is required", nameof(chatJid));
+            }
+
+            if (string.IsNullOrWhiteSpace(bubble.Id))
+            {
+                throw new ArgumentException("Pending bubble needs an id", nameof(bubble));
+            }
+
+            string text = bubble.Content;
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                throw new ArgumentException("Pending bubble has no text", nameof(bubble));
+            }
+
+            string canonical = _jids.GetCanonicalJid(JidHelper.Normalize(chatJid));
+            OutgoingQuote quote = null;
+            if (!string.IsNullOrWhiteSpace(bubble.QuotedMessageId) ||
+                !string.IsNullOrWhiteSpace(bubble.QuotedText))
+            {
+                quote = new OutgoingQuote
+                {
+                    MessageId = bubble.QuotedMessageId,
+                    ParticipantJid = bubble.QuotedParticipantJid,
+                    Text = bubble.QuotedText
+                };
+            }
+
+            await SettleAfterTransportAsync(
+                canonical,
+                bubble,
+                await SendWithRetryAsync(
+                    canonical,
+                    text,
+                    bubble.MentionedJids,
+                    mentionAll: false,
+                    quote,
+                    markAsForwarded: bubble.IsForwarded,
+                    forwardingScore: 0,
+                    bubble.Id));
+            return ChatMessageDtoMapper.FromBubble(bubble);
+        }
+
+        private async Task SettleAfterTransportAsync(
+            string chatJid,
+            ChatMessage bubble,
+            SendRetryResult result)
+        {
+            if (result.Failure == null)
             {
                 if (OutgoingSendSettlement.ShouldPromoteAfterTransportAccept(bubble.Status))
                 {
@@ -113,40 +188,49 @@ namespace Unison.WhatsAppClient.Helpers
                         _jids.IsSelfLinked(chatJid));
                 }
 
-                _host.RecordSendSuccess(messageId);
+                _host.RecordSendSuccess(bubble.Id);
+            }
+            else if (OutgoingSendSettlement.ShouldMarkFailed(result.LastOutcome))
+            {
+                bubble.Status = ChatMessage.StatusFailed;
+                _host.RecordSendFailure(bubble.Id, result.Failure);
+                _host.ReportError(result.Failure);
             }
             else
             {
-                bubble.Status = ChatMessage.StatusFailed;
-                _host.RecordSendFailure(messageId, failure);
-                _host.ReportError(failure);
+                bubble.Status = ChatMessage.StatusPending;
+                _host.RecordSendParked(bubble.Id, result.Failure);
             }
 
             await _host.PersistLiveAsync(chatJid, bubble);
             _host.QueueForPersist(chatJid, bubble);
             _notifyChatChanged(chatJid);
-            return ChatMessageDtoMapper.FromBubble(bubble);
         }
 
-        /// <summary>Null when the server took the message; otherwise the last error seen.</summary>
-        private async Task<Exception> SendWithRetryAsync(
+        /// <summary>Null failure when the server took the message.</summary>
+        private async Task<SendRetryResult> SendWithRetryAsync(
             string chatJid,
-            SendTextRequest request,
+            string text,
+            IList<string> mentions,
+            bool mentionAll,
             OutgoingQuote quote,
+            bool markAsForwarded,
+            uint forwardingScore,
             string messageId)
         {
             Exception lastError = null;
+            OutgoingSendAttemptOutcome lastOutcome = OutgoingSendAttemptOutcome.SocketNotReady;
             for (int attempt = 1; attempt <= OutgoingTextSendRetry.MaxAttempts; attempt++)
             {
                 OutgoingSendAttempt result = await _host.TrySendTextOnceAsync(new OutgoingTextAttempt
                 {
                     ChatJid = chatJid,
-                    Text = request.Text,
-                    Mentions = request.Mentions,
-                    MentionAll = request.MentionAll,
+                    Text = text,
+                    Mentions = mentions,
+                    MentionAll = mentionAll,
                     Quote = quote,
-                    MarkAsForwarded = request.MarkAsForwarded,
-                    ForwardingScore = request.ForwardingScore,
+                    MarkAsForwarded = markAsForwarded,
+                    ForwardingScore = forwardingScore,
                     MessageId = messageId,
                     Attempt = attempt,
                     ConnectTimeout = OutgoingTextSendRetry.ConnectTimeout(attempt),
@@ -155,9 +239,10 @@ namespace Unison.WhatsAppClient.Helpers
 
                 if (result.Outcome == OutgoingSendAttemptOutcome.Accepted)
                 {
-                    return null;
+                    return SendRetryResult.Accepted();
                 }
 
+                lastOutcome = result.Outcome;
                 lastError = result.Error ?? lastError;
                 OutgoingTextSendStep step = OutgoingTextSendRetry.After(attempt, result.Outcome);
                 if (step.InvalidateSocket)
@@ -173,7 +258,27 @@ namespace Unison.WhatsAppClient.Helpers
                 await _delay(step.RetryDelay);
             }
 
-            return lastError ?? new InvalidOperationException("Unable to send the message");
+            return SendRetryResult.Failed(
+                lastError ?? new InvalidOperationException("Unable to send the message"),
+                lastOutcome);
+        }
+
+        private sealed class SendRetryResult
+        {
+            public Exception Failure { get; private set; }
+
+            public OutgoingSendAttemptOutcome LastOutcome { get; private set; }
+
+            public static SendRetryResult Accepted() => new SendRetryResult();
+
+            public static SendRetryResult Failed(Exception failure, OutgoingSendAttemptOutcome lastOutcome)
+            {
+                return new SendRetryResult
+                {
+                    Failure = failure,
+                    LastOutcome = lastOutcome
+                };
+            }
         }
 
         private static string NewRandomMessageId()

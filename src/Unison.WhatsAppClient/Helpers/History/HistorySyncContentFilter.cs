@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Proto;
 using Unison.Core.Helpers;
 using Unison.Core.Models;
@@ -59,9 +60,11 @@ namespace Unison.WhatsAppClient.Helpers
 
             WebMessageInfo newest = null;
             ulong newestTs = 0;
-            foreach (var hist in conv.Messages)
+            IEnumerable<WebMessageInfo> candidates = conv.Messages
+                .Select(hist => hist?.Message)
+                .Concat(HistoryEditStandIn.Build(conv));
+            foreach (var info in candidates)
             {
-                var info = hist?.Message;
                 if (info == null)
                 {
                     continue;
@@ -469,7 +472,8 @@ namespace Unison.WhatsAppClient.Helpers
 
         /// <summary>
         /// Legacy: <c>if (string.IsNullOrEmpty(content)) continue</c> after render extract —
-        /// media kinds keep an empty caption.
+        /// media kinds keep an empty caption. A bare location pin is empty once its marker is
+        /// stripped, and is still a message.
         /// </summary>
         public static bool HasRenderableContent(string text, ChatPreviewKind kind)
         {
@@ -478,7 +482,8 @@ namespace Unison.WhatsAppClient.Helpers
                 kind == ChatPreviewKind.Gif ||
                 kind == ChatPreviewKind.Sticker ||
                 kind == ChatPreviewKind.Voice ||
-                kind == ChatPreviewKind.Document)
+                kind == ChatPreviewKind.Document ||
+                kind == ChatPreviewKind.Location)
             {
                 return true;
             }

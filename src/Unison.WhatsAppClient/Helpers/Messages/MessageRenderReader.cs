@@ -32,6 +32,19 @@ namespace Unison.WhatsAppClient.Helpers
         public string ContactJid { get; set; }
         public string ContactPhoneDigits { get; set; }
 
+        /// <summary>A pinned point or a live location share.</summary>
+        public bool IsLocation { get; set; }
+
+        public double LocationLatitude { get; set; }
+
+        public double LocationLongitude { get; set; }
+
+        public bool HasLocationCoordinates { get; set; }
+
+        public string LocationName { get; set; }
+
+        public string LocationAddress { get; set; }
+
         // Filled in by the caller from the envelope's context info, which needs name resolution.
         public string QuotedText { get; set; }
         public string QuotedSenderName { get; set; }
@@ -47,6 +60,7 @@ namespace Unison.WhatsAppClient.Helpers
                 if (IsVideo) return ChatPreviewKind.Video;
                 if (IsDocument) return ChatPreviewKind.Document;
                 if (IsContact) return ChatPreviewKind.Contact;
+                if (IsLocation) return ChatPreviewKind.Location;
                 if (IsVoice || IsAudio) return ChatPreviewKind.Voice;
                 return ChatPreviewKind.Text;
             }
@@ -224,10 +238,35 @@ namespace Unison.WhatsAppClient.Helpers
                 return new MessageRenderInfo { Content = "[Contacts]" };
             }
 
-            // Live location is its own field, not a LocationMessage that happens to move.
-            if (unwrapped.LocationMessage != null || unwrapped.LiveLocationMessage != null)
+            if (unwrapped.LocationMessage != null)
             {
-                return new MessageRenderInfo { Content = "[Location]" };
+                var loc = unwrapped.LocationMessage;
+                return new MessageRenderInfo
+                {
+                    Content = MediaPreviewTag.ForLocation(loc.Name, loc.Address),
+                    IsLocation = true,
+                    LocationLatitude = loc.DegreesLatitude,
+                    LocationLongitude = loc.DegreesLongitude,
+                    HasLocationCoordinates = loc.HasDegreesLatitude || loc.HasDegreesLongitude,
+                    LocationName = loc.Name,
+                    LocationAddress = loc.Address
+                };
+            }
+
+            // Live location is its own field, not a LocationMessage that happens to move. It has
+            // no name or address; the sender's caption is the only label it carries.
+            if (unwrapped.LiveLocationMessage != null)
+            {
+                var live = unwrapped.LiveLocationMessage;
+                return new MessageRenderInfo
+                {
+                    Content = MediaPreviewTag.ForLocation(live.Caption, null),
+                    IsLocation = true,
+                    LocationLatitude = live.DegreesLatitude,
+                    LocationLongitude = live.DegreesLongitude,
+                    HasLocationCoordinates = live.HasDegreesLatitude || live.HasDegreesLongitude,
+                    LocationName = live.Caption
+                };
             }
 
             if (unwrapped.CallLogMesssage != null)
@@ -354,6 +393,12 @@ namespace Unison.WhatsAppClient.Helpers
 
             // The delete, applied as an update to the message it names.
             if ((int)protocol.Type == 0)
+            {
+                return true;
+            }
+
+            // An edit is applied to the message it names (IncomingMessageEdit), never rendered.
+            if (protocol.Type == Proto.Message.Types.ProtocolMessage.Types.Type.MessageEdit)
             {
                 return true;
             }

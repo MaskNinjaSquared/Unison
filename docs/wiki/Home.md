@@ -19,7 +19,7 @@ Day-to-day chat on a linked session:
 - Localized UI (nine shipped languages plus System)
 - Settings clock: 12-hour (AM/PM) or 24-hour after device time-zone conversion (UTC in storage)
 
-The **Unison.Socket** stack (Baileys **7.0.0-rc14**) is now the foundation for WhatsApp communication. `WhatsAppService` is still the compatibility client; shrinking it to connection-only is [WhatsAppService extraction](WhatsAppService-Extraction) (phase 0 done: dead code + partials).
+The **Unison.Socket** stack (Baileys **7.0.0-rc14**) is now the foundation for WhatsApp communication. The former `WhatsAppService` is now `ConnectionHost` (`Unison.WhatsAppClient/Connection`), connection-only: wire owners are DI singletons and UI reaches it through façades ([WhatsAppService extraction](WhatsAppService-Extraction)).
 
 ## Wiki map
 
@@ -29,13 +29,15 @@ The **Unison.Socket** stack (Baileys **7.0.0-rc14**) is now the foundation for W
 | [Socket stack](Socket-Stack) | `Unison.Socket`, Baileys, use cases, protocol |
 | [Application layer](Application-Layer) | Core, UWP facades, DI, ViewModels |
 | [Background broker](Background-Broker) | Out-of-process socket, journal, toasts |
+| [Background toast + cache spike](Background-Toast-Cache-Spike) | Spike A/B coalesce + summary; C1 TimeTrigger pending → foreground catch-up (C2 = silent BG login later) |
 | [UI and shell](UI-and-Shell) | Navigation, themes, i18n, chat surface |
 | [Coding standards](Coding-Standards) | Spec: MVVM, DI, folders, façades — how to write new code |
 | [UI work scheduling](Ui-Work-Scheduling) | Waits behind chat open / offline tips (`IUiWorkHolds`) and storm coalescing |
+| [Lifecycle baseline](Lifecycle-Baseline) | How to capture startup / chat-open / list numbers, current baseline, ordered next tasks |
 | [Adding languages](Adding-Languages) | Tutorial: new `.resw` pack, package registration, `AppLanguage` enum |
 | [Migration](Migration) | What moved, what is still legacy (history SQLite, broker, SocketClient) |
 | [WhatsAppService extraction](WhatsAppService-Extraction) | Phase 0 done; plan to move the client into façades |
-| [Netstandard WhatsApp client](Netstandard-WhatsApp-Client) | Destination: portable Application layer over Socket; UWP host injects ports; Phase E = client-owned I/O envelopes (closed at mutations; no csproj flip) |
+| [Netstandard WhatsApp client](Netstandard-WhatsApp-Client) | Destination: portable Application layer over Socket; UWP host injects ports; Phase E = client-owned I/O envelopes plus the `Unison.Domain` split (client no longer references Core; bubble/chat-row redesign not scheduled) |
 | [VoIP](Voip) | Call package (Unison.Voip): meowcaller SOT, audio/UDP ports, reject/terminate; engine scaffold |
 | [Changelog](Changelog) | Newest → oldest product and architecture notes |
 
@@ -44,9 +46,11 @@ The **Unison.Socket** stack (Baileys **7.0.0-rc14**) is now the foundation for W
 ```
 Unison.slnx
 ├── src/Unison.Uwp            UWP app, views, DI adapters, SocketBridge
-├── src/Unison.Core           Contracts, models, ViewModels (no XAML)
-├── src/Unison.WhatsAppClient    Facades + domain helpers (scaffold; phase C)
+├── src/Unison.Core           ViewModels, factories, presentation (no XAML; over Domain)
+├── src/Unison.Domain         Contracts, models, state shared by Core, client and stores
+├── src/Unison.WhatsAppClient    Facades + domain helpers (over Domain + Socket)
 ├── src/Unison.Voip              Call session + media ports (meowcaller map; engine scaffold)
+├── src/Unison.Persistence       SQLite stores over IAppDataPaths (migration in progress)
 ├── src/Unison.Socket         WhatsApp session / protocol (netstandard2.0)
 ├── src/Unison.Baileys        Noise, Signal, binary XML, crypto
 ├── src/Unison.Proto          Generated WAProto (Google.Protobuf only)

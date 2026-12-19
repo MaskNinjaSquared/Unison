@@ -201,6 +201,9 @@ Desactívalo tras el diagnóstico: mantenerlo activo ralentiza la aplicación.</
   <data name="ChatList_PreviewContact" xml:space="preserve">
     <value>Contacto</value>
   </data>
+  <data name="ChatList_PreviewLocation" xml:space="preserve">
+    <value>Location</value>
+  </data>
   <data name="ChatList_PreviewReaction" xml:space="preserve">
     <value>Reacción</value>
   </data>
@@ -369,8 +372,41 @@ Desactívalo tras el diagnóstico: mantenerlo activo ralentiza la aplicación.</
   <data name="ChatDetail_CopyMessage" xml:space="preserve">
     <value>Copiar</value>
   </data>
+  <data name="Composer_Cut" xml:space="preserve">
+    <value>Cortar</value>
+  </data>
+  <data name="Composer_Copy" xml:space="preserve">
+    <value>Copiar</value>
+  </data>
+  <data name="Composer_Paste" xml:space="preserve">
+    <value>Pegar</value>
+  </data>
+  <data name="Composer_Bold" xml:space="preserve">
+    <value>Negrita</value>
+  </data>
+  <data name="Composer_Italic" xml:space="preserve">
+    <value>Cursiva</value>
+  </data>
+  <data name="Composer_Strike" xml:space="preserve">
+    <value>Tachado</value>
+  </data>
+  <data name="Composer_Mono" xml:space="preserve">
+    <value>Monoespaciado</value>
+  </data>
   <data name="ChatDetail_ReplyMessage" xml:space="preserve">
     <value>Responder</value>
+  </data>
+  <data name="ChatDetail_EditMessage" xml:space="preserve">
+    <value>Editar</value>
+  </data>
+  <data name="ChatDetail_EditingMessage.Text" xml:space="preserve">
+    <value>Editar mensaje</value>
+  </data>
+  <data name="ChatDetail_EditSendFailed" xml:space="preserve">
+    <value>No se pudo editar el mensaje.</value>
+  </data>
+  <data name="ChatDetail_EditWindowExpired" xml:space="preserve">
+    <value>Este mensaje ya no se puede editar.</value>
   </data>
   <data name="ChatDetail_PinFor24Hours" xml:space="preserve">
     <value>Fijar durante 24 horas</value>
@@ -460,6 +496,18 @@ Desactívalo tras el diagnóstico: mantenerlo activo ralentiza la aplicación.</
   </data>
   <data name="ChatDetail_AttachSendFailed" xml:space="preserve">
     <value>No se pudo enviar el archivo.</value>
+  </data>
+  <data name="ChatDetail_AttachContactFailedTitle" xml:space="preserve">
+    <value>Contact not sent</value>
+  </data>
+  <data name="ChatDetail_AttachContactFailedBody" xml:space="preserve">
+    <value>WhatsApp could not send this contact. Check your connection and try again.</value>
+  </data>
+  <data name="ChatDetail_AttachLocationFailedTitle" xml:space="preserve">
+    <value>Location not sent</value>
+  </data>
+  <data name="ChatDetail_AttachLocationFailedBody" xml:space="preserve">
+    <value>WhatsApp could not send this location. Check your connection and try again.</value>
   </data>
   <data name="ChatDetail_ImageDownloadFailed" xml:space="preserve">
     <value>No se pudo descargar esta imagen.</value>
@@ -783,7 +831,7 @@ Desactívalo tras el diagnóstico: mantenerlo activo ralentiza la aplicación.</
     <value>Muestra el estado de sincronización en la lista de chats.</value>
   </data>
   <data name="Settings_IconitoMode.Header" xml:space="preserve">
-    <value>Iconito Mode</value>
+    <value>Incognito Mode</value>
   </data>
   <data name="Settings_IconitoMode.Text" xml:space="preserve">
     <value>Open and read chats without sending read receipts to WhatsApp.</value>
@@ -800,6 +848,18 @@ Desactívalo tras el diagnóstico: mantenerlo activo ralentiza la aplicación.</
   <data name="Settings_CallNotifications.Text" xml:space="preserve">
     <value>Toasts for incoming calls and missed-call Live Tile updates.</value>
   </data>
+  <data name="Settings_CallRingtone.Header" xml:space="preserve">
+    <value>Tono de llamada</value>
+  </data>
+  <data name="Settings_CallRingtone.Text" xml:space="preserve">
+    <value>Sonido al llamar en Unison y en la UI de llamada del sistema.</value>
+  </data>
+  <data name="Settings_CallRingtone_WhatsApp.Content" xml:space="preserve">
+    <value>WhatsApp</value>
+  </data>
+  <data name="Settings_CallRingtone_WindowsDefault.Content" xml:space="preserve">
+    <value>Predeterminado de Windows</value>
+  </data>
   <data name="Notification_IncomingCallBody" xml:space="preserve">
     <value>Voice call</value>
   </data>
@@ -808,6 +868,9 @@ Desactívalo tras el diagnóstico: mantenerlo activo ralentiza la aplicación.</
   </data>
   <data name="Notification_IncomingVideoCallBody" xml:space="preserve">
     <value>Video call — answer on your phone</value>
+  </data>
+  <data name="Notification_IncomingVideoCallBodyV2" xml:space="preserve">
+    <value>Video call</value>
   </data>
   <data name="Notification_MissedCall" xml:space="preserve">
     <value>Missed call</value>
@@ -899,6 +962,12 @@ Desactívalo tras el diagnóstico: mantenerlo activo ralentiza la aplicación.</
   </data>
   <data name="Settings_KeepAlive.Text" xml:space="preserve">
     <value>Usa la ubicación solo para que Windows 10 Mobile no congele la aplicación (truco de Unogram). La posición no se lee ni se envía. Consume más batería.</value>
+  </data>
+  <data name="Settings_BrokerColdRestore.Header" xml:space="preserve">
+    <value>Reanudar la conexión en segundo plano al abrir</value>
+  </data>
+  <data name="Settings_BrokerColdRestore.Text" xml:space="preserve">
+    <value>Experimental. Si Windows cierra la app mientras la tarea en segundo plano mantiene la conexión, la reutiliza en lugar de reconectar. Desactivado por defecto.</value>
   </data>
   <data name="Settings_StartupLaunch.Header" xml:space="preserve">
     <value>Start with Windows</value>
@@ -1061,6 +1130,13 @@ Desactívalo tras el diagnóstico: mantenerlo activo ralentiza la aplicación.</
   <data name="Toast_MediaPlaceholder" xml:space="preserve">
     <value>[Archivo multimedia]</value>
   </data>
+
+  <data name="Toast_ChatHasNewMessages" xml:space="preserve">
+    <value>Tiene mensajes nuevos</value>
+  </data>
+  <data name="Toast_GroupHasNewMessages" xml:space="preserve">
+    <value>Tiene mensajes nuevos</value>
+  </data>
   <data name="Toast_AppName" xml:space="preserve">
     <value>Unison</value>
   </data>
@@ -1075,6 +1151,15 @@ Desactívalo tras el diagnóstico: mantenerlo activo ralentiza la aplicación.</
   </data>
   <data name="ChatDetail_ExportChat.Text" xml:space="preserve">
     <value>Exportar chat</value>
+  </data>
+  <data name="ChatDetail_JumpToDay.Text" xml:space="preserve">
+    <value>Ir al día</value>
+  </data>
+  <data name="ChatDetail_SearchNoResults" xml:space="preserve">
+    <value>Sin resultados</value>
+  </data>
+  <data name="ChatDetail_SearchBox.PlaceholderText" xml:space="preserve">
+    <value>Buscar</value>
   </data>
   <data name="ChatDetailInfo_Phone" xml:space="preserve">
     <value>Telefono</value>
@@ -1579,6 +1664,10 @@ Desactívalo tras el diagnóstico: mantenerlo activo ralentiza la aplicación.</
   <data name="ChatDetail_ForwardMessage" xml:space="preserve">
     <value>Forward</value>
   </data>
+  <data name="ChatDetail_ResendMessage" xml:space="preserve">
+    <value>Reenviar</value>
+  </data>
+
   <data name="ChatDetail_ImageBatchInfo" xml:space="preserve">
     <value>{0} images ({1} KB)</value>
   </data>
@@ -1638,5 +1727,41 @@ Desactívalo tras el diagnóstico: mantenerlo activo ralentiza la aplicación.</
   </data>
   <data name="Tile_ContactNoMotto" xml:space="preserve">
     <value>No status message</value>
+  </data>
+  <data name="StickerBox_StickerHint.Text" xml:space="preserve">
+    <value>Pick a WebP, JPG or PNG image to send as a sticker.</value>
+  </data>
+  <data name="StickerBox_CreateSticker.Content" xml:space="preserve">
+    <value>Create sticker</value>
+  </data>
+  <data name="ChatDetail_StickerEncoderUnavailable" xml:space="preserve">
+    <value>This device cannot convert JPG or PNG images into stickers. Pick a WebP image instead.</value>
+  </data>
+  <data name="ChatDetail_StickerCreateFailed" xml:space="preserve">
+    <value>Could not create the sticker from this file.</value>
+  </data>
+  <data name="ChatDetail_StickerSendFailed" xml:space="preserve">
+    <value>Could not send the sticker.</value>
+  </data>
+  <data name="StatusList_NewPhotoStatus.Text" xml:space="preserve">
+    <value>Photo</value>
+  </data>
+  <data name="StatusList_NewVideoStatus.Text" xml:space="preserve">
+    <value>Video</value>
+  </data>
+  <data name="StatusList_NewPhotoStatusTile.Text" xml:space="preserve">
+    <value>Photo</value>
+  </data>
+  <data name="StatusList_NewVideoStatusTile.Text" xml:space="preserve">
+    <value>Video</value>
+  </data>
+  <data name="StatusList_VideoRejectedTitle" xml:space="preserve">
+    <value>Video can't be shared</value>
+  </data>
+  <data name="StatusList_VideoTooLongBody" xml:space="preserve">
+    <value>Status videos can be up to {0} seconds. Choose a shorter video.</value>
+  </data>
+  <data name="StatusList_VideoTooLargeBody" xml:space="preserve">
+    <value>Status videos can be up to {0} MB. Choose a smaller video.</value>
   </data>
 </root>

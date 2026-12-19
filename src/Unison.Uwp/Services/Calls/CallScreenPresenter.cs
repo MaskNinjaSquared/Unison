@@ -7,6 +7,7 @@
 // =============================================================================
 using System;
 using System.ComponentModel;
+using System.Threading;
 using System.Threading.Tasks;
 using Unison.Core.Contracts;
 using Unison.Core.Contracts.WhatsApp;
@@ -26,7 +27,13 @@ namespace Unison.Uwp.Services.Calls
     {
         private static readonly Size SecondaryCallSize = new Size(360, 640);
         private static readonly Size SystemPipSize = new Size(180, 320);
+        /// <summary>
+        /// In-app PiP floor (audio + video). Handset PiP grows with the screen but never
+        /// below this; desktop secondary view resizes to exactly this.
+        /// </summary>
         private static readonly Size InAppPipSize = new Size(168, 280);
+        /// <summary>Handset PiP width as a share of the visible width (aspect kept from InAppPipSize).</summary>
+        private const double InAppPipWidthShare = 0.45;
         private const double InAppPipMargin = 8;
         private static readonly TimeSpan ConsolidateTimeout = TimeSpan.FromSeconds(2);
 
@@ -35,9 +42,16 @@ namespace Unison.Uwp.Services.Calls
         private readonly ISystemInfoProvider _systemInfo;
         private readonly ICallService _calls;
         private readonly CallScreenUiHop _uiHop;
+        private readonly UwpCallVideoRenderer _videoRenderer;
+        private readonly IRuntimeDiagnostics _diagnostics;
+        private int _sentVideoFrames;
+        private int _droppedVideoFrames;
 
         private Popup _popup;
         private LegacyCallView _popupView;
+        private UwpCallVideoCapture _videoCapture;
+        private LegacyCallView _videoHost;
+        private int _captureBusy;
         private bool _started;
         private int _mainViewId;
         private CoreDispatcher _mainDispatcher;
@@ -64,14 +78,25 @@ namespace Unison.Uwp.Services.Calls
             Action<string> openChat,
             ISystemInfoProvider systemInfo,
             ICallService calls,
-            CallScreenUiHop uiHop)
+            CallScreenUiHop uiHop,
+            UwpCallVideoRenderer videoRenderer = null,
+            IRuntimeDiagnostics diagnostics = null)
         {
             _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
             _openChat = openChat ?? throw new ArgumentNullException(nameof(openChat));
             _systemInfo = systemInfo ?? throw new ArgumentNullException(nameof(systemInfo));
             _calls = calls ?? throw new ArgumentNullException(nameof(calls));
             _uiHop = uiHop ?? throw new ArgumentNullException(nameof(uiHop));
+            _videoRenderer = videoRenderer;
+            _diagnostics = diagnostics;
+            if (_videoRenderer != null)
+            {
+                _videoRenderer.Log = NoteVideo;
+            }
         }
+
+        private void NoteVideo(string line) =>
+            _diagnostics?.Write("call", "video", line);
 
         private bool UseSecondaryCallWindow =>
             !_systemInfo.IsMobile() || _systemInfo.IsContinuum();
@@ -105,7 +130,17 @@ namespace Unison.Uwp.Services.Calls
 
         private void OnViewModelPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
-            if (!string.Equals(e.PropertyName, nameof(CallScreenViewModel.IsOpen), StringComparison.Ordinal))
+            if (string.Equals(e.PropertyName, nameof(CallScreenViewModel.IsSendingVideo), StringComparison.Ordinal) ||
+                string.Equals(e.PropertyName, nameof(CallScreenViewModel.IsRinging), StringComparison.Ordinal) ||
+                string.Equals(e.PropertyName, nameof(CallScreenViewModel.IsConnected), StringComparison.Ordinal) ||
+                string.Equals(e.PropertyName, nameof(CallScreenViewModel.CanUseMediaControls), StringComparison.Ordinal) ||
+                string.IsNullOrEmpty(e.PropertyName))
+            {
+                _ = SyncLocalVideoCaptureAsync();
+            }
+
+            if (!string.Equals(e.PropertyName, nameof(CallScreenViewModel.IsOpen), StringComparison.Ordinal) &&
+                !string.IsNullOrEmpty(e.PropertyName))
             {
                 return;
             }
@@ -412,6 +447,7 @@ namespace Unison.Uwp.Services.Calls
                 _secondaryView.DataContext = _viewModel;
             }
 
+            AttachVideoHost(_secondaryView);
             Window.Current.Content = _secondaryView;
             Window.Current.Activate();
             // Apply/PropertyChanged must hop here or secondary Binding COM handlers throw.
@@ -773,6 +809,11 @@ namespace Unison.Uwp.Services.Calls
                 }
             }
 
+            if (_secondaryView != null && ReferenceEquals(_videoHost, _secondaryView))
+            {
+                DetachVideoHost();
+            }
+
             _secondaryShown = false;
             _callViewId = 0;
             _callDispatcher = null;
@@ -787,10 +828,173 @@ namespace Unison.Uwp.Services.Calls
         {
             if (_popupView != null)
             {
+                if (ReferenceEquals(_videoHost, _popupView))
+                {
+                    DetachVideoHost();
+                }
+
                 _popupView.DataContext = null;
             }
 
             HidePopup();
+        }
+
+        private void AttachVideoHost(LegacyCallView view)
+        {
+            if (view == null)
+            {
+                return;
+            }
+
+            _videoHost = view;
+            if (_videoRenderer != null && view.RemoteVideoElement != null)
+            {
+                _videoRenderer.Attach(view.RemoteVideoElement);
+            }
+
+            _ = SyncLocalVideoCaptureAsync();
+        }
+
+        private void DetachVideoHost()
+        {
+            _ = StopLocalVideoCaptureAsync();
+            if (_videoRenderer != null)
+            {
+                _videoRenderer.Detach();
+            }
+
+            _videoHost = null;
+        }
+
+        private async Task SyncLocalVideoCaptureAsync()
+        {
+            if (!_viewModel.IsOpen || !_viewModel.IsSendingVideo)
+            {
+                await StopLocalVideoCaptureAsync().ConfigureAwait(true);
+                return;
+            }
+
+            // Ringing only mirrors the answer-with-video preference — open the camera after answer.
+            if (_viewModel.IsRinging)
+            {
+                NoteVideo("capture deferred — still ringing");
+                return;
+            }
+
+            LegacyCallView host = _videoHost;
+            if (host == null || host.LocalPreviewElement == null)
+            {
+                NoteVideo("capture waiting — no video host");
+                return;
+            }
+
+            // CaptureElement / MediaCapture preview are view-affine (secondary call window).
+            CoreDispatcher dispatcher = host.Dispatcher;
+            if (dispatcher != null && !dispatcher.HasThreadAccess)
+            {
+                await dispatcher.RunAsync(
+                    CoreDispatcherPriority.Normal,
+                    () => _ = SyncLocalVideoCaptureAsync());
+                return;
+            }
+
+            if (Interlocked.Exchange(ref _captureBusy, 1) != 0)
+            {
+                return;
+            }
+
+            try
+            {
+                if (_videoCapture == null)
+                {
+                    _videoCapture = new UwpCallVideoCapture();
+                    _videoCapture.SampleReady += OnCaptureSampleReady;
+                }
+
+                if (_videoCapture.IsRunning)
+                {
+                    return;
+                }
+
+                NoteVideo("capture starting");
+                Interlocked.Exchange(ref _sentVideoFrames, 0);
+                Interlocked.Exchange(ref _droppedVideoFrames, 0);
+                await _videoCapture.StartAsync(frontCamera: true, host.LocalPreviewElement)
+                    .ConfigureAwait(true);
+                NoteVideo("capture started");
+            }
+            catch (Exception ex)
+            {
+                // Camera / encode may be unavailable on the device; audio call continues.
+                // Keep IsSendingVideo; only tear down the capture so a later toggle can retry.
+                int hr = ex.HResult;
+                _diagnostics?.RecordException(
+                    "call",
+                    "video capture start failed hr=0x" + hr.ToString("X8"),
+                    ex);
+                await StopLocalVideoCaptureAsync().ConfigureAwait(true);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _captureBusy, 0);
+            }
+        }
+
+        private async Task StopLocalVideoCaptureAsync()
+        {
+            UwpCallVideoCapture capture = _videoCapture;
+            if (capture == null)
+            {
+                return;
+            }
+
+            try
+            {
+                capture.SampleReady -= OnCaptureSampleReady;
+                await capture.StopAsync().ConfigureAwait(true);
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                capture.Dispose();
+            }
+            catch
+            {
+            }
+
+            _videoCapture = null;
+        }
+
+        private void OnCaptureSampleReady(byte[] annexB, bool keyframe, long timeHns, long durationHns)
+        {
+            if (annexB == null || annexB.Length == 0)
+            {
+                return;
+            }
+
+            // MF durations are 100-ns units (== TimeSpan ticks).
+            TimeSpan duration = durationHns > 0
+                ? TimeSpan.FromTicks(durationHns)
+                : TimeSpan.FromMilliseconds(66);
+            if (_calls.TrySendVideoFrame(annexB, duration))
+            {
+                int sent = Interlocked.Increment(ref _sentVideoFrames);
+                if (sent == 1 || sent % 300 == 0)
+                {
+                    NoteVideo("capture sent frames=" + sent + " key=" + keyframe + " bytes=" + annexB.Length);
+                }
+
+                return;
+            }
+
+            int dropped = Interlocked.Increment(ref _droppedVideoFrames);
+            if (dropped == 1 || dropped % 300 == 0)
+            {
+                NoteVideo("capture frame not sent (send gated or no relay) dropped=" + dropped);
+            }
         }
 
         private void ShowPopup()
@@ -805,6 +1009,7 @@ namespace Unison.Uwp.Services.Calls
             }
 
             _popupView.DataContext = _viewModel;
+            AttachVideoHost(_popupView);
 
             if (_popup.IsOpen)
             {
@@ -838,6 +1043,11 @@ namespace Unison.Uwp.Services.Calls
         {
             if (_popupView != null)
             {
+                if (ReferenceEquals(_videoHost, _popupView))
+                {
+                    DetachVideoHost();
+                }
+
                 _popupView.DataContext = null;
             }
 
@@ -917,8 +1127,9 @@ namespace Unison.Uwp.Services.Calls
 
         private Rect ResolveInAppPipBounds(Rect full)
         {
-            double w = Math.Min(InAppPipSize.Width, Math.Max(0, full.Width - (2 * InAppPipMargin)));
-            double h = Math.Min(InAppPipSize.Height, Math.Max(0, full.Height - (2 * InAppPipMargin)));
+            Size size = ResolveInAppPipSize(full);
+            double w = size.Width;
+            double h = size.Height;
             double minX = full.X + InAppPipMargin;
             double minY = full.Y + InAppPipMargin;
             double maxX = full.X + full.Width - w - InAppPipMargin;
@@ -940,6 +1151,34 @@ namespace Unison.Uwp.Services.Calls
             _inAppPipX = x;
             _inAppPipY = y;
             return new Rect(x, y, w, h);
+        }
+
+        /// <summary>
+        /// Scales with the visible width, keeps the InAppPipSize aspect, fits inside the
+        /// margins when there is room, and never goes below InAppPipSize.
+        /// </summary>
+        private static Size ResolveInAppPipSize(Rect full)
+        {
+            double aspect = InAppPipSize.Height / InAppPipSize.Width;
+            double w = full.Width * InAppPipWidthShare;
+            double maxW = full.Width - (2 * InAppPipMargin);
+            double maxH = full.Height - (2 * InAppPipMargin);
+            if (maxW > 0 && w > maxW)
+            {
+                w = maxW;
+            }
+
+            if (maxH > 0 && w * aspect > maxH)
+            {
+                w = maxH / aspect;
+            }
+
+            if (w < InAppPipSize.Width)
+            {
+                w = InAppPipSize.Width;
+            }
+
+            return new Size(Math.Round(w), Math.Round(w * aspect));
         }
 
         private static Rect ResolveHandsetCallBounds()

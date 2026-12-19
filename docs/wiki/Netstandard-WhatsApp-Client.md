@@ -51,7 +51,8 @@ flowchart TB
 
 | Piece | Location | Portable? |
 |---|---|---|
-| Contracts (`IMessageService`, …), ViewModels, shared state helpers | `Unison.Core` | Yes (`netstandard2.0`) |
+| Contracts (`IMessageService`, …), models, shared state helpers | `Unison.Domain` | Yes (`netstandard2.0`) |
+| ViewModels, presentation helpers | `Unison.Core` (over Domain) | Yes (`netstandard2.0`) |
 | Session, use cases, `IWaTransport` | `Unison.Socket` | Yes |
 | Noise / Signal / proto | `Unison.Baileys` | Yes |
 | Facades, `WhatsAppService`, `SocketBridge` | `Unison.Uwp` | No — still mixed with WinRT |
@@ -293,7 +294,7 @@ but lives in `Unison.WhatsAppClient/Messages/ReceiptReader.cs` — not yet a Cor
    as done.
 
 **Out of P4 (client/UWP may still name `BinaryNode`):** `IOutgoingReceiptHost.QueryGroupMetadataAsync`,
-`IWhatsAppSocket.OnLinkCodeCompanionReg` (never raised by `SocketBridge`), `SocketClient` (not in the csproj).
+`SocketBridge.OnLinkCodeCompanionReg` (never raised; since removed), `SocketClient` (not in the csproj).
 Those stay until a later socket-edge pass. Background keeps its Baileys reference on purpose.
 
 **Agent boundary:** steps 1–3 are mechanical once this plan is accepted (cheaper model OK,
@@ -302,7 +303,7 @@ Step 5 (drop the csproj reference) is the done check — Opus or a reviewed pass
 missed `using` only shows up when the reference is gone.
 
 **Dependency direction (decided):** contracts stay in Core through P (WhatsAppClient → Core),
-tier-free. Phase E was closed at the mutation envelopes without the flip; see § Phase E — closed at mutations.
+tier-free. Those contracts now live in `Unison.Domain`, and WhatsAppClient references Domain instead of Core; see § Phase E — flip done as an assembly split.
 
 **Risk:** the History FULL chain and deferred startup are the paths Mobile is most sensitive
 to. P2/P3 there need on-device runs (first sync, reconnect with stale tips, frugal on/off),
@@ -372,20 +373,20 @@ marked **Opus / human** stays out of that session unless the developer explicitl
 | Shrink `WhatsAppService` connection-only by extracting another **Owner** that already has a host interface and no Mobile hot-path | **OK** if listed in [WhatsAppService extraction](WhatsAppService-Extraction) as next safe step | Follow owner pattern + `XDispatch`; do not invent new reconnect policy |
 | P4 — drop Baileys types from Core contracts | **Done** (Opus) | Touches contract edges (`IMessageService`, …); easy to break hosts |
 | Move **incoming pump** or **auto-reconnect / health timers** off `WhatsAppService` | **Opus + on-device + explicit ask** | Mobile hot path; wiki already forbids without confirmation |
-| Broker transfer / `SocketBridge` ownership / fake handoff | **Never invent** | True only when ownership moved; cold restore not wired |
+| Broker transfer / `SocketBridge` ownership / fake handoff | **Never invent** | True only when ownership moved; cold restore (opt-in) opens nothing before a ping round-trip |
 | Change silent FULL / periodic FULL / catch-up finish behaviour (not just knob injection) | **Opus + on-device** | Highest Mobile risk; knobs already extracted — do not retune numbers without a device run |
-| Phase E dependency flip (Core → WhatsAppClient) | **Not scheduled** (Phase E closed at mutations) | Needs a UI-owned bubble model first; DTO copies break live timeline updates |
-| Revive `SocketClient.cs` or put WinRT in Core / WhatsAppClient | **Forbidden** | Architecture hard rule |
+| Phase E dependency flip (WhatsAppClient off Core) | **Done** (Opus) — `Unison.Domain` split | Move-only; namespaces unchanged. Moving a type between Core and Domain is **OK** for a cheaper model when the build says which side needs it |
+| Phase E bubble / chat-row ownership (E1/E2) | **Opus + on-device, not scheduled** | Behaviour redesign of live timeline and list updates; DTO copies break them silently |
+| Bring back the deleted `SocketClient.cs` or put WinRT in Core / WhatsAppClient | **Forbidden** | Architecture hard rule |
 | `ConnectionHandler` calling use cases or holding chats | **Forbidden** | Architecture hard rule |
 
-**Progress (Auto-safe batch after Slice B).** Six more tuning contracts on `SyncProductPolicy`; UWP `ProfilePictureQueryCache` / `GroupRosterStore` / `UwpConnectionSocketSessionFactory` / lid-mapping persist policy and Core chat list/detail VMs no longer take `SyncWorkloadStrategy`. Another ~21 `I*Host` ports live under `WhatsAppClient.Abstractions` (`IMediaSocketDownload` rename). The last three Core-State dispatches (placeholder resend, history on-demand, offline replay tips) and 29 more ports followed, so `Core/Contracts/WhatsApp` keeps only the ViewModel façades and the few contracts Core itself references. Wire owners (QR / auth / session / socket error / connection update) stay constructed inside `WhatsAppService`: they close over pairing and reconnect state, so moving them to DI means a host interface over that state — Opus + on-device, same rule as reconnect.
+**Progress (Auto-safe batch after Slice B).** Six more tuning contracts on `SyncProductPolicy`; UWP `ProfilePictureQueryCache` / `GroupRosterStore` / `UwpConnectionSocketSessionFactory` / lid-mapping persist policy and Core chat list/detail VMs no longer take `SyncWorkloadStrategy`. Another ~21 `I*Host` ports live under `WhatsAppClient.Abstractions` (`IMediaSocketDownload` rename). The last three Core-State dispatches (placeholder resend, history on-demand, offline replay tips) and 29 more ports followed, so `Core/Contracts/WhatsApp` keeps only the ViewModel façades and the few contracts Core itself references. Wire owners (QR / auth / session / socket error / connection update) later moved to DI through `ConnectionSessionHost` (Phase D); see the "Host end state" row below.
 
 **Cheaper-model definition of done for a coordinator PR**
 
 1. Red-green tests for the decision in `Unison.Core.Tests` (no client).
-2. `dotnet build` / `dotnet test` on `tests/Unison.Core.Tests` (ignore the three known
-   pre-existing failures: `GroupAvatarFallbackJidsTests`, `HistorySyncWireOwnerTests`,
-   `MessageRevocationContentTests` unless the change touches them).
+2. `dotnet build` / `dotnet test` on `tests/Unison.Core.Tests` — the suite is fully green;
+   any failure is yours.
 3. UWP ARM Debug build when UWP files changed.
 4. No new `SyncWorkloadStrategy` / `DeviceCategory` / `SyncBudget` / `UseFrugalSyncBudget`
    reads under `src/Unison.WhatsAppClient`.
@@ -412,7 +413,7 @@ supplies a root path and native init). Do **not** start this until Phase D has
 |---|---|---|
 | Contracts `IMessageStore`, `IChatStore`, `IHistoryMessageStore`, `IPersonStore`, … | Core | Façades / client already depend on these |
 | `ChatStore`, `History*Store`, `PersonStore`, `GroupRosterStore`, `CallLogStore`, … | UWP `Data/` | `sqlite-net-pcl` + `unison.db` under `ApplicationData.Current.LocalFolder` |
-| `MessageStore` | UWP `Data/` | **JSON** under LocalFolder (WinRT `StorageFolder`), not SQLite |
+| `MessageStore` | `Unison.Persistence` | **JSON** under LocalFolder (`System.IO` over `IAppDataPaths`), not SQLite |
 | `SQLitePCL.Batteries.Init()` | UWP `App` | Must stay at process start (and any second process that opens the DB) |
 | Background preview/broker files | `Unison.Background` | Own small stores; **must not** reference Core or WhatsAppClient |
 
@@ -461,6 +462,16 @@ file-picker / backup UI. Everything that speaks SQL or JSON schema moves behind 
 **Risk:** Mobile Lumia I/O + large history tables; any path or connection-string mistake
 corrupts the only copy of chat history. Require on-device open-chat + first sync after S3.
 
+**Progress:**
+
+- **S1 done.** `IAppDataPaths` (Core) gives the local data folder as a path; UWP `WinRtAppDataPaths` reads `ApplicationData.Current.LocalFolder.Path`. `UnisonDatabase.PathIn(paths)` builds the `unison.db` path. Writers call `OpenWriter` + `PrepareWriterAsync` (WAL, busy timeout 2 s, synchronous NORMAL). Chat-open reads on `HistoryMessageStore` and `HistoryChatPreviewStore` call `OpenReader` + `PrepareReaderAsync` so they do not share the writer pool slot.
+- **S2 done with `CallLogStore`** (smallest store, Recents only) instead of `PersonStore` / `ChatStore`. `src/Unison.Persistence` (netstandard2.0, `sqlite-net-pcl` 1.11.285 + `SQLitePCLRaw.bundle_green` 2.1.11, the same versions as UWP) holds `CallLogStore` + `CallLogRow`; table `call_log` and its columns are unchanged. `CallLogStoreTests` open a real SQLite file in a temp directory (part of S5).
+- **.NET Native:** sqlite-net maps rows by reflection. Entities in the app assembly were covered by `*Application*` in `Default.rd.xml`; `Unison.Persistence` has its own `Dynamic="Required Public"` line. A store moved without it works in Debug and loses its columns in Release, so check a Release ARM build after each S3 step.
+- **S3 done (except LID mapping).** Moved with their rows: `HistoryMigrationStore`, `GroupRosterStore`, `PersonStore`, `HistoryChatPreviewStore`, `ChatStore`, `HistoryStatusStore`, `HistoryMessageStore`, plus `StaleOutgoingSweep`. Helpers used by one store only moved with it (`ChatLocalStateApply`, `HistoryStatusMediaMerge`, `HistorySqlCursor`); the shared `HistoryLiveMessageMapper` is in `Unison.Core/Mappers` and the thumb-cache URI rule is `Core.Helpers.MediaThumbCacheUri`, so Persistence still references Core only. `MovedStoresSmokeTests` open every store over one temp `unison.db` (tests share one xUnit collection because sqlite-net's pool is process-wide).
+- **LID mapping moved too.** `SqliteLidMappingStorage` + `LidMappingRow` are in Persistence behind the Core `ILidMappingRows` port; `LidMappingStorageAdapter` (WhatsAppClient) turns that into the Socket `ILidMappingStorage`, so Persistence still has no protocol reference. Table `LidMapping` unchanged.
+- **S4 done.** `MessageStore` is in `Unison.Persistence` and does its JSON I/O with `System.IO` under `IAppDataPaths.LocalFolderPath/MessageStore/{syncId}` (same tree as before). Write rules unchanged: temp file → refuse 0 bytes → `.bak` copy → copy over main → delete temp; journal appends; files are UTF-8 without BOM. The ctor takes `IAppDataPaths`, `ILocalSettings`, `IRuntimeDiagnostics`, a log action and the localized "You" label (`Func<string>`). `ParticipantStripIdentity` moved to `Core.Helpers` so Persistence still references Core only. I/O traces are tagged `[MessageStore.IO]`; failures also go to diagnostics as `io-*` events. `Default.rd.xml` gives Persistence `Serialize="Required Public"` like the app assembly had (Newtonsoft over the outbox envelope). `MessageStoreTests` cover epoch rotation, sidecar copy, legacy/orphan cleanup, backups, outbox and journal on a temp folder.
+- **S5 done.** `SchemaMigrationTests` build each table the way an older build left it (current shape minus the columns the store adds on init, plus the dropped thumbnail column where it existed), insert a row, open the store and check the row reads back, the columns exist and a second init is a no-op. Covered: `history_message`, `history_status`, `Chat`, `history_chat_preview`, `call_log`. Read/write round trips: `CallLogStoreTests`, `MovedStoresSmokeTests`, `MessageStoreTests`.
+
 **Agent boundary:** S1–S2 OK on a cheaper model (mechanical + temp-dir tests). S3–S4 need
 careful review / Opus if schema or wipe/syncId behaviour is touched. Sharing DB with
 Background = Opus + explicit ask.
@@ -498,7 +509,7 @@ Do in order. Each phase has a done check.
 
 **Scaffold (started):** project is named **`Unison.WhatsAppClient`** (not `Unison.Application`) — under namespace `Unison.*`, an `Application` assembly name collides with XAML `Application`. In `Unison.slnx` with Core + Socket refs; UWP references it.
 
-**Façade moves:** `ProfileFacade` → `Profiles/`. `StatusFacade` → `Status/` (thumbs via `IStatusThumbnailMaterializer`). `ChatFacade` + `ChatPreviewReconciler` → `Chats/` (pin/read/delete via `IChatAccountActions` / `BridgeChatAccountActions`). `GroupFacade` + `GroupMetadataReader` → `Groups/` (wire IQs via `IGroupWireActions` / `BridgeGroupWireActions`; avatars via `IGroupAvatarActions` / `BridgeGroupAvatarActions`). `ConnectionFacade` → `Connection/` (portable session provider + `IRuntimeDiagnostics`). `HistoryFacade` → `History/` (`IAppVisibility`, `IHistoryMessageThumbnailMaterializer` / `IStatusThumbnailMaterializer`, portable session + `IHistoryOnDemandSocket` for resync wait). `MessageFacade` → `Messages/` (presence/pin via `IMessageWireActions` / `BridgeMessageWireActions`; media via `IMediaAvailability` / `MediaAvailability`). `ContactFacade` + contact helpers → `Contacts/` (`IAvatarFetchActions` / `AvatarFetcher`, `IChatAvatarFetch` / `ChatAvatarFetch` stay in UWP). Portable `IWhatsAppSessionProvider` is in `Abstractions/`; UWP `BridgeSessionProvider` extends it with `IWhatsAppSocket`.
+**Façade moves:** `ProfileFacade` → `Profiles/`. `StatusFacade` → `Status/` (thumbs via `IStatusThumbnailMaterializer`). `ChatFacade` + `ChatPreviewReconciler` → `Chats/` (pin/read/delete via `IChatAccountActions` / `BridgeChatAccountActions`). `GroupFacade` + `GroupMetadataReader` → `Groups/` (wire IQs via `IGroupWireActions` / `BridgeGroupWireActions`; avatars via `IGroupAvatarActions`, implemented by `AvatarFetcher`). `ConnectionFacade` → `Connection/` (portable session provider + `IRuntimeDiagnostics`). `HistoryFacade` → `History/` (`IAppVisibility`, `IHistoryMessageThumbnailMaterializer` / `IStatusThumbnailMaterializer`, portable session + `IHistoryOnDemandSocket` for resync wait). `MessageFacade` → `Messages/` (presence/pin via `IMessageWireActions` / `BridgeMessageWireActions`; media via `IMediaAvailability` / `MediaAvailability`, renditions through the Core `IMediaDerivation` port). `ContactFacade` + contact helpers → `Contacts/` (`AvatarFetcher` and `ChatAvatarFetch` live in `Helpers/Contacts` and reach the wire through `IAvatarSocketProvider`, which the UWP `BridgeSessionProvider` implements; the group and channel slices extend `IAvatarSocket`). Portable `IWhatsAppSessionProvider` is in `Abstractions/`; UWP `BridgeSessionProvider` extends it with the live `SocketBridge`. The socket slices (`IWireConnection` + one per role) and the event args live in `Abstractions/` (no WinRT; `FileKeyStore` is read off the concrete `SocketBridge`), so every `Bridge*` wire adapter lives next to its façade and only `SocketBridge` itself stays in UWP.
 
 **Helpers:** do **not** dump the whole `Unison.Core/Helpers` tree. Domain helpers that were **only** consumed by UWP (`WhatsAppService` / façades) + tests may move into `Unison.WhatsAppClient/Helpers/{History|Chats|…}` (namespace `Unison.WhatsAppClient.Helpers`) in closed batches — Core must not reference WhatsAppClient. Helpers still used by Core ViewModels/State stay until those call sites go through façade contracts. Presentation helpers stay in Core.
 
@@ -509,7 +520,7 @@ Do in order. Each phase has a done check.
 | Batch | Moved into `Unison.WhatsAppClient` | Left in Core / UWP |
 |---|---|---|
 | Outgoing send | `OutgoingTextSend`, `OutgoingMediaSend` | Retry/settlement types (`OutgoingTextSendRetry`, …) stay in Core (contracts + tests share them) |
-| Receipts | `ReceiptReader` / `ReceiptFacts` (was UWP; Attrs via `TryGetValue`) | `WhatsAppService.Receipts` still mutates ticks |
+| Receipts | `ReceiptReader` / `ReceiptFacts` (was UWP; Attrs via `TryGetValue`) | Group recipient count cache + metadata query: UWP `OutgoingReceiptHost` (was `WhatsAppService.Receipts`) |
 | Group apply | `GroupMetadataApply`, `GroupRosterWriter` | `GroupRosterRules` / naming blacklist stay in Core (ViewModels) |
 | History builders | `HistoryMessageBuilder`, `HistoryMediaFiller` | — |
 | Outgoing support | `OutgoingChatMessage`, `OutgoingDocumentKinds`, `OutgoingMessageId`, `OutgoingSendSettlement`, `MediaFileExtensions` | `OutgoingFailureClassification` / `OutgoingSendAttemptOutcome` stay in Core (contracts) |
@@ -572,10 +583,12 @@ Further shrinking those rows is **State/contract seams** (or Phase E), not anoth
 | Portable connection **open** end-to-end | **Done** — `ConnectionConnectOpen` + `ConnectionOpenHost`; UWP only owns `_socket` field, dispose, and health-monitor start. **Not** moved (ask before Mobile risk): incoming pump, auto-reconnect / health-monitor timers |
 | `ConnectionConnectAbortedJournal` | Done — prepare-abort reason strings portable (journal only; no pump/reconnect) |
 | Reconnect / pairing / logout latches | **Done** — `ConnectionSessionFlags` (WhatsAppClient, DI singleton): suppress, fatal, session-established, 515 pending, count-pre-session-as-fatal, QR delivered, pre-session close streak. Host reads/writes the shared instance |
-| Socket / auth slots | **Done** — `ConnectionSlot<T>` (WhatsAppClient, DI singleton per T: `IWhatsAppSocket`, `AuthState`). The host has no `_socket` / `_authState` fields; adapters share the slot. `ClearIf` = reference-equality clear |
-| Health-monitor socket adapter | **Done** — `ConnectionHealthSocketHost` (UWP, own file) reads the socket slot; `IConnectionHealthOwnerPort` is only catch-up, soft reconnect, latch fatal + report. `CurrentSocketHealthHost` (UWP) is `IIsCurrentSocketHealthyHost` over slot + flags. Loop policy unchanged in `ConnectionHealthMonitor` |
+| Socket / auth slots | **Done** — `ConnectionSlot<T>` (WhatsAppClient, DI singleton per T: `IWireConnection`, `AuthState`). The host has no `_socket` / `_authState` fields; adapters share the slot. `ClearIf` = reference-equality clear |
+| Health-monitor socket adapter | **Done** — `ConnectionHealthSocketHost` (UWP, own file) reads the socket slot; `IConnectionHealthOwnerPort` is only catch-up, soft reconnect, latch fatal + report. `CurrentSocketHealthHost` (WhatsAppClient) is `IIsCurrentSocketHealthyHost` over slot + flags. Loop policy unchanged in `ConnectionHealthMonitor` |
 | Health / reconnect timers | **Done** — policy in WhatsAppClient (`ConnectionHealthMonitorOwner`, `SoftReconnectCoordinator`, `AutoReconnectLoopDispatch`, `TryStartPairingStage2ReconnectDispatch`). Host I/O is `ReconnectHost` (WhatsAppClient; owns the coordinator) over `IReconnectLifecyclePort` (`InitializeAsync` / `ConnectAsync` / `IsConnected`, reconnecting status, error, pairing trace, 515 pending, stop health, stage-2 fire). Timers and loop stay host-run as before |
-| Wire-owner assembly | **Not moved** — ~48 owners are built in the `WhatsAppService` constructor from lambdas over events, `Messages` / `Contacts` and persistence. A factory needs a wide port with no behaviour gain; revisit after on-device validation. Deleting `WhatsAppService` is not on this phase |
+| Wire-owner assembly | **Done** — wire owners are DI singletons in `App.ConfigureServices` (Phase D stages). The host constructor builds only `ConnectionOpenHost` (needs `this` as its port) and `ClearSessionOwner` (lambdas over host-only state: key store, auth slot, gates) |
+| Host end state | **Done** — `ConnectionHost` is the connection owner: init / connect / ensure / pairing stage 2 / clear session, and the host ports those helpers call. Resume, broker transfer, suspend and shutdown go through their own hosts from `ConnectionFacade`; the duplicate public entries, the dead chat/name aliases and the unused `INotifyPropertyChanged` were removed. It is not deleted: what remains is connection state, and renaming it buys nothing |
+| Host out of UWP | **Done** — `WhatsAppService` → `ConnectionHost` (`Unison.WhatsAppClient/Connection`), move-only. UWP keeps adapters: `BackgroundReconnectRequiredToast` (`IReconnectRequiredToast`), `SessionLoggerPairingTrace` (`IPairingTraceSink`), `AttachedUiDispatcher` as `IDispatcher`, `WinRtAppMemoryInfo`, `VerboseLog`. `CurrentSocketHealthHost` and `ConnectionHostDependencies` moved with it. `IWhatsAppSocket` then dropped ([Migration](Migration) item 9): slot holds `IWireConnection`, `Bridge*` adapters and slot readers take a `Func` of their slice |
 
 ### Auto batch after Phase D — Opus quick review
 
@@ -638,11 +651,11 @@ Tier-dependent pacing (silent FULL lot gap, catch-up idle abort, stagnant cycles
 
 The host now shrinks by **cohesive clusters**, not owner by owner: moving a single owner into `App.ConfigureServices` while its ports still call back into the host does not shrink anything.
 
-`HistoryCatchUpHost` (`Unison.WhatsAppClient/Helpers/History`, DI singleton registered by UWP) owns the FULL / catch-up / silent chain / ON_DEMAND hydration / first-sync release owners (about 30) and their per-session state (last sync type and time, identity-refresh latch, hydration fallback stamp, on-demand dispatch). It implements `IHistorySyncHost`, `IHistoryCatchUpHost`, `ISqliteHistoryQuietFinalizeHost`, `IHistoryHydrationBackfillHost` and `IHydrationDayRetryIoHost`; DI resolves `IHistorySyncHost` / `IHistoryCatchUpHost` to it instead of `WhatsAppService`. What it still needs from the connection owner goes through `IHistoryCatchUpHostPort` (resolved lazily, same pattern as `ReconnectHostAdapter`): stop health monitor, publish connection status, schedule post-message enrichment, startup quiet wait, enable scheduled persist. `EnsureConnectedAsync` comes from `IConnectionEnsureHost`. It never sees the transport type: readiness and soft-reconnect teardown go through `IConnectionSocketControl` (UWP `SlotConnectionSocketControl` over `ConnectionSlot<IWhatsAppSocket>`), on-demand stanzas through the DI `IHistoryOnDemandSocket`.
+`HistoryCatchUpHost` (`Unison.WhatsAppClient/Helpers/History`, DI singleton registered by UWP) owns the FULL / catch-up / silent chain / ON_DEMAND hydration / first-sync release owners (about 30) and their per-session state (last sync type and time, identity-refresh latch, hydration fallback stamp, on-demand dispatch). It implements `IHistorySyncHost`, `IHistoryCatchUpHost`, `ISqliteHistoryQuietFinalizeHost`, `IHistoryHydrationBackfillHost` and `IHydrationDayRetryIoHost`; DI resolves `IHistorySyncHost` / `IHistoryCatchUpHost` to it instead of `WhatsAppService`. What it still needs from the connection owner goes through `IHistoryCatchUpHostPort` (resolved lazily, same pattern as `ReconnectHostAdapter`): stop health monitor, publish connection status, schedule post-message enrichment, startup quiet wait, enable scheduled persist. `EnsureConnectedAsync` comes from `IConnectionEnsureHost`. It never sees the transport type: readiness and soft-reconnect teardown go through `IConnectionSocketControl` (UWP `SlotConnectionSocketControl` over `ConnectionSlot<IWireConnection>`), on-demand stanzas through the DI `IHistoryOnDemandSocket`.
 
 Move-only: owner bodies, construction order and every threshold are unchanged; Debug output prefix is `[HistoryCatchUpHost]`. Needs on-device check (first sync after pairing, FULL catch-up after a long offline gap, resync conversations from settings). Next clusters: connection (pairing / auth / socket error / logout / clear session), then persistence and startup.
 
-`ConnectionSessionHost` (`Unison.WhatsAppClient/Helpers/Connection`, DI singleton) is the connection cluster: `PersistAuthStateOwner`, `MarkPairingRestartPendingOwner`, `InvalidateCurrentSocketOwner`, `NotifyServerLogoutOwner`, `RaiseSessionClearedOwner`, `AuthStateWireOwner`, `SessionInitializedOwner`, `SocketErrorOwner`, `ConnectionUpdateOwner`, and the fatal latch / stream-error report. Socket access is `IConnectionSocketControl`; what it needs from the host is `IConnectionSessionHostPort` (lazy). `SocketEventHandlerWiring` still reaches the wire owners through the host's forwarding properties. `ClearSessionOwner` stays wired in the host until there is a storage wipe port worth having: every step it runs is AuthStore / key store / Noise store / toast / tile / UI-collection I/O.
+`ConnectionSessionHost` (`Unison.WhatsAppClient/Helpers/Connection`, DI singleton) is the connection cluster: `PersistAuthStateOwner`, `MarkPairingRestartPendingOwner`, `InvalidateCurrentSocketOwner`, `NotifyServerLogoutOwner`, `RaiseSessionClearedOwner`, `AuthStateWireOwner`, `SessionInitializedOwner`, `SocketErrorOwner`, `ConnectionUpdateOwner`, and the fatal latch / stream-error report. Socket access is `IConnectionSocketControl`; what it needs from the host is `IConnectionSessionHostPort` (lazy). `SocketEventHandlerWiring` still reaches the wire owners through the host's forwarding properties. `ClearSessionOwner` is still built in the host, but its disk / OS steps (AuthStore, Signal key store, Noise store, message / roster stores, toasts, tiles) go through `ISessionStorageWipe` (UWP `UwpSessionStorageWipe`, DI). Only connection teardown and the in-memory / UI clear stay as host lambdas.
 
 `ChatCatalogPersistenceHost` (`Unison.WhatsAppClient/Helpers/Chats`, DI singleton) is the persistence cluster: persist scheduler, debounce timers, row buffer, `ChatCatalogDiskPersistence`, `OfflineReplayFlush`. It needs nothing from the host. The host and the facades share one `IMessageStore` (DI); before this stage the host built a second `MessageStore`, and epoch rotation on wipe/resync only reached the host's copy.
 
@@ -650,20 +663,21 @@ Move-only: owner bodies, construction order and every threshold are unchanged; D
 
 `WhatsAppService` went from about 5,000 lines (before stage 4) to about 2,950 after the startup, offline-replay and reconnect cuts. It is **not** deleted in this round, and it is not yet only the transport shell. What remains, and why:
 
-- **Transport shell (stays in UWP by design):** connect / open through `UwpWhatsAppTransportFactory` + `SocketBridge`, socket assign / dispose, health-monitor IO, broker transfer / reclaim and reconnect consume (`SocketActivityInformation`), reconnect-required toasts, `AuthStore` / `FileKeyStore` / `NoiseSessionStore`.
+- **Transport shell (stays in UWP by design):** connect / open through `UwpWhatsAppTransportFactory` + `SocketBridge`, socket assign / dispose, health-monitor IO, broker transfer / reclaim and reconnect consume (`SocketActivityInformation`), reconnect-required toasts, `NoiseSessionStore`. `AuthStore` and `FileKeyStore` now live in `Unison.WhatsAppClient/Helpers/Connection` (credentials through `IAuthCredentialSlot`, files through `IAppDataPaths`); UWP only constructs them.
 - **Startup / maintenance cluster (done):** `StartupMaintenanceHost` (`Unison.WhatsAppClient/Helpers/Connection`) owns `LoadPersistedUiStateOwner`, `DeferredStartupMaintenanceOwner`, `ReleaseMemoryOwner`, `PostSyncMaintenanceOwner`, `ResyncConversationsOwner` and `SelfProfileAuthSync`, plus the persisted-UI load gate and deferred-startup once latch. Connection init, quiet/memory waits and the phone INPC stay on `IStartupMaintenanceHostPort` (`WhatsAppService`). DI resolves the host; `ConnectionHostDependencies` forwards it.
 - **Offline replay wire (done):** `OfflineReplayWireHost` (`Unison.WhatsAppClient/Helpers/Connection`) owns `HistorySyncWireOwner`, `OfflineReplayReleaseOwner`, the first-release latch and `OfflineSyncedWatchdog` (open / synced / close sync moved verbatim). Readiness reads `IConnectionSocketControl.IsTransportOpen` / `IsHandshakeComplete`.
 - **Reconnect I/O (done):** `ReconnectHost` (was the UWP `ReconnectHostAdapter`) and `IReconnectLifecyclePort` live in WhatsAppClient. The pairing-trace `SessionLogger` line stays on the host behind `IReconnectLifecyclePort.TraceScheduleAutoReconnectReason`.
-- **Still in the host, on purpose:** `ClearSessionOwner` wiring (every step is UWP wipe I/O); `ConnectionHealthSocketHost` / `CurrentSocketHealthHost` (typed on the UWP `IWhatsAppSocket`, so moving them needs a socket abstraction, not a move); the health loop and timers (host-run until asked); broker transfer (a feature; never fake a handoff); FULL / silent pacing (behaviour change, not refactor).
-- **Compatibility surface:** the members App, `AppStateSyncService` and the UI still call on the client.
+- **Storage wipe port (done):** `ISessionStorageWipe` / `UwpSessionStorageWipe`. Also from DI now: the one `AuthStore` (same instance as `IAuthPersistence`; it guards against writing an empty state over unreadable credentials, so two instances must not exist), `BackgroundDisplayNamesPersistence`, `ActiveChatCacheSideEffects` (resolved at startup after the host) and `OutgoingReceiptHost`.
+- **Still in the host, on purpose:** `ClearSessionOwner` construction (connection teardown + UI clear lambdas); `ConnectionOpenHost` (a pure forward over `IConnectionSocketAssignment`, which closes over `WireOwner = this` and the health-monitor start); `ConnectionHealthSocketHost` / `CurrentSocketHealthHost` (both read `IWireConnection` and sit next to the health loop); the health loop and timers (host-run until asked); broker transfer (a feature; never fake a handoff); FULL / silent pacing (behaviour change, not refactor).
+- **Compatibility surface:** the members App and the UI still call on the client.
 
-The move-only path ends here. Further shrink needs a new port (socket abstraction or storage wipe port) or a feature decision.
+The move-only path ends here. Further shrink needs a socket abstraction or a feature decision (the storage wipe port is done).
 
 ### Phase E — client-owned public I/O
 
 Long-term goal: `Unison.WhatsAppClient` publishable / reusable without dragging Unison UI models — a portable WhatsApp **policy** library whose **entry and exit** types live on the client (or a thin contracts package next to it), not on Unison.Core ViewModel-shaped models.
 
-Until the csproj flip, façades **keep** exposing Core `I*` contracts to ViewModels (dependency arrow `WhatsAppClient` → `Core` stays). That is portable vs WinRT; it is **not** yet portable vs Unison’s app domain.
+Façades still expose the same `I*` contracts to ViewModels, but those contracts now live in `Unison.Domain`, and WhatsAppClient no longer references `Unison.Core` (§ Phase E — flip done as an assembly split). The client is portable vs WinRT and vs Unison’s ViewModels. It still shares the bindable `ChatMessage` / `ChatItem` models with the UI (§ Phase E — closed at mutations).
 
 #### Phase E — Auto batch (envelopes, no csproj flip)
 
@@ -681,7 +695,7 @@ Owners and façades speak requests/DTOs on the client side; Core `IMessageServic
 
 #### Phase E — closed at mutations (decided)
 
-Phase E stops at the envelopes above. The rest stays on Core `ChatMessage` / `ChatItem` on purpose, and the csproj flip is **not** scheduled.
+Mutations stop at the envelopes above. The rest stays on the shared `ChatMessage` / `ChatItem` on purpose. The csproj flip happened anyway, as a move (next section), so this decision no longer blocks it.
 
 **Why:** the timeline cache and the UI share the same `ChatMessage` instances. Receipts, status, media hydration (`Ensure*Available`, `PrepareLocalPlaybackInBackground`) and inbound appliers mutate those instances, and XAML updates through property change. A request → DTO → `ToBubble` round trip hands out a **copy**, so anything written afterwards never reaches the screen. The first send batch hit exactly that: audio playback prep ran on a copy until it moved inside `OutgoingMediaSend`, onto the bubble the timeline accepted.
 
@@ -689,7 +703,41 @@ Phase E stops at the envelopes above. The rest stays on Core `ChatMessage` / `Ch
 
 **Stays Core-shaped:** load/timeline APIs, `Ensure*Available`, inbound wire appliers (`AcceptIncoming*`, `ApplyIncoming*`), receipt/status apply, persist, other façades’ list/projection helpers.
 
-**Reopening it** means a UI-owned bubble model fed by client change events (not DTO copies), then the flip. That is a redesign; plan it first, do not slice it mechanically.
+**Reopening it** means a UI-owned bubble model fed by client change events (not DTO copies). That is a redesign; plan it first, do not slice it mechanically. Stages E1 and E2 of the plan below are that redesign.
+
+#### Phase E — flip done as an assembly split
+
+The flip shipped without waiting for E1/E2. Everything the client and the stores read moved, unchanged, from `src/Unison.Core` into a new `src/Unison.Domain` project:
+
+| Project | Holds | References |
+|---|---|---|
+| `Unison.Domain` (343 files) | Models, contracts (including `Contracts/WhatsApp`), state, mappers, product policy, pure helpers | Nothing in Unison |
+| `Unison.Core` (226 files) | ViewModels, factories, navigation, the helpers, models and contracts only the UI reads | `Unison.Domain` |
+| `Unison.WhatsAppClient` | Façades and owners | `Unison.Domain`, `Unison.Socket` |
+| `Unison.Persistence` | SQLite stores | `Unison.Domain` |
+
+Namespaces stay `Unison.Core.*` (Domain sets `RootNamespace` to `Unison.Core`), so no `using` changed, and moving a type across later is a file move. The set was the transitive closure of every Core type WhatsAppClient names. The compiler then added the extension-method classes and the four types Persistence needed.
+
+What this settles: the client cannot reach a ViewModel, a factory or navigation, and a test host can compile WhatsAppClient + Socket + Baileys + Domain with no Core. That is the E6 exit check, with Domain standing in for the planned Contracts package.
+
+What it does not settle: Domain still carries the bindable `ChatMessage` / `ChatItem` and `ObservableCollection<ChatItem>` state, because the UI and the client share those instances. E3 and E4 (separate Contracts package, client-only models moved into the client) become optional tidy-ups, and E5 is met as far as assemblies go. E1/E2 stay a behaviour redesign, not scheduled.
+
+#### Phase E — reopen plan (historical; E3–E6 met by the split)
+
+Measured before planning: 412 of 737 WhatsAppClient files use `Unison.Core`. 91 Core model types are referenced, led by `ChatItem` (71 files) and `ChatMessage` (70). The client implements the façade interfaces in `Core.Contracts.WhatsApp` (135 files). It also uses `Core.State` (97) and `Core.Helpers` (193). The flip is therefore a change of ownership, not a reference edit. Each stage below lands alone, keeps the suite green and the UWP build passing, and has an exit grep.
+
+| Stage | What moves | Exit check | Device run |
+|---|---|---|---|
+| E1 — bubble ownership | Core gets a UI-owned `MessageBubble` (property change) that the chat timeline holds. The client keeps a plain message record and raises `MessageChanged(chatJid, messageId, change)` deltas. Every mutation site listed in "Stays Core-shaped" (receipts and status, `Ensure*Available`, playback prep, inbound appliers, reactions, revoke, edit) emits a delta instead of writing a shared instance | No WhatsAppClient write to a `ChatMessage` property the XAML binds. One test per mutation kind proves that the delta reaches the bubble | Yes: ticks, media download, audio playback, reactions, revoke, all on a live chat |
+| E2 — chat row ownership | Same for the list: Core `ChatRow` fed by `ChatChanged` deltas. `ChatStateStore` splits into client state (plain) and the Core `ObservableCollection` | No WhatsAppClient reference to `ObservableCollection<ChatItem>` | Yes: unread, preview, pin, archive, typing |
+| E3 — shared vocabulary | New `Unison.WhatsApp.Contracts` (netstandard2.0, no references) for the primitives both sides read (`ChatPreviewKind`, `ChatMessageKind`, `MessageSendState`, `ChatKind`, …). Moved, not mirrored | One definition per enum; Core and the client both reference Contracts | No |
+| E4 — client-only models | Models only the client reads (`HistoryMessage*`, `ReceiptFacts`, `IncomingRouteTrace`, `PendingReaction`, `GroupMemberHint`, …) move into WhatsAppClient | `rg "using Unison.Core.Models" src/Unison.WhatsAppClient` lists only E5 leftovers | No |
+| E5 — façade contracts | `Core.Contracts.WhatsApp` interfaces move to Contracts, in client I/O types (the existing `Io/` envelopes). Core ViewModels keep calling them through Core-side mappers at the composition root | No ViewModel-shaped type in a façade signature | Smoke |
+| E6 — helpers and the flip | Pure helpers the client uses move to the client or Contracts. WhatsAppClient drops `Unison.Core` from its csproj | A test-host project compiles against WhatsAppClient + Socket + Baileys + Contracts with no Core | Full regression |
+
+Rules while it runs: no dual model trees between stages (move, never copy), and pacing knobs are untouched. E1 and E2 are where live updates can silently break, so neither ships without its device run.
+
+Status: E3–E6 met by the `Unison.Domain` split above (no Contracts package; Domain plays that role). E1 and E2 are not started and not scheduled; they need an explicit ask and a device run each.
 
 | Now (C/D) | Later (E) |
 |---|---|
@@ -713,7 +761,6 @@ Phase E stops at the envelopes above. The rest stays on Core `ChatMessage` / `Ch
 - Immediate rename of `Unison.Baileys` → Protocol (document the mental model only).
 - Passing `StreamSocket` (or other WinRT handles) into Application / façades / Socket constructors.
 - A second WhatsApp client implemented in parallel with `WhatsAppService`.
-- Cold restore of a broker-owned socket after process death (still not wired; see [Background broker](Background-Broker) / [Migration](Migration)).
 - Merging Application into Baileys or Socket.
 - **During C/D:** dual Core↔client model/enum trees for the same concept (deferred to Phase E; see above).
 

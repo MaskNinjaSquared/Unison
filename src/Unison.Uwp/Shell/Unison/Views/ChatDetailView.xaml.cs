@@ -17,7 +17,7 @@ using global::Unison.Core.ViewModels;
 using global::Unison.Uwp.Client;
 using global::Unison.Uwp.Helpers;
 using global::Unison.Uwp.Services;
-using global::Unison.Uwp.Services.Diagnostics;
+using global::Unison.WhatsAppClient.Helpers;
 using global::Unison.Uwp.Services.WhatsApp;
 using global::Unison.Uwp.UI.Controls;
 using global::Unison.Uwp.UI.Helpers;
@@ -36,7 +36,6 @@ using System.Threading.Tasks;
 using System.Linq;
 using Windows.UI.Xaml.Media;
 using UiViews = global::Unison.Uwp.UI.Views;
-using Unison.WhatsAppClient.Helpers;
 
 namespace Unison.Uwp.Shell.Unison.Views
 {
@@ -127,7 +126,12 @@ namespace Unison.Uwp.Shell.Unison.Views
         private IMessageService MessagesFacade =>
             App.Services?.GetService(typeof(IMessageService)) as IMessageService;
 
-        public bool HasActiveChat => ActiveChatGrid.Visibility == Visibility.Visible;
+        /// <summary>
+        /// Bound conversation. Not <c>ActiveChatGrid.Visibility</c>: on Mobile Minimal the
+        /// detail host stays Collapsed until NarrowDetail, and a Collapsed ancestor must
+        /// not make a successful Prepare look like a failed open.
+        /// </summary>
+        public bool HasActiveChat => _activeChat != null;
 
         /// <inheritdoc />
         public bool PreferFastTimelineLoad { get; set; }
@@ -319,7 +323,8 @@ namespace Unison.Uwp.Shell.Unison.Views
             ViewModel.MessageSent += ViewModel_MessageSent;
             ViewModel.MessagePinnedChanged += ViewModel_MessagePinnedChanged;
             ViewModel.PresenceAnimationRequested += ViewModel_PresenceAnimationRequested;
-            ViewModel.PropertyChanged += ViewModel_PropertyChanged;
+            ViewModel.SearchNavigationRequested += ViewModel_SearchNavigationRequested;
+            ViewModel.DayPickerRequested += ViewModel_DayPickerRequested;            ViewModel.PropertyChanged += ViewModel_PropertyChanged;
         }
 
         private void DetachViewModelEvents()
@@ -334,7 +339,8 @@ namespace Unison.Uwp.Shell.Unison.Views
             ViewModel.MessageSent -= ViewModel_MessageSent;
             ViewModel.MessagePinnedChanged -= ViewModel_MessagePinnedChanged;
             ViewModel.PresenceAnimationRequested -= ViewModel_PresenceAnimationRequested;
-            ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
+            ViewModel.SearchNavigationRequested -= ViewModel_SearchNavigationRequested;
+            ViewModel.DayPickerRequested -= ViewModel_DayPickerRequested;            ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
         }
 
         private void ViewModel_BackRequested(object sender, EventArgs e)
@@ -348,6 +354,66 @@ namespace Unison.Uwp.Shell.Unison.Views
             _ = StickScrollToBottomAfterSendAsync();
         }
 
+        /// <summary>Search hit / day jump: scroll to the bubble and flash it.</summary>
+        private async void ViewModel_SearchNavigationRequested(object sender, ChatMessageViewModel target)
+        {
+            if (target == null)
+            {
+                return;
+            }
+
+            if (_activeChat != null)
+            {
+                bool isGroup = _activeChat.IsGroup ||
+                    _activeChat.JID.EndsWith("@g.us", StringComparison.OrdinalIgnoreCase);
+                RecomputeMessageRuns(_messages, isGroup);
+            }
+
+            TryScrollIntoView(target);
+            await FlashMessageHighlightAsync(target).ConfigureAwait(true);
+        }
+
+        private async void ViewModel_DayPickerRequested(object sender, IReadOnlyList<ChatMessageDayMarker> days)
+        {
+            string messageId = await global::Unison.Uwp.UI.Helpers.ChatDayPickerDialog.PickAsync(days);
+            if (!string.IsNullOrWhiteSpace(messageId) && ViewModel != null)
+            {
+                await ViewModel.GoToMessageAsync(messageId);
+            }
+        }
+
+        private void SearchTextBox_KeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            if (ViewModel == null)
+            {
+                return;
+            }
+
+            if (e.Key == Windows.System.VirtualKey.Escape)
+            {
+                e.Handled = true;
+                ViewModel.CloseSearchCommand.Execute(null);
+                return;
+            }
+
+            if (e.Key != Windows.System.VirtualKey.Enter)
+            {
+                return;
+            }
+
+            // Enter → next (older) hit, Shift+Enter → previous (newer).
+            var shift = Window.Current.CoreWindow.GetKeyState(Windows.System.VirtualKey.Shift);
+            bool backwards = (shift & Windows.UI.Core.CoreVirtualKeyStates.Down) ==
+                Windows.UI.Core.CoreVirtualKeyStates.Down;
+            System.Windows.Input.ICommand command = backwards
+                ? ViewModel.SearchPrevCommand
+                : ViewModel.SearchNextCommand;
+            e.Handled = true;
+            if (command.CanExecute(null))
+            {
+                command.Execute(null);
+            }
+        }
         private void ViewModel_MessagePinnedChanged(object sender, EventArgs e)
         {
             _ = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, UpdatePinnedBanner);
@@ -417,6 +483,7 @@ namespace Unison.Uwp.Shell.Unison.Views
         {
             e.Handled = true;
             ViewModel?.DismissReply();
+            ViewModel?.DismissEdit();
         }
 
         /// <summary>Choosing an option dismisses the bar, as a flyout item would.</summary>
@@ -857,6 +924,14 @@ namespace Unison.Uwp.Shell.Unison.Views
 
         private void ViewModel_PropertyChanged(object sender, PropertyChangedEventArgs e)
         {
+            if (e.PropertyName == nameof(ChatDetailViewModel.IsSearchOpen) &&
+                ViewModel != null &&
+                ViewModel.IsSearchOpen)
+            {
+                _ = Dispatcher.RunAsync(
+                    CoreDispatcherPriority.Normal,
+                    () => SearchTextBox.Focus(FocusState.Programmatic));
+            }
             if (e.PropertyName == nameof(ChatDetailViewModel.IsChatDetailInfoOpen) ||
                 e.PropertyName == nameof(ChatDetailViewModel.ChatDetailInfo))
             {
@@ -1659,7 +1734,8 @@ namespace Unison.Uwp.Shell.Unison.Views
 
                 // Position is held by ItemsUpdatingScrollMode="KeepLastItemInView" alone; a ChangeView
                 // here would cut the user's fling short.
-                ChatTimelineLoadMoreResult result = await ViewModel.LoadMoreMessagesAsync();
+                CancellationToken token = _chatLoadCts?.Token ?? CancellationToken.None;
+                ChatTimelineLoadMoreResult result = await ViewModel.LoadMoreMessagesAsync(token);
                 WriteTimelineDiagnostics(
                     "load-more-result",
                     "prepended=" + (result?.PrependedCount ?? 0) +
@@ -1688,6 +1764,10 @@ namespace Unison.Uwp.Shell.Unison.Views
                 {
                     Debug.WriteLine($"[ChatDetailView] Reached start of history for {_activeChat.JID}");
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                WriteTimelineDiagnostics("load-more-cancelled", null);
             }
             catch (Exception ex)
             {
@@ -1755,6 +1835,7 @@ namespace Unison.Uwp.Shell.Unison.Views
             bool archived = ViewModel.ActiveChat?.Status == global::Unison.Core.Models.ChatStatus.Archived;
             bool compactHeader = IsCompactHeaderCallLayout();
             bool canVoiceCall = ViewModel.CanCallPhone;
+            bool canVideoCall = ViewModel.CanCallVideo;
             foreach (var item in flyout.Items)
             {
                 var menuItem = item as MenuFlyoutItem;
@@ -1796,7 +1877,7 @@ namespace Unison.Uwp.Shell.Unison.Views
                 }
                 else if (string.Equals(tag, "headerVideoCall", StringComparison.Ordinal) && menuItem != null)
                 {
-                    menuItem.Visibility = compactHeader && canVoiceCall
+                    menuItem.Visibility = compactHeader && canVideoCall
                         ? Visibility.Visible
                         : Visibility.Collapsed;
                 }
@@ -2449,7 +2530,7 @@ namespace Unison.Uwp.Shell.Unison.Views
 
                 // Roster / avatar / strip — only after surface paint (was blocking Mobile navigate).
                 ViewModel.EnrichActiveChatAfterPaint(chat, chatChanged: true);
-                ChatOpenMetadataProbe.WriteAsync(chat);
+                App.Services?.GetService<ChatOpenMetadataProbe>()?.Write(chat);
 
                 // Mobile: list→detail waits 2s for NarrowDetail paint. Toast/deep-link skips
                 // that pause so tip-swapped cannot starve LoadMessages on the dispatcher.
@@ -2471,7 +2552,16 @@ namespace Unison.Uwp.Shell.Unison.Views
                 List<ChatMessage> messages;
                 try
                 {
-                    messages = await MessagesFacade.LoadMessagesForChatAsync(requestedJid);
+                    messages = await MessagesFacade.LoadMessagesForChatAsync(requestedJid, token);
+                }
+                catch (OperationCanceledException)
+                {
+                    WriteChatOpenDiagnostics(
+                        "aborted",
+                        requestedJid,
+                        "stage=during-load; reason=cancelled");
+                    ViewModel.EndLoadingMessages();
+                    return;
                 }
                 catch (Exception ex)
                 {
@@ -3355,8 +3445,9 @@ namespace Unison.Uwp.Shell.Unison.Views
             try
             {
                 bool stickToBottom = IsFollowingTimelineEnd();
+                CancellationToken token = _chatLoadCts?.Token ?? CancellationToken.None;
                 List<ChatMessage> serviceMessages = await MessagesFacade
-                    .LoadRecentMessagesForSyncAsync(requestedJid)
+                    .LoadRecentMessagesForSyncAsync(requestedJid, token)
                     .ConfigureAwait(false);
                 if (_activeChat == null ||
                     !string.Equals(Jids.PeekCanonicalJid(_activeChat.JID), requestedJid, StringComparison.OrdinalIgnoreCase) ||
@@ -3416,6 +3507,9 @@ namespace Unison.Uwp.Shell.Unison.Views
                     }
                 });
             }
+            catch (OperationCanceledException)
+            {
+            }
             catch (Exception ex)
             {
                 Debug.WriteLine($"[ChatDetailView] SyncMessagesFromServiceAsync failed: {ex.Message}");
@@ -3429,6 +3523,11 @@ namespace Unison.Uwp.Shell.Unison.Views
                     _ = SyncMessagesFromServiceAsync();
                 }
             }
+        }
+
+        private void MessageInput_Paste(object sender, TextControlPasteEventArgs e)
+        {
+            ChatDetailClipboardPaste.OnPaste(ViewModel, e);
         }
 
         private void MessageInput_KeyDown(object sender, KeyRoutedEventArgs e)
@@ -3647,7 +3746,16 @@ namespace Unison.Uwp.Shell.Unison.Views
             ChatMessageViewModel target = ViewModel.FindMessageById(quotedMessageId);
             if (target == null)
             {
-                target = await ViewModel.NavigateToQuotedMessageAsync(quotedMessageId).ConfigureAwait(true);
+                CancellationToken token = _chatLoadCts?.Token ?? CancellationToken.None;
+                try
+                {
+                    target = await ViewModel.NavigateToQuotedMessageAsync(quotedMessageId, cancellationToken: token)
+                        .ConfigureAwait(true);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
                 if (target != null && _activeChat != null)
                 {
                     bool isGroup = _activeChat.IsGroup ||

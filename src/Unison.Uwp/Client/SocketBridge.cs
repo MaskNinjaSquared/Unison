@@ -1,13 +1,13 @@
 // =============================================================================
 // SocketBridge
 //
-// The Unison.Socket stack wearing the legacy socket's interface.
+// The Unison.Socket stack behind the client's socket slices.
 //
-// WhatsAppService is a large class that talks to one connection through
-// IWhatsAppSocket. This implements that interface over WhatsAppSession, so the
-// new stack can carry a real account while the service above it stays exactly as
-// it is. That is the point: the connection is replaced first and on its own, and
-// the service is dismantled afterwards, rather than both at once.
+// The connection host and the wire adapters each name one slice - IWireConnection,
+// IMessageWireSocket, IGroupWireSocket, IChatAccountSocket, IChannelWireSocket,
+// IHistoryWireSocket, IContactWireSocket (and IAvatarSocket through the group and
+// channel slices). This class implements all of them over WhatsAppSession; the
+// legacy events below are wired by SocketEventHandlerWiring on the UWP side.
 //
 // The translation is mostly downhill - the new stack publishes richer events
 // than the old one had, so most of the work here is throwing detail away.
@@ -54,14 +54,24 @@ using Unison.Socket.UseCases.Auth;
 using Unison.Socket.UseCases.Chats;
 using Unison.Socket.UseCases.Messages;
 using Unison.Socket.WABinary;
-using Unison.Uwp.Data;
 using Unison.Uwp.Services;
 using Unison.Uwp.Services.Socket;
 using Unison.Uwp.Transport;
+using ProfilePictureResult = Unison.WhatsAppClient.Abstractions.ProfilePictureResult;
+using Unison.WhatsAppClient.Abstractions;
+using Unison.WhatsAppClient.Helpers;
+using Unison.Persistence;
 
 namespace Unison.Uwp.Client
 {
-    public sealed class SocketBridge : IWhatsAppSocket
+    public sealed class SocketBridge :
+        IWireConnection,
+        IMessageWireSocket,
+        IGroupWireSocket,
+        IChatAccountSocket,
+        IChannelWireSocket,
+        IHistoryWireSocket,
+        IContactWireSocket
     {
         private static readonly Task Done = Task.FromResult(true);
 
@@ -210,11 +220,12 @@ namespace Unison.Uwp.Client
 
             // Same reasoning as the legacy client: reloading every Signal file is the slowest
             // part of a resume, so a store that is already warm is kept.
-            _keyStore = sharedKeyStore ?? new FileKeyStore();
+            _keyStore = sharedKeyStore ?? new FileKeyStore(new WinRtAppDataPaths(), RuntimeDiagnosticsService.Instance);
             _reuseLoadedKeyState = sharedKeyStore != null && reuseLoadedKeyState;
             _signal = new SignalHandler(_authState, _keyStore);
             // Prefer the DI singleton so JidAliasTable and ContactFacade share one cache (3.7b).
-            _lidMappings = lidMappings ?? new LidMappingStore(new SqliteLidMappingStorage());
+            _lidMappings = lidMappings ?? new LidMappingStore(
+                new LidMappingStorageAdapter(new SqliteLidMappingStorage(new WinRtAppDataPaths())));
             _log = new DelegateSocketLog(line =>
             {
                 Diag.W("[Bridge] " + line);
@@ -278,12 +289,6 @@ namespace Unison.Uwp.Client
 
         public event EventHandler OnSessionInitialized;
 
-        // Pairing companion-reg and app-state collection names are handled inside
-        // Unison.Socket (PairingFlow / app-state use cases). Kept for IWhatsAppSocket.
-#pragma warning disable CS0067
-        public event EventHandler<BinaryNode> OnLinkCodeCompanionReg;
-#pragma warning restore CS0067
-
         public event EventHandler<BinaryNode> OnMessage;
 
         public event EventHandler<BinaryNode> OnReceiptReceived;
@@ -309,11 +314,6 @@ namespace Unison.Uwp.Client
         public event Func<object, DirtyNotificationEventArgs, Task> OnDirtyNotificationReceived;
 
         public event Func<object, int, Task> OnReceivedPendingNotifications;
-
-        // App-state dirty notifications already go through OnDirtyNotificationReceived.
-#pragma warning disable CS0067
-        public event Func<object, string, Task> OnServerSyncCollectionReceived;
-#pragma warning restore CS0067
 
         // -- Host callbacks --------------------------------------------------
 
@@ -482,25 +482,89 @@ namespace Unison.Uwp.Client
         }
 
         /// <summary>
-        /// Always false. Nodes are handled as they are decoded rather than through a queue, so
-        /// there is no backlog that could stall - the equivalent symptom shows up as silence,
-        /// which <see cref="HasFreshConnection"/> already reports.
+        /// True when the serial node-dispatch chain has held work longer than
+        /// <paramref name="maximumStall"/>. Distinct from inbound-frame silence.
         /// </summary>
         public bool HasStalledNodeProcessing(TimeSpan maximumStall)
         {
-            return false;
+            WhatsAppSession session = Current;
+            return session != null &&
+                session.Connection != null &&
+                session.Connection.HasStalledNodeProcessing(maximumStall);
+        }
+
+        public bool IsDrainingOffline
+        {
+            get
+            {
+                MessageModule messages = TryGetMessages();
+                return messages != null && messages.Nodes != null && messages.Nodes.IsDrainingOffline;
+            }
+        }
+
+        public int PendingOfflineCount
+        {
+            get
+            {
+                MessageModule messages = TryGetMessages();
+                return messages != null && messages.Nodes != null
+                    ? messages.Nodes.PendingOfflineCount
+                    : 0;
+            }
+        }
+
+        public bool HasStalledOfflineProcessing(TimeSpan maximumStall)
+        {
+            MessageModule messages = TryGetMessages();
+            return messages != null &&
+                messages.Nodes != null &&
+                messages.Nodes.HasStalledOfflineProcessing(maximumStall);
         }
 
         // -- Diagnostics -----------------------------------------------------
 
         public int QueuedNodeProcessingCount
         {
-            get { return 0; }
+            get
+            {
+                WhatsAppSession session = Current;
+                return session != null && session.Connection != null
+                    ? session.Connection.QueuedNodeProcessingCount
+                    : 0;
+            }
         }
 
         public int PendingQueryCount
         {
-            get { return 0; }
+            get
+            {
+                WhatsAppSession session = Current;
+                return session != null && session.Connection != null
+                    ? session.Connection.PendingQueryCount
+                    : 0;
+            }
+        }
+
+        public long LastDispatchDurationMs
+        {
+            get
+            {
+                WhatsAppSession session = Current;
+                return session != null && session.Connection != null
+                    ? session.Connection.LastDispatchDurationMs
+                    : 0;
+            }
+        }
+
+        public string LastDispatchNodeTag
+        {
+            get
+            {
+                WhatsAppSession session = Current;
+                return session != null && session.Connection != null
+                    ? session.Connection.LastDispatchNodeTag
+                    : string.Empty;
+            }
         }
 
         public long DecodedNodeCount
@@ -615,7 +679,7 @@ namespace Unison.Uwp.Client
         }
 
         /// <summary>
-        /// <see cref="IWhatsAppSocket"/> entry. The live host must call
+        /// <see cref="IWireConnection"/> entry. The live host must call
         /// <see cref="ConnectWithTransportsAsync"/> so WinRT construction stays outside the bridge.
         /// </summary>
         public Task ConnectAsync()
@@ -697,6 +761,70 @@ namespace Unison.Uwp.Client
                 throw new ArgumentNullException(nameof(innerTransport));
             }
 
+            WhatsAppSession session = AttachSession(innerTransport, expectOfflineBacklog: _authState.Registered);
+            await session.ConnectAsync().ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Adopts the socket the broker held before this process, in place of a connect. True
+        /// only when the server answered a ping over <paramref name="noise"/>; on false nothing
+        /// was reported, the transport is disposed and the caller connects fresh.
+        /// </summary>
+        public async Task<bool> TryResumeFromBrokerAsync(
+            IWhatsAppTransport innerTransport,
+            NoiseSessionState noise,
+            TimeSpan livenessTimeout)
+        {
+            if (innerTransport == null)
+            {
+                throw new ArgumentNullException(nameof(innerTransport));
+            }
+
+            if (!_authState.Registered)
+            {
+                innerTransport.Dispose();
+                return false;
+            }
+
+            if (Current != null)
+            {
+                Disconnect();
+            }
+
+            Raise(OnConnectionUpdate, "connecting");
+
+            // An open session gets no new <ib offline>, so there is no backlog to wait for.
+            WhatsAppSession session = AttachSession(innerTransport, expectOfflineBacklog: false);
+            bool resumed;
+            try
+            {
+                resumed = await session.ResumeFromBrokerAsync(
+                    noise,
+                    livenessTimeout,
+                    () =>
+                    {
+                        _handshakeComplete = true;
+                        Raise(OnConnectionUpdate, "connected");
+                    }).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                RuntimeDiagnosticsService.Instance.RecordException("socket-broker", "cold-restore-failed", ex);
+                resumed = false;
+            }
+
+            if (!resumed)
+            {
+                Disconnect();
+                return false;
+            }
+
+            await NoiseSessionStore.ClearAsync().ConfigureAwait(false);
+            return true;
+        }
+
+        private WhatsAppSession AttachSession(IWhatsAppTransport innerTransport, bool expectOfflineBacklog)
+        {
             var transport = new WaTransportAdapter(innerTransport);
             var session = new WhatsAppSession(transport, _authState, _config, _log, events: _events);
 
@@ -731,12 +859,12 @@ namespace Unison.Uwp.Client
                 _transport = transport;
                 _messages = messages;
                 _offline = offline;
-                _awaitingInitialSync = _authState.Registered;
+                _awaitingInitialSync = expectOfflineBacklog;
             }
 
             // A first pairing has no backlog to buffer, and holding the pairing traffic back
             // would only delay the QR feedback.
-            if (_authState.Registered)
+            if (expectOfflineBacklog)
             {
                 offline.BeginBuffering();
             }
@@ -748,7 +876,7 @@ namespace Unison.Uwp.Client
                 "name=" + (innerTransport.Name ?? "<none>") +
                 "; transportName=" + _activeTransportName);
 
-            await session.ConnectAsync().ConfigureAwait(false);
+            return session;
         }
 
         /// <summary>
@@ -2064,8 +2192,75 @@ namespace Unison.Uwp.Client
                 Font = font
             };
 
-            // The relay returns once the stanza is written, and a refused Status is refused
-            // afterwards, so the id is minted here and registered before the send.
+            return await SendStatusAndAwaitAckAsync(content, statusJidList).ConfigureAwait(false);
+        }
+
+        public async Task<string> SendImageStatusAsync(
+            byte[] imageBytes,
+            string caption,
+            IList<string> statusJidList)
+        {
+            if (imageBytes == null || imageBytes.Length == 0)
+            {
+                throw new ArgumentException("An image Status needs image bytes", nameof(imageBytes));
+            }
+
+            if (statusJidList == null || statusJidList.Count == 0)
+            {
+                throw new ArgumentException("A Status needs at least one recipient", nameof(statusJidList));
+            }
+
+            var content = new MediaContent(imageBytes, Unison.Socket.Media.MediaType.Image)
+            {
+                Mimetype = "image/jpeg",
+                Caption = string.IsNullOrWhiteSpace(caption) ? null : caption.Trim(),
+                Thumbnail = await BuildThumbnailAsync(imageBytes).ConfigureAwait(false)
+            };
+
+            return await SendStatusAndAwaitAckAsync(content, statusJidList).ConfigureAwait(false);
+        }
+
+        public async Task<string> SendVideoStatusAsync(
+            byte[] videoBytes,
+            string mimeType,
+            int seconds,
+            int width,
+            int height,
+            byte[] thumbnail,
+            string caption,
+            IList<string> statusJidList)
+        {
+            if (videoBytes == null || videoBytes.Length == 0)
+            {
+                throw new ArgumentException("A video Status needs video bytes", nameof(videoBytes));
+            }
+
+            if (statusJidList == null || statusJidList.Count == 0)
+            {
+                throw new ArgumentException("A Status needs at least one recipient", nameof(statusJidList));
+            }
+
+            var content = new MediaContent(videoBytes, Unison.Socket.Media.MediaType.Video)
+            {
+                Mimetype = string.IsNullOrWhiteSpace(mimeType) ? "video/mp4" : mimeType,
+                Caption = string.IsNullOrWhiteSpace(caption) ? null : caption.Trim(),
+                Seconds = Math.Max(0, seconds),
+                Width = Math.Max(0, width),
+                Height = Math.Max(0, height),
+                Thumbnail = thumbnail != null && thumbnail.Length > 0 ? thumbnail : null
+            };
+
+            return await SendStatusAndAwaitAckAsync(content, statusJidList).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// The relay returns once the stanza is written, and a refused Status is refused
+        /// afterwards, so the id is minted here and registered before the send.
+        /// </summary>
+        private async Task<string> SendStatusAndAwaitAckAsync(
+            OutgoingContent content,
+            IList<string> statusJidList)
+        {
             string messageId = GenerateMessageId();
             using (SentAckWait ack = RequireMessages().SentAcks.Expect(messageId))
             {
@@ -2099,6 +2294,30 @@ namespace Unison.Uwp.Client
             };
 
             return await SendAsync(jid, content, explicitMessageId).ConfigureAwait(false);
+        }
+
+        public Task<string> SendStickerMessageAsync(
+            string jid,
+            byte[] webpBytes,
+            int width,
+            int height,
+            bool animated,
+            string explicitMessageId = null)
+        {
+            if (webpBytes == null || webpBytes.Length == 0)
+            {
+                throw new ArgumentException("Sticker payload is empty", nameof(webpBytes));
+            }
+
+            var content = new MediaContent(webpBytes, Unison.Socket.Media.MediaType.Sticker)
+            {
+                Mimetype = "image/webp",
+                Width = width,
+                Height = height,
+                IsAnimatedSticker = animated
+            };
+
+            return SendAsync(jid, content, explicitMessageId);
         }
 
         public Task<string> SendAudioMessageAsync(
@@ -2182,6 +2401,32 @@ namespace Unison.Uwp.Client
             return SendAsync(jid, new DeleteContent(key), null);
         }
 
+        public Task<string> SendEditMessageAsync(
+            string jid,
+            global::Proto.MessageKey targetKey,
+            string newText)
+        {
+            if (targetKey == null || string.IsNullOrWhiteSpace(targetKey.Id))
+            {
+                throw new ArgumentException("A valid target message key is required", nameof(targetKey));
+            }
+
+            if (string.IsNullOrEmpty(newText))
+            {
+                throw new ArgumentException("Edited text is required", nameof(newText));
+            }
+
+            var key = new MessageEnvelopeKey
+            {
+                Id = targetKey.Id,
+                RemoteJid = string.IsNullOrEmpty(targetKey.RemoteJid) ? jid : targetKey.RemoteJid,
+                FromMe = targetKey.FromMe,
+                Participant = targetKey.Participant
+            };
+
+            return SendAsync(jid, new EditContent(key, newText), null);
+        }
+
         public Task<string> SendReactionMessageAsync(
             string jid,
             global::Proto.MessageKey targetKey,
@@ -2201,6 +2446,67 @@ namespace Unison.Uwp.Client
             };
 
             return SendAsync(jid, new ReactionContent(key, emoji ?? string.Empty), null);
+        }
+
+        public Task StarMessageAsync(string jid, string messageId, bool fromMe, bool starred)
+        {
+            if (string.IsNullOrWhiteSpace(jid) || string.IsNullOrWhiteSpace(messageId))
+            {
+                return Task.CompletedTask;
+            }
+
+            return RequireAppState().Patch.ExecuteAsync(
+                AppStatePatchFactory.Star(jid, messageId, fromMe, starred));
+        }
+
+        public Task<string> SendContactMessageAsync(
+            string jid,
+            string displayName,
+            System.Collections.Generic.IList<string> vcards,
+            string explicitMessageId = null)
+        {
+            if (vcards == null || vcards.Count == 0)
+            {
+                throw new ArgumentException("At least one vCard is required", nameof(vcards));
+            }
+
+            var content = new ContactContent
+            {
+                DisplayName = displayName ?? string.Empty
+            };
+            for (int i = 0; i < vcards.Count; i++)
+            {
+                if (!string.IsNullOrWhiteSpace(vcards[i]))
+                {
+                    content.Vcards.Add(vcards[i]);
+                }
+            }
+
+            if (content.Vcards.Count == 0)
+            {
+                throw new ArgumentException("At least one vCard is required", nameof(vcards));
+            }
+
+            return SendAsync(jid, content, explicitMessageId);
+        }
+
+        public Task<string> SendLocationMessageAsync(
+            string jid,
+            double latitude,
+            double longitude,
+            string name,
+            string address,
+            string explicitMessageId = null)
+        {
+            var content = new LocationContent
+            {
+                Latitude = latitude,
+                Longitude = longitude,
+                Name = name,
+                Address = address
+            };
+
+            return SendAsync(jid, content, explicitMessageId);
         }
 
         public Task<string> RequestHistorySyncOnDemandAsync(
@@ -3289,9 +3595,9 @@ namespace Unison.Uwp.Client
                     chatJid = signalingTo;
                 }
 
-                DateTime stamp = call.Date > 0
-                    ? DateTimeOffset.FromUnixTimeSeconds(call.Date).UtcDateTime
-                    : DateTime.UtcNow;
+                DateTime stamp = Unison.Core.Helpers.Calls.CallWireMetrics.TimestampUtcFromUnix(
+                    call.Date,
+                    DateTime.UtcNow);
 
                 string callerJid = call.From;
                 if (string.IsNullOrWhiteSpace(callerJid) ||
@@ -3314,10 +3620,15 @@ namespace Unison.Uwp.Client
                     MuteState = call.MuteState,
                     TransportMessageType = call.TransportMessageType,
                     P2pCandRound = call.P2pCandRound,
-                    DurationSeconds = call.DurationSeconds,
+                    DurationSeconds = Unison.Core.Helpers.Calls.CallWireMetrics.NormalizeDurationSeconds(
+                        call.DurationSeconds),
                     IsSignalingControl = control,
                     CallCreatorJid = call.CallCreator,
-                    MediaHints = Unison.WhatsAppClient.Calls.CallMediaHintsMapper.From(call)
+                    MediaHints = Unison.WhatsAppClient.Calls.CallMediaHintsMapper.From(call),
+                    VideoState = call.VideoState,
+                    VideoOrientation = call.VideoOrientation,
+                    HasVideoOrientation = call.HasVideoOrientation,
+                    VideoDec = call.VideoDec
                 });
             }
 

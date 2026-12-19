@@ -6,7 +6,7 @@ namespace Unison.WhatsAppClient.Abstractions
 {
     /// <summary>
     /// What <see cref="Helpers.StartupMaintenanceHost"/> still needs from the connection owner:
-    /// connection-state init, window visibility, quiet/memory waits and the phone INPC.
+    /// connection-state init, window visibility and quiet/memory waits.
     /// </summary>
     public interface IStartupMaintenanceHostPort
     {
@@ -22,7 +22,5 @@ namespace Unison.WhatsAppClient.Abstractions
             CancellationToken token);
 
         Task<bool> WaitForMemoryHeadroomAsync(string reason, CancellationToken token);
-
-        void NotifyCurrentUserPhoneChanged();
     }
 }

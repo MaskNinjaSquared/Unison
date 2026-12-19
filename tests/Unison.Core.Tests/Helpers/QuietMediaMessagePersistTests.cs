@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Models;
 using Unison.WhatsAppClient.Helpers;
-using Xunit;
+using Xunit;
 using Unison.WhatsAppClient.Abstractions;
 
 namespace Unison.Core.Tests.Helpers
@@ -95,6 +95,9 @@ namespace Unison.Core.Tests.Helpers
             public void RecordSendSuccess(string messageId) => throw new NotSupportedException();
 
             public void RecordSendFailure(string messageId, Exception error) =>
+                throw new NotSupportedException();
+
+            public void RecordSendParked(string messageId, Exception error) =>
                 throw new NotSupportedException();
 
             public void ReportError(Exception error) => throw new NotSupportedException();

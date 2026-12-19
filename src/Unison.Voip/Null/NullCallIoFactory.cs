@@ -15,6 +15,8 @@ namespace Unison.Voip.Null
 
         public ICallAudioSink CreateAudioSink() => new NullAudioSink();
 
+        public ICallVideoSink CreateVideoSink() => new NullVideoSink();
+
         public ICallUdpTransport CreateUdpTransport() => new NullUdpTransport();
 
         private sealed class NullAudioSource : ICallAudioSource
@@ -41,6 +43,17 @@ namespace Unison.Voip.Null
 
             public Task WriteAsync(float[] pcm, CancellationToken cancellationToken) =>
                 Task.CompletedTask;
+
+            public void Dispose()
+            {
+            }
+        }
+
+        private sealed class NullVideoSink : ICallVideoSink
+        {
+            public void WriteAccessUnit(byte[] annexB, int? rotationTurns = null)
+            {
+            }
 
             public void Dispose()
             {

@@ -334,6 +334,7 @@ namespace Unison.Core.ViewModels
         {
             if (!_attached) return;
             _attached = false;
+            _batchRendering = false;
             PrepareListUnload();
             ChatListVisiblePaintOwner.Release(this, _visiblePaintGeneration);
             _visiblePaintGeneration = 0;

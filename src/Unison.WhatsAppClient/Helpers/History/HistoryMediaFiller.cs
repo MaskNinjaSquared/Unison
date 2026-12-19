@@ -94,6 +94,33 @@ namespace Unison.WhatsAppClient.Helpers
                 ApplyLength(target, document.HasFileLength, document.FileLength);
 
                 target.MediaThumbnailJpeg = ToBytes(document.JpegThumbnail);
+                return;
+            }
+
+            if (msg.LocationMessage != null)
+            {
+                var loc = msg.LocationMessage;
+                if (loc.HasDegreesLatitude || loc.HasDegreesLongitude)
+                {
+                    target.MediaUrl = LocationGeoCodec.Encode(loc.DegreesLatitude, loc.DegreesLongitude);
+                }
+
+                target.MediaDirectPath = NullIfEmpty(loc.Address);
+                target.MediaFileName = NullIfEmpty(loc.Name);
+                target.MediaThumbnailJpeg = ToBytes(loc.JpegThumbnail);
+                return;
+            }
+
+            if (msg.LiveLocationMessage != null)
+            {
+                var live = msg.LiveLocationMessage;
+                if (live.HasDegreesLatitude || live.HasDegreesLongitude)
+                {
+                    target.MediaUrl = LocationGeoCodec.Encode(live.DegreesLatitude, live.DegreesLongitude);
+                }
+
+                target.MediaFileName = NullIfEmpty(live.Caption);
+                target.MediaThumbnailJpeg = ToBytes(live.JpegThumbnail);
             }
         }
 

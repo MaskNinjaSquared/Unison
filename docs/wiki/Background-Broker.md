@@ -10,6 +10,7 @@ The **session/protocol stack** now lives in `Unison.Socket`. The **raw TCP socke
 - References **only** `Unison.Baileys` — no Core, no Socket
 - Entry: `Unison.Background.WhatsAppSocketActivityTask` (declared in the UWP `Package.appxmanifest`)
 - Triggered for `SocketActivity`, `KeepAliveTimerExpired` (WebSocket ping), `SocketClosed`
+- Spike C1: second entry `WhatsAppPeriodicCatchUpTask` (`TimeTrigger` ≥15 min) — sets `PeriodicCatchUpPending` only; no WA login in the winmd (foreground drains the flag)
 
 ## What the task does
 
@@ -49,12 +50,15 @@ It does **not** run a handshake, does **not** send application IQs, and does **n
 - Foreground uses the same presenter shape: circular avatar (`hint-crop="circle"`), group title = group name / body = `Author: message`, direct = contact + body
 - Missing local avatar → `Assets/Toast/avatar_contact.png` or `avatar_group.png`
 
+**Planned (spike):** coalesce multiple messages from the same chat into one toast, and keep a cheap summary sidecar while the journal remains source of truth — see [Background toast + cache spike](Background-Toast-Cache-Spike). Toast UX must never gate journal writes.
+
 ## Coordinator (UWP)
 
 `SocketBrokerCoordinator` implements `ISocketBrokerService`:
 
 - Registers `BackgroundTaskBuilder` + `SocketActivityTrigger` (`IsNetworkRequested = true`)
-- Schema marker `v673b1-r1` + package version; re-registers if the schema changed
+- Also registers `WhatsAppPeriodicCatchUpTask` with `TimeTrigger(15)` (Spike C1 pending-flag wakeup)
+- Schema marker `v673c1-r1` + package version; re-registers if the schema changed or either task is missing
 - Removes the old in-process activity task / socket id from v6.7.2
 - `DisposeBrokerSocketAsync` cancels I/O and clears ownership
 
@@ -76,11 +80,23 @@ Why the keep-alive stops: the transport keeps reporting itself connected while t
 
 Replay: `WaTransportAdapter` unpacks UBD3 batches into `DecodedFrames` + `PostNoiseState`; `ConnectionHandler` dispatches the frames and imports the post-state after the whole batch. Raw UBJ2 frames go through the normal Noise decode. A replay that fails throws, so the journal keeps it.
 
-**Not wired: cold restore.** If the process was terminated while the broker held the socket, the next `StreamSocketWebSocketTransport.ConnectAsync` disposes that socket and clears the journal and checkpoints. The broker never acknowledges what it reads, so the server redelivers those messages to the new connection. Adopting the socket instead needs `ConnectionHandler` to resume from a saved Noise state without a handshake; `TryRestoreBrokerSessionAsync` exists only on the uncompiled legacy `SocketClient.cs`.
+**Cold restore is opt-in.** With `BrokerColdRestoreEnabled` off (the default), the next `StreamSocketWebSocketTransport.ConnectAsync` after a process death disposes the broker's socket and clears the journal and checkpoints. The broker never acknowledges what it reads, so the server redelivers those messages to the new connection. With it on, the first connect of the process tries the restore below first.
 
-## Cold restore — design (not scheduled)
+## Cold restore
 
-Status: written design only. No code until the measurement below says it is worth it.
+Status: built behind `BrokerColdRestoreEnabled` (Settings → "Resume background connection on launch", Unison shell), off by default. The gate reads LocalFolder and `AllSockets` before TLS, which hung W10M cold starts in 1.9.0–1.9.3; turn it on by default only after a device run with the journal below.
+
+| Step | Code |
+|---|---|
+| Gate | `BrokerColdRestore` (UWP, first connect of the process only): `StreamSocketWebSocketTransport.FindColdRestoreCandidateAsync` under a 3 s budget — broker owner, socket still in `AllSockets`, matching Noise snapshot at most 2 min old. Journal `cold-restore-gate` / `cold-restore-gate-timeout` |
+| Attach | `IWaTransport.AttachBrokerSocketAsync` → `AttachExistingBrokerSocketAsync` (lease, journal replay through the receive path) |
+| Liveness | `ConnectionHandler.ResumeFromBrokerAsync`: imports the snapshot, attaches, sends one `w:p` ping (5 s). No connection update and no close reach the host until the pong; a failed attempt closes the socket quietly |
+| Login | `SocketBridge.TryResumeFromBrokerAsync` raises `connecting` → `connected` (after the pong) → `ConnectionLifecycle.CompleteResumedLoginAsync` emits `Open` and runs `Opened` (pre-keys, passive IQ, app state). No offline buffering: an open session gets no new `ib offline`, the host's synced watchdog releases instead |
+| Fallback | Any `false` → `Disconnect`, then the normal `ConnectWithTransportsAsync`. Journal `cold-restore-result` |
+
+Tests: `BrokerColdResumeTests` (pong required, quiet give-up, no ping without a socket, invalid state refused, `Open` only after a live resume).
+
+The rest of this section is the original design and measurement note.
 
 ### What it would buy
 
@@ -100,7 +116,9 @@ Nothing is lost today: the broker never acks, so a fresh connection gets every m
 
 ### Before writing any of it
 
-Measure how often it would fire. Add a journal line on cold launch with `ownerIsBroker`, `socketStillRegistered`, snapshot age and whether a later ping would have been possible. If most cold launches find the broker socket gone or stale, cold restore never pays back its risk and stays a non-goal.
+Measure how often it would fire. If most cold launches find the broker socket gone or stale, cold restore never pays back its risk and stays a non-goal.
+
+The measurement is wired: on the first connect of each process, `StreamSocketWebSocketTransport` journals `socket-broker/cold-restore-probe` (`ownerIsBroker`, `socketStillRegistered`, `snapshotAgeSec`, `candidate`, where a candidate is a registered broker socket whose Noise snapshot is at most 2 minutes old). It runs after the WebSocket is up and before the session artifacts are cleared, under a 3 s budget (`cold-restore-probe-timeout`), and changes nothing.
 
 ### Risks
 

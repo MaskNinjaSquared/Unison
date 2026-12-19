@@ -260,6 +260,9 @@ Disable after diagnosing: keeping it on slows the app.</value>
   <data name="ChatList_PreviewContact" xml:space="preserve">
     <value>Contact</value>
   </data>
+  <data name="ChatList_PreviewLocation" xml:space="preserve">
+    <value>Location</value>
+  </data>
   <data name="ChatList_PreviewReaction" xml:space="preserve">
     <value>Reaction</value>
   </data>
@@ -428,6 +431,9 @@ Disable after diagnosing: keeping it on slows the app.</value>
   <data name="ChatDetail_Forwarded" xml:space="preserve">
     <value>Forwarded</value>
   </data>
+  <data name="ChatDetail_Edited" xml:space="preserve">
+    <value>Edited</value>
+  </data>
   <data name="ChatDetail_PinnedIndex" xml:space="preserve">
     <value>Pinned message {0} of {1}</value>
   </data>
@@ -437,12 +443,49 @@ Disable after diagnosing: keeping it on slows the app.</value>
   <data name="ChatDetail_CopyMessage" xml:space="preserve">
     <value>Copy</value>
   </data>
+  <data name="Composer_Cut" xml:space="preserve">
+    <value>Cut</value>
+  </data>
+  <data name="Composer_Copy" xml:space="preserve">
+    <value>Copy</value>
+  </data>
+  <data name="Composer_Paste" xml:space="preserve">
+    <value>Paste</value>
+  </data>
+  <data name="Composer_Bold" xml:space="preserve">
+    <value>Bold</value>
+  </data>
+  <data name="Composer_Italic" xml:space="preserve">
+    <value>Italic</value>
+  </data>
+  <data name="Composer_Strike" xml:space="preserve">
+    <value>Strikethrough</value>
+  </data>
+  <data name="Composer_Mono" xml:space="preserve">
+    <value>Monospace</value>
+  </data>
   <data name="ChatDetail_ReplyMessage" xml:space="preserve">
     <value>Reply</value>
+  </data>
+  <data name="ChatDetail_EditMessage" xml:space="preserve">
+    <value>Edit</value>
+  </data>
+  <data name="ChatDetail_EditingMessage.Text" xml:space="preserve">
+    <value>Edit message</value>
+  </data>
+  <data name="ChatDetail_EditSendFailed" xml:space="preserve">
+    <value>Could not edit the message.</value>
+  </data>
+  <data name="ChatDetail_EditWindowExpired" xml:space="preserve">
+    <value>This message can no longer be edited.</value>
   </data>
   <data name="ChatDetail_ForwardMessage" xml:space="preserve">
     <value>Forward</value>
   </data>
+  <data name="ChatDetail_ResendMessage" xml:space="preserve">
+    <value>Resend</value>
+  </data>
+
   <data name="ChatDetail_DeleteMessage" xml:space="preserve">
     <value>Delete</value>
   </data>
@@ -573,6 +616,18 @@ Disable after diagnosing: keeping it on slows the app.</value>
   </data>
   <data name="ChatDetail_AttachSendFailed" xml:space="preserve">
     <value>Could not send the file.</value>
+  </data>
+  <data name="ChatDetail_AttachContactFailedTitle" xml:space="preserve">
+    <value>Contact not sent</value>
+  </data>
+  <data name="ChatDetail_AttachContactFailedBody" xml:space="preserve">
+    <value>WhatsApp could not send this contact. Check your connection and try again.</value>
+  </data>
+  <data name="ChatDetail_AttachLocationFailedTitle" xml:space="preserve">
+    <value>Location not sent</value>
+  </data>
+  <data name="ChatDetail_AttachLocationFailedBody" xml:space="preserve">
+    <value>WhatsApp could not send this location. Check your connection and try again.</value>
   </data>
   <data name="ChatDetail_ImageDownloadFailed" xml:space="preserve">
     <value>Could not download this image.</value>
@@ -1210,6 +1265,21 @@ Disable after diagnosing: keeping it on slows the app.</value>
   <data name="Message_CallMissedVideo" xml:space="preserve">
     <value>Missed video call</value>
   </data>
+  <data name="Message_CallUnanswered" xml:space="preserve">
+    <value>Unanswered voice call</value>
+  </data>
+  <data name="Message_CallUnansweredVideo" xml:space="preserve">
+    <value>Unanswered video call</value>
+  </data>
+  <data name="Calls_Unanswered" xml:space="preserve">
+    <value>Unanswered</value>
+  </data>
+  <data name="Calls_VideoFilter.AutomationProperties.Name" xml:space="preserve">
+    <value>Video calls</value>
+  </data>
+  <data name="Calls_VideoFilter.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Video calls</value>
+  </data>
   <data name="Message_CallCompleted" xml:space="preserve">
     <value>Voice call</value>
   </data>
@@ -1322,7 +1392,7 @@ Disable after diagnosing: keeping it on slows the app.</value>
     <value>Show the synchronization status in the chat list.</value>
   </data>
   <data name="Settings_IconitoMode.Header" xml:space="preserve">
-    <value>Iconito Mode</value>
+    <value>Incognito Mode</value>
   </data>
   <data name="Settings_IconitoMode.Text" xml:space="preserve">
     <value>Open and read chats without sending read receipts to WhatsApp.</value>
@@ -1339,6 +1409,18 @@ Disable after diagnosing: keeping it on slows the app.</value>
   <data name="Settings_CallNotifications.Text" xml:space="preserve">
     <value>Toasts for incoming calls and missed-call Live Tile updates.</value>
   </data>
+  <data name="Settings_CallRingtone.Header" xml:space="preserve">
+    <value>Call ringtone</value>
+  </data>
+  <data name="Settings_CallRingtone.Text" xml:space="preserve">
+    <value>Sound while ringing in Unison and on the system call UI.</value>
+  </data>
+  <data name="Settings_CallRingtone_WhatsApp.Content" xml:space="preserve">
+    <value>WhatsApp</value>
+  </data>
+  <data name="Settings_CallRingtone_WindowsDefault.Content" xml:space="preserve">
+    <value>Windows default</value>
+  </data>
   <data name="Notification_IncomingCallBody" xml:space="preserve">
     <value>Voice call</value>
   </data>
@@ -1347,6 +1429,9 @@ Disable after diagnosing: keeping it on slows the app.</value>
   </data>
   <data name="Notification_IncomingVideoCallBody" xml:space="preserve">
     <value>Video call — answer on your phone</value>
+  </data>
+  <data name="Notification_IncomingVideoCallBodyV2" xml:space="preserve">
+    <value>Video call</value>
   </data>
   <data name="Notification_MissedCall" xml:space="preserve">
     <value>Missed call</value>
@@ -1438,6 +1523,12 @@ Disable after diagnosing: keeping it on slows the app.</value>
   </data>
   <data name="Settings_KeepAlive.Text" xml:space="preserve">
     <value>Uses location only so Windows 10 Mobile won’t freeze the app (Unogram trick). Position is not read or sent. Uses more battery.</value>
+  </data>
+  <data name="Settings_BrokerColdRestore.Header" xml:space="preserve">
+    <value>Resume background connection on launch</value>
+  </data>
+  <data name="Settings_BrokerColdRestore.Text" xml:space="preserve">
+    <value>Experimental. When Windows closes the app while the background task holds the connection, reuse it instead of reconnecting. Off by default.</value>
   </data>
   <data name="Settings_StartupLaunch.Header" xml:space="preserve">
     <value>Start with Windows</value>
@@ -1600,6 +1691,13 @@ Disable after diagnosing: keeping it on slows the app.</value>
   <data name="Toast_MediaPlaceholder" xml:space="preserve">
     <value>[Media]</value>
   </data>
+
+  <data name="Toast_ChatHasNewMessages" xml:space="preserve">
+    <value>Has new messages</value>
+  </data>
+  <data name="Toast_GroupHasNewMessages" xml:space="preserve">
+    <value>Has new messages</value>
+  </data>
   <data name="Toast_AppName" xml:space="preserve">
     <value>Unison</value>
   </data>
@@ -1644,6 +1742,15 @@ Disable after diagnosing: keeping it on slows the app.</value>
   </data>
   <data name="ChatDetail_ExportChat.Text" xml:space="preserve">
     <value>Export chat</value>
+  </data>
+  <data name="ChatDetail_JumpToDay.Text" xml:space="preserve">
+    <value>Jump to day</value>
+  </data>
+  <data name="ChatDetail_SearchNoResults" xml:space="preserve">
+    <value>No results</value>
+  </data>
+  <data name="ChatDetail_SearchBox.PlaceholderText" xml:space="preserve">
+    <value>Search</value>
   </data>
   <data name="ChatDetailInfo_Phone" xml:space="preserve">
     <value>Phone</value>
@@ -2229,6 +2336,27 @@ Disable after diagnosing: keeping it on slows the app.</value>
   <data name="StatusList_NewTextStatusTile.Text" xml:space="preserve">
     <value>Text</value>
   </data>
+  <data name="StatusList_NewPhotoStatus.Text" xml:space="preserve">
+    <value>Photo</value>
+  </data>
+  <data name="StatusList_NewVideoStatus.Text" xml:space="preserve">
+    <value>Video</value>
+  </data>
+  <data name="StatusList_NewPhotoStatusTile.Text" xml:space="preserve">
+    <value>Photo</value>
+  </data>
+  <data name="StatusList_NewVideoStatusTile.Text" xml:space="preserve">
+    <value>Video</value>
+  </data>
+  <data name="StatusList_VideoRejectedTitle" xml:space="preserve">
+    <value>Video can't be shared</value>
+  </data>
+  <data name="StatusList_VideoTooLongBody" xml:space="preserve">
+    <value>Status videos can be up to {0} seconds. Choose a shorter video.</value>
+  </data>
+  <data name="StatusList_VideoTooLargeBody" xml:space="preserve">
+    <value>Status videos can be up to {0} MB. Choose a smaller video.</value>
+  </data>
   <data name="Shell_LegacyAppBar_TextStatus.Label" xml:space="preserve">
     <value>Text status</value>
   </data>
@@ -2328,11 +2456,20 @@ Disable after diagnosing: keeping it on slows the app.</value>
   <data name="CallScreen_Brand.Text" xml:space="preserve">
     <value>WHATSAPP CALL</value>
   </data>
+  <data name="CallScreen_BrandVideo" xml:space="preserve">
+    <value>WHATSAPP VIDEO CALL</value>
+  </data>
   <data name="CallScreen_Dialing" xml:space="preserve">
     <value>DIALING...</value>
   </data>
+  <data name="CallScreen_DialingVideo" xml:space="preserve">
+    <value>DIALING VIDEO...</value>
+  </data>
   <data name="CallScreen_Receiving" xml:space="preserve">
     <value>RECEIVING CALL...</value>
+  </data>
+  <data name="CallScreen_ReceivingVideo" xml:space="preserve">
+    <value>RECEIVING VIDEO CALL...</value>
   </data>
   <data name="CallScreen_Ended" xml:space="preserve">
     <value>CALL ENDED</value>
@@ -2366,5 +2503,44 @@ Disable after diagnosing: keeping it on slows the app.</value>
   </data>
   <data name="CallScreen_Pip" xml:space="preserve">
     <value>Picture in picture</value>
+  </data>
+  <data name="CallScreen_Video.Text" xml:space="preserve">
+    <value>video</value>
+  </data>
+  <data name="CallScreen_StopVideo.Text" xml:space="preserve">
+    <value>stop video</value>
+  </data>
+  <data name="CallScreen_EnableVideo" xml:space="preserve">
+    <value>Enable video</value>
+  </data>
+  <data name="CallScreen_DisableVideo" xml:space="preserve">
+    <value>Disable video</value>
+  </data>
+  <data name="CallScreen_VideoUpgradeRequest.Text" xml:space="preserve">
+    <value>Switch to video call?</value>
+  </data>
+  <data name="CallScreen_AcceptVideo.Text" xml:space="preserve">
+    <value>accept</value>
+  </data>
+  <data name="CallScreen_DeclineVideo.Text" xml:space="preserve">
+    <value>decline</value>
+  </data>
+  <data name="CallScreen_VideoUpgradePending.Text" xml:space="preserve">
+    <value>Waiting for video…</value>
+  </data>
+  <data name="StickerBox_StickerHint.Text" xml:space="preserve">
+    <value>Pick a WebP, JPG or PNG image to send as a sticker.</value>
+  </data>
+  <data name="StickerBox_CreateSticker.Content" xml:space="preserve">
+    <value>Create sticker</value>
+  </data>
+  <data name="ChatDetail_StickerEncoderUnavailable" xml:space="preserve">
+    <value>This device cannot convert JPG or PNG images into stickers. Pick a WebP image instead.</value>
+  </data>
+  <data name="ChatDetail_StickerCreateFailed" xml:space="preserve">
+    <value>Could not create the sticker from this file.</value>
+  </data>
+  <data name="ChatDetail_StickerSendFailed" xml:space="preserve">
+    <value>Could not send the sticker.</value>
   </data>
 </root>

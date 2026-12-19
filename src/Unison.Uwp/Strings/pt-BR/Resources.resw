@@ -260,6 +260,9 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   <data name="ChatList_PreviewContact" xml:space="preserve">
     <value>Contato</value>
   </data>
+  <data name="ChatList_PreviewLocation" xml:space="preserve">
+    <value>Localização</value>
+  </data>
   <data name="ChatList_PreviewReaction" xml:space="preserve">
     <value>Reação</value>
   </data>
@@ -437,8 +440,41 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   <data name="ChatDetail_CopyMessage" xml:space="preserve">
     <value>Copiar</value>
   </data>
+  <data name="Composer_Cut" xml:space="preserve">
+    <value>Recortar</value>
+  </data>
+  <data name="Composer_Copy" xml:space="preserve">
+    <value>Copiar</value>
+  </data>
+  <data name="Composer_Paste" xml:space="preserve">
+    <value>Colar</value>
+  </data>
+  <data name="Composer_Bold" xml:space="preserve">
+    <value>Negrito</value>
+  </data>
+  <data name="Composer_Italic" xml:space="preserve">
+    <value>Itálico</value>
+  </data>
+  <data name="Composer_Strike" xml:space="preserve">
+    <value>Tachado</value>
+  </data>
+  <data name="Composer_Mono" xml:space="preserve">
+    <value>Monoespaçado</value>
+  </data>
   <data name="ChatDetail_ReplyMessage" xml:space="preserve">
     <value>Responder</value>
+  </data>
+  <data name="ChatDetail_EditMessage" xml:space="preserve">
+    <value>Editar</value>
+  </data>
+  <data name="ChatDetail_EditingMessage.Text" xml:space="preserve">
+    <value>Editar mensagem</value>
+  </data>
+  <data name="ChatDetail_EditSendFailed" xml:space="preserve">
+    <value>Não foi possível editar a mensagem.</value>
+  </data>
+  <data name="ChatDetail_EditWindowExpired" xml:space="preserve">
+    <value>Esta mensagem não pode mais ser editada.</value>
   </data>
   <data name="ChatDetail_PinFor24Hours" xml:space="preserve">
     <value>Fixar por 24 horas</value>
@@ -537,6 +573,18 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   </data>
   <data name="ChatDetail_AttachSendFailed" xml:space="preserve">
     <value>Não foi possível enviar o arquivo.</value>
+  </data>
+  <data name="ChatDetail_AttachContactFailedTitle" xml:space="preserve">
+    <value>Contato não enviado</value>
+  </data>
+  <data name="ChatDetail_AttachContactFailedBody" xml:space="preserve">
+    <value>O WhatsApp não conseguiu enviar este contato. Verifique sua conexão e tente novamente.</value>
+  </data>
+  <data name="ChatDetail_AttachLocationFailedTitle" xml:space="preserve">
+    <value>Localização não enviada</value>
+  </data>
+  <data name="ChatDetail_AttachLocationFailedBody" xml:space="preserve">
+    <value>O WhatsApp não conseguiu enviar esta localização. Verifique sua conexão e tente novamente.</value>
   </data>
   <data name="ChatDetail_ImageDownloadFailed" xml:space="preserve">
     <value>Não foi possível descarregar esta imagem.</value>
@@ -1174,6 +1222,21 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   <data name="Message_CallMissedVideo" xml:space="preserve">
     <value>Ligação de vídeo perdida</value>
   </data>
+  <data name="Message_CallUnanswered" xml:space="preserve">
+    <value>Ligação de voz não atendida</value>
+  </data>
+  <data name="Message_CallUnansweredVideo" xml:space="preserve">
+    <value>Ligação de vídeo não atendida</value>
+  </data>
+  <data name="Calls_Unanswered" xml:space="preserve">
+    <value>Não atendida</value>
+  </data>
+  <data name="Calls_VideoFilter.AutomationProperties.Name" xml:space="preserve">
+    <value>Ligações de vídeo</value>
+  </data>
+  <data name="Calls_VideoFilter.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Ligações de vídeo</value>
+  </data>
   <data name="Message_CallCompleted" xml:space="preserve">
     <value>Ligação de voz</value>
   </data>
@@ -1286,7 +1349,7 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
     <value>Exibe o status da sincronização na lista de conversas.</value>
   </data>
   <data name="Settings_IconitoMode.Header" xml:space="preserve">
-    <value>Modo Iconito</value>
+    <value>Modo Incógnito</value>
   </data>
   <data name="Settings_IconitoMode.Text" xml:space="preserve">
     <value>Abra e leia conversas sem enviar recibos de visualização ao WhatsApp.</value>
@@ -1303,6 +1366,18 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   <data name="Settings_CallNotifications.Text" xml:space="preserve">
     <value>Toasts de chamadas recebidas e Live Tile de chamadas perdidas.</value>
   </data>
+  <data name="Settings_CallRingtone.Header" xml:space="preserve">
+    <value>Toque de chamada</value>
+  </data>
+  <data name="Settings_CallRingtone.Text" xml:space="preserve">
+    <value>Som ao tocar no Unison e na UI de chamada do sistema.</value>
+  </data>
+  <data name="Settings_CallRingtone_WhatsApp.Content" xml:space="preserve">
+    <value>WhatsApp</value>
+  </data>
+  <data name="Settings_CallRingtone_WindowsDefault.Content" xml:space="preserve">
+    <value>Padrão do Windows</value>
+  </data>
   <data name="Notification_IncomingCallBody" xml:space="preserve">
     <value>Chamada de voz</value>
   </data>
@@ -1311,6 +1386,9 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   </data>
   <data name="Notification_IncomingVideoCallBody" xml:space="preserve">
     <value>Chamada de vídeo — atenda no telefone</value>
+  </data>
+  <data name="Notification_IncomingVideoCallBodyV2" xml:space="preserve">
+    <value>Chamada de vídeo</value>
   </data>
   <data name="Notification_MissedCall" xml:space="preserve">
     <value>Chamada perdida</value>
@@ -1402,6 +1480,12 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   </data>
   <data name="Settings_KeepAlive.Text" xml:space="preserve">
     <value>Usa localização só para o Windows 10 Mobile não congelar o app (truque Unogram). A posição não é lida nem enviada. Consome mais bateria.</value>
+  </data>
+  <data name="Settings_BrokerColdRestore.Header" xml:space="preserve">
+    <value>Retomar conexão em segundo plano ao abrir</value>
+  </data>
+  <data name="Settings_BrokerColdRestore.Text" xml:space="preserve">
+    <value>Experimental. Quando o Windows fecha o app com a conexão em segundo plano, reaproveita essa conexão em vez de reconectar. Desligado por padrão.</value>
   </data>
   <data name="Settings_StartupLaunch.Header" xml:space="preserve">
     <value>Iniciar com o Windows</value>
@@ -1564,6 +1648,13 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   <data name="Toast_MediaPlaceholder" xml:space="preserve">
     <value>[Mídia]</value>
   </data>
+
+  <data name="Toast_ChatHasNewMessages" xml:space="preserve">
+    <value>Tem novas mensagens</value>
+  </data>
+  <data name="Toast_GroupHasNewMessages" xml:space="preserve">
+    <value>Tem novas mensagens</value>
+  </data>
   <data name="Toast_AppName" xml:space="preserve">
     <value>Unison</value>
   </data>
@@ -1581,6 +1672,15 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   </data>
   <data name="ChatDetail_ExportChat.Text" xml:space="preserve">
     <value>Exportar conversa</value>
+  </data>
+  <data name="ChatDetail_JumpToDay.Text" xml:space="preserve">
+    <value>Ir para o dia</value>
+  </data>
+  <data name="ChatDetail_SearchNoResults" xml:space="preserve">
+    <value>Nenhum resultado</value>
+  </data>
+  <data name="ChatDetail_SearchBox.PlaceholderText" xml:space="preserve">
+    <value>Pesquisar</value>
   </data>
   <data name="ChatDetailInfo_Phone" xml:space="preserve">
     <value>Telefone</value>
@@ -2100,6 +2200,10 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   <data name="ChatDetail_ForwardMessage" xml:space="preserve">
     <value>Encaminhar</value>
   </data>
+  <data name="ChatDetail_ResendMessage" xml:space="preserve">
+    <value>Reenviar</value>
+  </data>
+
   <data name="ChatDetail_DeleteMessage" xml:space="preserve">
     <value>Excluir</value>
   </data>
@@ -2228,6 +2332,27 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   </data>
   <data name="StatusList_NewTextStatusTile.Text" xml:space="preserve">
     <value>Texto</value>
+  </data>
+  <data name="StatusList_NewPhotoStatus.Text" xml:space="preserve">
+    <value>Foto</value>
+  </data>
+  <data name="StatusList_NewVideoStatus.Text" xml:space="preserve">
+    <value>Vídeo</value>
+  </data>
+  <data name="StatusList_NewPhotoStatusTile.Text" xml:space="preserve">
+    <value>Foto</value>
+  </data>
+  <data name="StatusList_NewVideoStatusTile.Text" xml:space="preserve">
+    <value>Vídeo</value>
+  </data>
+  <data name="StatusList_VideoRejectedTitle" xml:space="preserve">
+    <value>Não é possível compartilhar o vídeo</value>
+  </data>
+  <data name="StatusList_VideoTooLongBody" xml:space="preserve">
+    <value>Vídeos de status podem ter até {0} segundos. Escolha um vídeo mais curto.</value>
+  </data>
+  <data name="StatusList_VideoTooLargeBody" xml:space="preserve">
+    <value>Vídeos de status podem ter até {0} MB. Escolha um vídeo menor.</value>
   </data>
   <data name="Shell_LegacyAppBar_TextStatus.Label" xml:space="preserve">
     <value>Status de texto</value>
@@ -2366,5 +2491,26 @@ Desative depois de diagnosticar: manter ligado deixa o app lento.</value>
   </data>
   <data name="CallScreen_Pip" xml:space="preserve">
     <value>Picture-in-picture</value>
+  </data>
+  <data name="CallScreen_EnableVideo" xml:space="preserve">
+    <value>Ativar vídeo</value>
+  </data>
+  <data name="CallScreen_DisableVideo" xml:space="preserve">
+    <value>Desativar vídeo</value>
+  </data>
+  <data name="StickerBox_StickerHint.Text" xml:space="preserve">
+    <value>Escolha uma imagem WebP, JPG ou PNG para enviar como figurinha.</value>
+  </data>
+  <data name="StickerBox_CreateSticker.Content" xml:space="preserve">
+    <value>Criar figurinha</value>
+  </data>
+  <data name="ChatDetail_StickerEncoderUnavailable" xml:space="preserve">
+    <value>Este aparelho não consegue converter imagens JPG ou PNG em figurinhas. Escolha uma imagem WebP.</value>
+  </data>
+  <data name="ChatDetail_StickerCreateFailed" xml:space="preserve">
+    <value>Não foi possível criar a figurinha a partir deste arquivo.</value>
+  </data>
+  <data name="ChatDetail_StickerSendFailed" xml:space="preserve">
+    <value>Não foi possível enviar a figurinha.</value>
   </data>
 </root>

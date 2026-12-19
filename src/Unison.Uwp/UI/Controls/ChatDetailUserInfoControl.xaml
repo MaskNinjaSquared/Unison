@@ -3,6 +3,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:Unison.Uwp.UI.Controls"
+    xmlns:models="using:Unison.Core.Models"
     HorizontalAlignment="Stretch"
     VerticalAlignment="Stretch">
 
@@ -11,6 +12,36 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="ChatDetailInfoPivotStyles.xaml"/>
             </ResourceDictionary.MergedDictionaries>
+            <!-- Same row chrome as CallDetailsControl on the Calls tab. -->
+            <DataTemplate x:Key="CallHistoryRowTemplate" x:DataType="models:CallHistoryEntry">
+                <Grid Padding="16,10" Background="Transparent" HorizontalAlignment="Stretch">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="{x:Bind DirectionGlyph}"
+                              FontFamily="{StaticResource IconFont}"
+                              FontSize="16"
+                              VerticalAlignment="Center"
+                              Margin="0,0,12,0"
+                              Foreground="{x:Bind Direction, Converter={StaticResource CallDirectionToBrushConverter}}"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="{x:Bind CategoryLabel}"
+                                   FontSize="15"
+                                   FontFamily="{StaticResource MainFontSemibold}"
+                                   FontWeight="SemiBold"
+                                   Foreground="{x:Bind Direction, Converter={StaticResource CallDirectionToBrushConverter}}"
+                                   TextWrapping="NoWrap"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{x:Bind TimestampLabel}"
+                                   FontSize="12"
+                                   Margin="0,2,0,0"
+                                   Foreground="{ThemeResource WhatsAppTextMediumBrush}"
+                                   TextWrapping="NoWrap"
+                                   TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </Grid>
+            </DataTemplate>
         </ResourceDictionary>
     </UserControl.Resources>
 
@@ -111,9 +142,37 @@
             <controls:ChatInfoFilesPane x:Name="FilesPane"/>
         </PivotItem>
 
+        <PivotItem x:Name="LinksPivotItem" x:Uid="ChatDetailInfo_Links" Header="LINKS">
+            <controls:ChatInfoFilesPane x:Name="LinksPane"/>
+        </PivotItem>
+
         <PivotItem x:Name="CallsPivotItem" x:Uid="ChatDetailInfo_Calls" Header="CALLS">
             <Grid x:Name="CallsHost" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                <ScrollViewer x:Name="CallsHistoryScroll"
+                              Visibility="Collapsed"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel>
+                        <ContentControl x:Name="CallsLatestHost"
+                                        HorizontalContentAlignment="Stretch"
+                                        ContentTemplate="{StaticResource CallHistoryRowTemplate}"
+                                        Margin="0,8,0,0"
+                                        Visibility="Collapsed"/>
+                        <TextBlock x:Name="CallsHistoryHeaderText"
+                                   Text="HISTORY"
+                                   Margin="16,16,16,4"
+                                   FontSize="13"
+                                   FontWeight="SemiBold"
+                                   Foreground="{ThemeResource WhatsAppTextMediumBrush}"
+                                   Visibility="Collapsed"/>
+                        <ItemsControl x:Name="CallsHistoryList"
+                                      ItemTemplate="{StaticResource CallHistoryRowTemplate}"
+                                      IsTabStop="False"/>
+                    </StackPanel>
+                </ScrollViewer>
+                <StackPanel x:Name="CallsEmptyHost"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center">
                     <TextBlock Text="&#xE717;"
                                FontFamily="{StaticResource IconFont}"
                                Style="{StaticResource ChatDetailInfoEmptyIconStyle}"

@@ -84,6 +84,11 @@ namespace Unison.Uwp.Services.Socket
             return _inner.ReclaimFromBrokerAsync();
         }
 
+        public Task<bool> AttachBrokerSocketAsync()
+        {
+            return _inner.AttachBrokerSocketAsync();
+        }
+
         public void Dispose()
         {
             if (_disposed)

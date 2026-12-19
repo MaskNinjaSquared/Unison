@@ -10,6 +10,7 @@ using Unison.Core.Contracts;
 using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Factories;
 using Unison.Core.Helpers;
+using Unison.Core.Helpers.Calls;
 using Unison.Core.Models;
 using Unison.Core.State;
 
@@ -43,6 +44,7 @@ namespace Unison.Core.ViewModels
         private readonly IDialogService _dialogs;
         private readonly IUriLauncher _uriLauncher;
         private readonly ICallService _calls;
+        private readonly ICallLogService _callLog;
         private readonly ISystemInfoProvider _systemInfo;
         private readonly ChatItem _source;
         private readonly GroupMember _member;
@@ -60,6 +62,7 @@ namespace Unison.Core.ViewModels
         private bool _isMembersRosterLoading;
         private Task _membersRosterEnsureTask;
         private CancellationTokenSource _membersRosterCts;
+        private CancellationTokenSource _mediaIndexCts;
         private string _createdByYouText;
 
         /// <summary>Tiles materialized per page. Groups hold hundreds of media rows.</summary>
@@ -76,8 +79,11 @@ namespace Unison.Core.ViewModels
 
         private readonly List<ChatMessage> _fileIndex = new List<ChatMessage>();
 
+        private readonly List<ChatMessage> _linkIndex = new List<ChatMessage>();
+
         private int _mediaWindow;
         private int _fileWindow;
+        private int _linkWindow;
 
         public ChatDetailInfoViewModel(
             ChatItem source,
@@ -100,7 +106,8 @@ namespace Unison.Core.ViewModels
             IChatStateStore chatState = null,
             ISystemInfoProvider systemInfo = null,
             bool isChannel = false,
-            ICallService calls = null)
+            ICallService calls = null,
+            ICallLogService callLog = null)
         {
             _source = source ?? throw new ArgumentNullException(nameof(source));
             _participants = participants;
@@ -125,6 +132,7 @@ namespace Unison.Core.ViewModels
             _uriLauncher = uriLauncher;
             _systemInfo = systemInfo;
             _calls = calls;
+            _callLog = callLog;
 
             _source.PropertyChanged += Source_PropertyChanged;
             if (_member != null)
@@ -223,6 +231,12 @@ namespace Unison.Core.ViewModels
             {
                 _ = SyncContactWidgetPinFromSystemAsync();
             }
+
+            if (IsUser && _callLog != null)
+            {
+                _callLog.Changed += CallLog_Changed;
+                LoadCallHistory();
+            }
         }
 
         public ObservableCollection<ChatMessageViewModel> MediaItems { get; } =
@@ -231,17 +245,66 @@ namespace Unison.Core.ViewModels
         public ObservableCollection<ChatMessageViewModel> FileItems { get; } =
             new ObservableCollection<ChatMessageViewModel>();
 
+        public ObservableCollection<ChatMessageViewModel> LinkItems { get; } =
+            new ObservableCollection<ChatMessageViewModel>();
+
         public ObservableCollection<SharedGroupItem> SharedGroups { get; } =
             new ObservableCollection<SharedGroupItem>();
+
+        private CallHistoryEntry _callHistoryLatest;
+        private ObservableCollection<CallHistoryEntry> _callHistoryRest =
+            new ObservableCollection<CallHistoryEntry>();
+
+        /// <summary>Newest call for this 1:1 peer; null when the CALLS pivot is empty.</summary>
+        public CallHistoryEntry CallHistoryLatest
+        {
+            get => _callHistoryLatest;
+            private set
+            {
+                if (ReferenceEquals(_callHistoryLatest, value))
+                {
+                    return;
+                }
+
+                _callHistoryLatest = value;
+                OnPropertyChanged(nameof(CallHistoryLatest));
+                OnPropertyChanged(nameof(HasCallHistory));
+            }
+        }
+
+        /// <summary>Older calls under HISTORY, newest first — same split as Calls details.</summary>
+        public ObservableCollection<CallHistoryEntry> CallHistoryRest
+        {
+            get => _callHistoryRest;
+            private set
+            {
+                _callHistoryRest = value ?? new ObservableCollection<CallHistoryEntry>();
+                OnPropertyChanged(nameof(CallHistoryRest));
+                OnPropertyChanged(nameof(HasCallHistoryRest));
+                OnPropertyChanged(nameof(HasCallHistory));
+            }
+        }
+
+        public bool HasCallHistory =>
+            CallHistoryLatest != null || (CallHistoryRest != null && CallHistoryRest.Count > 0);
+
+        public bool HasCallHistoryRest => CallHistoryRest != null && CallHistoryRest.Count > 0;
+
+        public string CallHistorySectionTitle =>
+            Loc("Calls_HistorySection", "HISTORY");
 
         public bool HasMedia => MediaItems.Count > 0;
 
         public bool HasFiles => FileItems.Count > 0;
 
+        public bool HasLinks => LinkItems.Count > 0;
+
         /// <summary>More media rows indexed than materialized — pane asks for the next page on scroll.</summary>
         public bool CanLoadMoreMedia => _mediaWindow < _mediaIndex.Count;
 
         public bool CanLoadMoreFiles => _fileWindow < _fileIndex.Count;
+
+        public bool CanLoadMoreLinks => _linkWindow < _linkIndex.Count;
 
         /// <summary>
         /// SQLite media/files index is idle until the Media or Files pivot is opened.
@@ -540,6 +603,11 @@ namespace Unison.Core.ViewModels
                 _personStore.PersonChanged -= PersonStore_PersonChanged;
             }
 
+            if (_callLog != null)
+            {
+                _callLog.Changed -= CallLog_Changed;
+            }
+
             for (int i = 0; i < MediaItems.Count; i++)
             {
                 MediaItems[i]?.Detach();
@@ -552,10 +620,18 @@ namespace Unison.Core.ViewModels
             }
 
             FileItems.Clear();
+            for (int i = 0; i < LinkItems.Count; i++)
+            {
+                LinkItems[i]?.Detach();
+            }
+
+            LinkItems.Clear();
             _mediaIndex.Clear();
             _fileIndex.Clear();
+            _linkIndex.Clear();
             _mediaWindow = 0;
             _fileWindow = 0;
+            _linkWindow = 0;
             _mediaIndexRequested = false;
             _isMediaIndexLoading = false;
             _membersAvatarsRequested = false;
@@ -572,6 +648,17 @@ namespace Unison.Core.ViewModels
 
             _membersRosterCts?.Dispose();
             _membersRosterCts = null;
+
+            try
+            {
+                _mediaIndexCts?.Cancel();
+            }
+            catch
+            {
+            }
+
+            _mediaIndexCts?.Dispose();
+            _mediaIndexCts = null;
         }
     }
 }

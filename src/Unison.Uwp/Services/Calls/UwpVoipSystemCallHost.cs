@@ -9,6 +9,7 @@ using System;
 using System.Threading.Tasks;
 using Unison.Core.Contracts;
 using Unison.Core.Helpers.Calls;
+using Unison.Core.Models;
 using Unison.Uwp.Services;
 using Windows.ApplicationModel;
 using Windows.ApplicationModel.Calls;
@@ -28,6 +29,7 @@ namespace Unison.Uwp.Services.Calls
         /// <summary>App-owned deep link; also accepted in OnActivated.</summary>
         public const string ProtocolScheme = VoipCallActivationUri.AppScheme;
 
+        private readonly ILocalSettings _localSettings;
         private readonly object _gate = new object();
         private VoipPhoneCall _current;
         private string _currentCallId;
@@ -35,6 +37,11 @@ namespace Unison.Uwp.Services.Calls
         private bool _mediaActive;
         private bool _resourcesReserved;
         private bool _reserveAttempted;
+
+        public UwpVoipSystemCallHost(ILocalSettings localSettings)
+        {
+            _localSettings = localSettings;
+        }
 
         public bool IsAvailable =>
             ApiInformation.IsTypePresent("Windows.ApplicationModel.Calls.VoipCallCoordinator");
@@ -96,6 +103,7 @@ namespace Unison.Uwp.Services.Calls
                     ? request.CallId
                     : request.ContactNumber;
 
+                Uri ringtoneUri = ResolveSystemRingtoneUri();
                 VoipPhoneCall call = VoipCallCoordinator.GetDefault().RequestNewIncomingCall(
                     context,
                     contactName ?? string.Empty,
@@ -104,7 +112,7 @@ namespace Unison.Uwp.Services.Calls
                     serviceName: "Unison",
                     brandingImage: null,
                     callDetails: request.IsVideo ? "Video call" : "Voice call",
-                    ringtone: null,
+                    ringtone: ringtoneUri,
                     media,
                     request.RingTimeout <= TimeSpan.Zero
                         ? TimeSpan.FromSeconds(45)
@@ -126,7 +134,8 @@ namespace Unison.Uwp.Services.Calls
                 RuntimeDiagnosticsService.Instance.Write(
                     "call",
                     "voip-system-ring",
-                    "callId=" + request.CallId);
+                    "callId=" + request.CallId +
+                    "; ringtone=" + (ringtoneUri == null ? "windows-default" : "whatsapp"));
             }
             catch (Exception ex)
             {
@@ -135,6 +144,20 @@ namespace Unison.Uwp.Services.Calls
                     "voip-system-ring-failed",
                     ex.Message);
             }
+        }
+
+        /// <summary>
+        /// WhatsApp → packaged asset Uri; WindowsDefault → null (OS VoIP ringtone).
+        /// </summary>
+        private Uri ResolveSystemRingtoneUri()
+        {
+            CallRingtone choice = CallRingtonePreference.Resolve(_localSettings);
+            if (choice != CallRingtone.WhatsApp)
+            {
+                return null;
+            }
+
+            return new Uri(CallRingtonePreference.WhatsAppAssetUri);
         }
 
         public void NotifyMediaActive(string callId, string contactName, string contactNumber)

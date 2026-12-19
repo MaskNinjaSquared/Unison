@@ -35,7 +35,7 @@ namespace Unison.WhatsAppClient.Helpers
                 Id = row.MessageId,
                 RemoteJid = row.ChatJid,
                 // Soft delete keeps Body for "view original"; bubble text stays hidden via IsRevoked.
-                Content = NormalizeStoredBody(row.Body, row.Kind),
+                Content = ResolveStoredContent(row),
                 Timestamp = AsUtc(row.TimestampUtc) ?? DateTime.UtcNow,
                 IsFromMe = row.IsFromMe,
                 IsRead = row.IsRead,
@@ -47,6 +47,7 @@ namespace Unison.WhatsAppClient.Helpers
                 LocalMediaBatchIndex = row.LocalMediaBatchIndex,
                 LocalMediaBatchCount = row.LocalMediaBatchCount,
                 IsRevoked = row.IsRevoked,
+                IsEdited = row.IsEdited,
                 IsForwarded = row.IsForwarded,
                 IsPinned = row.IsPinned,
                 PinnedAtUtc = row.PinnedAtUtc,
@@ -105,6 +106,23 @@ namespace Unison.WhatsAppClient.Helpers
             }
 
             ApplyMediaEnvelope(message, row, row.Kind, NormalizeStoredBody(row.Body, row.Kind));
+        }
+
+        /// <summary>
+        /// A location's body is its place name with the marker stripped, so a bare pin is stored
+        /// empty. The bubble shows text, so it gets the marker back rather than an empty bubble.
+        /// </summary>
+        private static string ResolveStoredContent(HistoryMessage row)
+        {
+            string content = NormalizeStoredBody(row.Body, row.Kind);
+            if (!row.IsRevoked &&
+                row.Kind == ChatPreviewKind.Location &&
+                string.IsNullOrWhiteSpace(content))
+            {
+                return MediaPreviewTag.Location;
+            }
+
+            return content;
         }
 
         /// <summary>
@@ -221,6 +239,18 @@ namespace Unison.WhatsAppClient.Helpers
                         : body;
                     break;
 
+                case ChatPreviewKind.Location:
+                    // MediaUrl = "lat,lng"; DirectPath = address; FileName = place name.
+                    if (LocationGeoCodec.TryParse(row.MediaUrl, out double lat, out double lng))
+                    {
+                        message.LocationLatitude = lat;
+                        message.LocationLongitude = lng;
+                        message.HasLocationCoordinates = true;
+                    }
+
+                    message.LocationAddress = row.MediaDirectPath;
+                    break;
+
                 case ChatPreviewKind.GroupJoin:
                     message.GroupJoinJid = row.MediaUrl;
                     message.GroupJoinPhone = row.MediaDirectPath;
@@ -307,16 +337,7 @@ namespace Unison.WhatsAppClient.Helpers
         }
 
         /// <summary>Protocol thumbs live under MediaCache as <c>*_thumb</c> files.</summary>
-        public static bool IsThumbCacheUri(string uri)
-        {
-            if (string.IsNullOrWhiteSpace(uri))
-            {
-                return false;
-            }
-
-            return uri.IndexOf("_thumb.", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   uri.EndsWith("_thumb", StringComparison.OrdinalIgnoreCase);
-        }
+        public static bool IsThumbCacheUri(string uri) => MediaThumbCacheUri.Matches(uri);
 
         private static void ApplyReactions(ChatMessage message, HistoryMessage row)
         {

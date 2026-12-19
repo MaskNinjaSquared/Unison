@@ -1,6 +1,8 @@
+using System.Reflection;
 using System.Threading.Tasks;
 using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Models;
+using Unison.WhatsAppClient.Abstractions;
 using Unison.WhatsAppClient.Messages;
 using Xunit;
 
@@ -9,9 +11,19 @@ namespace Unison.Core.Tests.Messages
     public class IncomingMessagePumpTests
     {
         [Fact]
-        public void Enqueue_live_then_snapshot_shows_live_depth()
+        public async Task Enqueue_live_then_snapshot_shows_live_depth()
         {
-            var pump = new IncomingMessagePump(() => null);
+            // The drain would take a lone item before the snapshot; a blocked first item holds it.
+            IMessageWireIngress ingress = DispatchProxy.Create<IMessageWireIngress, BlockingIngress>();
+            var gate = new TaskCompletionSource<bool>();
+            ((BlockingIngress)(object)ingress).Gate = gate;
+            var pump = new IncomingMessagePump(() => ingress);
+
+            pump.Enqueue(new IncomingDecryptedNotifyRequest { MessageId = "blocker", FromJid = "1@s.whatsapp.net" });
+            for (int i = 0; i < 100 && pump.Snapshot().CurrentMessageId != "blocker"; i++)
+            {
+                await Task.Delay(20);
+            }
 
             pump.Enqueue(
                 new IncomingDecryptedNotifyRequest
@@ -22,9 +34,21 @@ namespace Unison.Core.Tests.Messages
                 });
 
             var snap = pump.Snapshot();
+            gate.SetResult(true);
+            Assert.Equal("blocker", snap.CurrentMessageId);
             Assert.Equal(1, snap.LiveDepth);
             Assert.Equal(0, snap.OfflineDepth);
             Assert.True(snap.Running);
+        }
+
+        public class BlockingIngress : DispatchProxy
+        {
+            public TaskCompletionSource<bool> Gate { get; set; }
+
+            protected override object Invoke(MethodInfo targetMethod, object[] args) =>
+                targetMethod.Name == nameof(IMessageWireIngress.NotifyIncomingDecryptedAsync)
+                    ? Gate.Task
+                    : null;
         }
 
         [Fact]

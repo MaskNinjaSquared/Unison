@@ -3,7 +3,7 @@
 //
 // UWP adapter for IConnectionSocketSessionFactory: news SocketBridge, attaches
 // remote façade hooks + SocketEventHandlerWiring, opens WinRT transports.
-// Portable ConnectionConnectOpen never names SocketBridge or IWhatsAppSocket.
+// Portable ConnectionConnectOpen never names SocketBridge.
 // =============================================================================
 using System;
 using System.Threading.Tasks;
@@ -15,6 +15,7 @@ using Unison.Core.Helpers;
 using Unison.Socket.Signal;
 using Unison.Uwp.Client;
 using Unison.WhatsAppClient.Helpers;
+using Unison.WhatsAppClient.Abstractions;
 
 namespace Unison.Uwp.Services.WhatsApp
 {
@@ -27,6 +28,10 @@ namespace Unison.Uwp.Services.WhatsApp
         private readonly IRuntimeDiagnostics _diagnostics;
         private readonly ICallService _calls;
         private readonly IWaWebClientVersionService _waWebVersion;
+        private readonly PersistedMessageLookup _persistedLookup;
+        private readonly SocketRemoteFacades _facades;
+        private readonly SocketEventHandlerWiring _eventWiring;
+        private readonly BrokerColdRestore _coldRestore;
 
         public UwpConnectionSocketSessionFactory(
             IWhatsAppTransportFactory transports,
@@ -35,8 +40,16 @@ namespace Unison.Uwp.Services.WhatsApp
             ISocketBootstrapTuning bootstrap,
             IRuntimeDiagnostics diagnostics,
             ICallService calls,
-            IWaWebClientVersionService waWebVersion)
+            IWaWebClientVersionService waWebVersion,
+            PersistedMessageLookup persistedLookup,
+            SocketRemoteFacades facades,
+            SocketEventHandlerWiring eventWiring,
+            BrokerColdRestore coldRestore)
         {
+            _coldRestore = coldRestore ?? throw new ArgumentNullException(nameof(coldRestore));
+            _eventWiring = eventWiring ?? throw new ArgumentNullException(nameof(eventWiring));
+            _facades = facades ?? throw new ArgumentNullException(nameof(facades));
+            _persistedLookup = persistedLookup ?? throw new ArgumentNullException(nameof(persistedLookup));
             _calls = calls ?? throw new ArgumentNullException(nameof(calls));
             _transports = transports ?? throw new ArgumentNullException(nameof(transports));
             _systemInfo = systemInfo ?? throw new ArgumentNullException(nameof(systemInfo));
@@ -51,14 +64,6 @@ namespace Unison.Uwp.Services.WhatsApp
             if (request == null)
             {
                 throw new ArgumentNullException(nameof(request));
-            }
-
-            var owner = request.WireOwner as WhatsAppService;
-            if (owner == null)
-            {
-                throw new ArgumentException(
-                    "WireOwner must be WhatsAppService until the wire target is a portable host.",
-                    nameof(request));
             }
 
             var auth = request.AuthState as AuthState;
@@ -84,14 +89,14 @@ namespace Unison.Uwp.Services.WhatsApp
 
             SocketBridgeRemoteHooks.Attach(
                 bridge,
-                owner.ChatsFacade,
-                owner.Contacts,
-                owner.Messages,
-                owner.GroupFacade,
+                _facades.Chats(),
+                _facades.Contacts(),
+                _facades.Messages(),
+                _facades.Groups(),
                 _calls,
-                owner.ResolveSentMessageForRetryAsync);
+                _persistedLookup.ResolveSentForRetryAsync);
 
-            SocketEventHandlerWiring.Attach(bridge, owner);
+            _eventWiring.Attach(bridge);
 
             _diagnostics.Write(
                 "connection",
@@ -103,22 +108,22 @@ namespace Unison.Uwp.Services.WhatsApp
 
         public async Task<object> InitializeKeyStoreAsync(object session)
         {
-            var socket = session as IWhatsAppSocket;
+            var socket = session as IWireConnection;
             if (socket == null)
             {
                 return null;
             }
 
             await socket.InitializeKeyStoreAsync().ConfigureAwait(false);
-            return socket.PersistentKeyStore;
+            return (socket as SocketBridge)?.PersistentKeyStore;
         }
 
-        public Task ConnectTransportAsync(object session)
+        public async Task ConnectTransportAsync(object session)
         {
-            var socket = session as IWhatsAppSocket;
+            var socket = session as IWireConnection;
             if (socket == null)
             {
-                return Task.CompletedTask;
+                return;
             }
 
             // Host builds WinRT transports; bridge only runs Noise over them (Init shape).
@@ -128,6 +133,11 @@ namespace Unison.Uwp.Services.WhatsApp
                 throw new InvalidOperationException(
                     "ConnectTransportAsync expects SocketBridge (Init IWaTransport); got " +
                     socket.GetType().FullName);
+            }
+
+            if (await _coldRestore.TryResumeAsync(bridge).ConfigureAwait(false))
+            {
+                return;
             }
 
             bool mobile = _systemInfo.IsMobile();
@@ -147,7 +157,7 @@ namespace Unison.Uwp.Services.WhatsApp
                 "; primary=" + (attempt.Primary != null ? attempt.Primary.Name : "null") +
                 "; fallback=" + (attempt.Fallback != null ? attempt.Fallback.Name : "none"));
 
-            return bridge.ConnectWithTransportsAsync(attempt.Primary, attempt.Fallback);
+            await bridge.ConnectWithTransportsAsync(attempt.Primary, attempt.Fallback).ConfigureAwait(false);
         }
 
         public void DisposeSession(object session)
@@ -166,5 +176,20 @@ namespace Unison.Uwp.Services.WhatsApp
             {
             }
         }
+    }
+
+    /// <summary>
+    /// Façades the remote hooks call into. Lazy because the façades depend on the client
+    /// the factory is built for.
+    /// </summary>
+    public sealed class SocketRemoteFacades
+    {
+        public Func<IChatService> Chats { get; set; }
+
+        public Func<IContactService> Contacts { get; set; }
+
+        public Func<IMessageWireIngress> Messages { get; set; }
+
+        public Func<IGroupService> Groups { get; set; }
     }
 }

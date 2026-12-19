@@ -122,7 +122,8 @@ namespace Unison.Uwp.UI.Controls
                 InfoPivot,
                 InfoViewModel,
                 MediaPivotItem,
-                FilesPivotItem);
+                FilesPivotItem,
+                LinksPivotItem);
 
             if (InfoPivot?.SelectedItem == MembersPivotItem && InfoViewModel != null)
             {
@@ -242,6 +243,7 @@ namespace Unison.Uwp.UI.Controls
 
             MediaPane?.AttachPaging(vm, isFilesPane: false);
             FilesPane?.AttachPaging(vm);
+            LinksPane?.AttachPaging(vm, isLinksPane: true);
             BindMediaPanes();
 
             RebuildPivotCollection(vm.VisiblePivots);
@@ -317,6 +319,7 @@ namespace Unison.Uwp.UI.Controls
             bool loading = vm.IsMediaIndexLoading;
             MediaPane?.Bind(vm.MediaItems, vm.HasMedia, loading);
             FilesPane?.Bind(vm.FileItems, vm.HasFiles, loading);
+            LinksPane?.Bind(vm.LinkItems, vm.HasLinks, loading);
         }
 
         /// <summary>

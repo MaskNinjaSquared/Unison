@@ -57,6 +57,18 @@ namespace Unison.Core.Tests.Helpers
         {
             Assert.False(OutgoingSendSettlement.ShouldPromotePending(status));
         }
+
+        [Theory]
+        [InlineData(OutgoingSendAttemptOutcome.MessageRefused, true)]
+        [InlineData(OutgoingSendAttemptOutcome.SocketNotReady, false)]
+        [InlineData(OutgoingSendAttemptOutcome.TransportFailure, false)]
+        [InlineData(OutgoingSendAttemptOutcome.Accepted, false)]
+        public void Soft_transport_misses_stay_pending_refused_fails(
+            OutgoingSendAttemptOutcome outcome,
+            bool markFailed)
+        {
+            Assert.Equal(markFailed, OutgoingSendSettlement.ShouldMarkFailed(outcome));
+        }
     }
 
     public class FatalStreamCodeTextTests

@@ -70,6 +70,30 @@ namespace Unison.Core.Tests.Helpers
         }
 
         [Fact]
+        public async Task Offline_tip_heal_does_not_wait_on_its_own_flush()
+        {
+            var reconciler = Build(OfflineTip, pauseMaxWait: TimeSpan.FromSeconds(4));
+
+            await reconciler.ReconcileAsync(new[] { Chat }, "offline-tip-heal").WaitAsync(TimeSpan.FromSeconds(2));
+
+            Assert.DoesNotContain(_diagnostics.Events, e => e.StartsWith("ui-hold-paused|", StringComparison.Ordinal));
+            Assert.Contains(_diagnostics.Events, e => e.StartsWith("ui-slice-enter|", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task Offline_tip_heal_still_waits_for_a_chat_opening()
+        {
+            int reads = 0;
+            var reconciler = Build(() => Interlocked.Increment(ref reads) <= 3
+                ? new UiHoldSnapshot { WindowVisible = true, TimelineHeld = true, OfflineTipBusy = true }
+                : OfflineTip());
+
+            await reconciler.ReconcileAsync(new[] { Chat }, "offline-tip-heal").WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.Contains("ui-hold-paused|kind=TipHeal; reason=offline-tip-heal; gate=timeline", _diagnostics.Events);
+        }
+
+        [Fact]
         public async Task A_throwing_pause_gate_does_not_strand_the_reconcile()
         {
             var reconciler = Build(() => throw new InvalidOperationException("gate broke"));

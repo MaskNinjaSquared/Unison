@@ -467,7 +467,12 @@ namespace Unison.Uwp
 
             try
             {
-                ViewModel.NavigateToSectionCommand.Execute(NavigationRoutes.Chats);
+                // Navigating to the Chats page already on screen remounts it (AndClear).
+                if (!ViewModel.IsChatsPageShowing())
+                {
+                    ViewModel.NavigateToSectionCommand.Execute(NavigationRoutes.Chats);
+                }
+
                 EnsureShellContent();
                 var conversation = ShellContentFrame?.Content as IConversationShellPage;
                 WireConversationShellMenu(conversation);

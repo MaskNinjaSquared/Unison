@@ -38,6 +38,15 @@ namespace Unison.Voip.Engine.Relay
 
         public ICallAudioSink Sink { get; set; }
 
+        /// <summary>Peer H.264 Annex-B sink (meowcaller ReceiveVideo). Null → drop video.</summary>
+        public ICallVideoSink VideoSink { get; set; }
+
+        /// <summary>
+        /// Outbound video packetizer (meowcaller videoSender). Bound to the relay channel
+        /// when the media loop starts; CallEngine.TrySendVideo pushes access units here.
+        /// </summary>
+        public VideoSender VideoSender { get; set; }
+
         /// <summary>Optional lifecycle notes (CallFacade → runtime journal).</summary>
         public Action<string> Log { get; set; }
 
@@ -47,6 +56,13 @@ namespace Unison.Voip.Engine.Relay
         /// </summary>
         public Action OnFirstDecodedAudio { get; set; }
 
+        /// <summary>
+        /// Peer camera pose from the video RTP frame-info low bits (0..3 clockwise
+        /// quarter turns). Fired when the value changes; iPhone often leaves stanza
+        /// <c>device_orientation</c> at 0 and only sets this.
+        /// </summary>
+        public Action<int> OnPeerVideoOrientation { get; set; }
+
         /// <summary>Packets received from the relay (allocate success, pong, RTP). Interlocked.</summary>
         public int RelayRxPackets;
 
@@ -55,6 +71,9 @@ namespace Unison.Voip.Engine.Relay
 
         /// <summary>Successfully decoded inbound audio frames. Interlocked.</summary>
         public int DecodedAudioFrames;
+
+        /// <summary>Successfully assembled inbound H.264 access units. Interlocked.</summary>
+        public int DecodedVideoFrames;
 
         /// <summary>Authenticated RTP the decoder threw on (packet skipped). Interlocked.</summary>
         public int DecodeFailCount;

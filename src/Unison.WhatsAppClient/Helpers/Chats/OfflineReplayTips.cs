@@ -29,6 +29,9 @@ namespace Unison.WhatsAppClient.Helpers
         /// <summary>Settle-like flush when deferred tips saw no settle flush.</summary>
         public const string BackstopReason = "replay-backstop";
 
+        /// <summary>Reconcile reason for the tip heal that runs inside a flush (keeps IsBusy true).</summary>
+        public const string HealReason = "offline-tip-heal";
+
         private readonly OfflineReplaySummaryBook _book = new OfflineReplaySummaryBook();
         private readonly SemaphoreSlim _flushLock = new SemaphoreSlim(1, 1);
         private readonly IJidResolver _jids;

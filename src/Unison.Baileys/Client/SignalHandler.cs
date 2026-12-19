@@ -27,6 +27,8 @@ namespace Unison.Baileys.Client
         private readonly AuthState _authState;
         private readonly IKeyStore _keyStore;
         private readonly object _sessionLock = new object();
+        private readonly object _sessionPersistQueueLock = new object();
+        private readonly Dictionary<string, Task> _sessionPersistTails = new Dictionary<string, Task>(StringComparer.Ordinal);
         private readonly object _senderKeyPersistQueueLock = new object();
         private readonly Dictionary<string, Task> _senderKeyPersistTails = new Dictionary<string, Task>(StringComparer.Ordinal);
 
@@ -498,15 +500,18 @@ namespace Unison.Baileys.Client
 
                 ProtocolRuntimeLog.Write($"[Signal] Stored SenderKey for {key}: keyId={state.KeyId}, iteration={state.Iteration}, chainKey={state.ChainKey.Length}B, signingKey={state.SigningKey.Length}B");
                 state = NormalizeSenderKeyState(state);
-                PersistSenderKeyState(groupId, normalizedSender, state, "sender key distribution");
-
-                string normalizedAlternate = string.IsNullOrWhiteSpace(alternateSenderJid) ? null : WA.NormalizeDeviceJid(alternateSenderJid);
-                if (!string.IsNullOrWhiteSpace(normalizedAlternate) &&
-                    !string.Equals(normalizedAlternate, normalizedSender, StringComparison.OrdinalIgnoreCase))
+                lock (_sessionLock)
                 {
-                    // WhatsApp may alternate group participants between PN and LID envelopes.
-                    // Store the same sender-key under both identities so the next skmsg is decryptable.
-                    PersistSenderKeyState(groupId, normalizedAlternate, state, "sender key distribution alias");
+                    PersistSenderKeyState(groupId, normalizedSender, state, "sender key distribution");
+
+                    string normalizedAlternate = string.IsNullOrWhiteSpace(alternateSenderJid) ? null : WA.NormalizeDeviceJid(alternateSenderJid);
+                    if (!string.IsNullOrWhiteSpace(normalizedAlternate) &&
+                        !string.Equals(normalizedAlternate, normalizedSender, StringComparison.OrdinalIgnoreCase))
+                    {
+                        // WhatsApp may alternate group participants between PN and LID envelopes.
+                        // Store the same sender-key under both identities so the next skmsg is decryptable.
+                        PersistSenderKeyState(groupId, normalizedAlternate, state, "sender key distribution alias");
+                    }
                 }
             }
             catch (Exception ex)
@@ -525,38 +530,43 @@ namespace Unison.Baileys.Client
                 throw new ArgumentNullException(nameof(plaintext));
 
             string normalizedSender = WA.NormalizeDeviceJid(senderJid);
-            bool createdNewSenderKey;
-            var state = LoadOrCreateLocalSenderKeyState(groupJid, normalizedSender, out createdNewSenderKey);
-
-            var distributionMessage = BuildSenderKeyDistributionMessageBytes(state);
-            int iteration = state.Iteration;
-            byte[] currentChainKey = state.ChainKey;
-
-            byte[] messageKeySeed = DeriveSenderMessageKeySeed(currentChainKey);
-            byte[] iv;
-            byte[] cipherKey;
-            DeriveSenderMessageCipherMaterial(messageKeySeed, out iv, out cipherKey);
-
-            // Same Signal pad as 1:1 EncryptMessage / libsignal GroupCipher. Without it the
-            // handset unpads the trailing protobuf byte as pad length and the skmsg is garbage.
-            byte[] paddedPlaintext = PadRandomMax16(plaintext);
-            byte[] ciphertext = CryptoUtils.AesCbcEncrypt(paddedPlaintext, cipherKey, iv);
-            byte[] serialized = BuildSenderKeyMessageBytes(state.KeyId, iteration, ciphertext, state.SigningPrivateKey);
-
-            state.Iteration = iteration + 1;
-            state.ChainKey = AdvanceSenderChainKey(currentChainKey);
-            // Never .Wait() on the keystore here: a prior queued persist for the same key can
-            // leave the send path blocked forever (UI freeze on the second group send).
-            PersistSenderKeyState(groupJid, normalizedSender, state, "outgoing group send", waitForDisk: false);
-
-            return new GroupEncryptResult
+            // Same RMW rule as 1:1 EncryptMessage: hold the session lock across load→crypto→store
+            // so decrypt∥encrypt cannot race the sk:{group}:{sender} chain.
+            lock (_sessionLock)
             {
-                Ciphertext = serialized,
-                SenderKeyDistributionMessage = distributionMessage,
-                KeyId = state.KeyId,
-                Iteration = iteration,
-                CreatedNewSenderKey = createdNewSenderKey
-            };
+                bool createdNewSenderKey;
+                var state = LoadOrCreateLocalSenderKeyState(groupJid, normalizedSender, out createdNewSenderKey);
+
+                var distributionMessage = BuildSenderKeyDistributionMessageBytes(state);
+                int iteration = state.Iteration;
+                byte[] currentChainKey = state.ChainKey;
+
+                byte[] messageKeySeed = DeriveSenderMessageKeySeed(currentChainKey);
+                byte[] iv;
+                byte[] cipherKey;
+                DeriveSenderMessageCipherMaterial(messageKeySeed, out iv, out cipherKey);
+
+                // Same Signal pad as 1:1 EncryptMessage / libsignal GroupCipher. Without it the
+                // handset unpads the trailing protobuf byte as pad length and the skmsg is garbage.
+                byte[] paddedPlaintext = PadRandomMax16(plaintext);
+                byte[] ciphertext = CryptoUtils.AesCbcEncrypt(paddedPlaintext, cipherKey, iv);
+                byte[] serialized = BuildSenderKeyMessageBytes(state.KeyId, iteration, ciphertext, state.SigningPrivateKey);
+
+                state.Iteration = iteration + 1;
+                state.ChainKey = AdvanceSenderChainKey(currentChainKey);
+                // Never .Wait() on the keystore here: a prior queued persist for the same key can
+                // leave the send path blocked forever (UI freeze on the second group send).
+                PersistSenderKeyState(groupJid, normalizedSender, state, "outgoing group send", waitForDisk: false);
+
+                return new GroupEncryptResult
+                {
+                    Ciphertext = serialized,
+                    SenderKeyDistributionMessage = distributionMessage,
+                    KeyId = state.KeyId,
+                    Iteration = iteration,
+                    CreatedNewSenderKey = createdNewSenderKey
+                };
+            }
         }
 
         public byte[] GetSenderKeyDistributionMessage(string groupJid, string senderJid)
@@ -567,8 +577,11 @@ namespace Unison.Baileys.Client
                 throw new ArgumentNullException(nameof(senderJid));
 
             string normalizedSender = WA.NormalizeDeviceJid(senderJid);
-            var state = LoadOrCreateLocalSenderKeyState(groupJid, normalizedSender);
-            return BuildSenderKeyDistributionMessageBytes(state);
+            lock (_sessionLock)
+            {
+                var state = LoadOrCreateLocalSenderKeyState(groupJid, normalizedSender);
+                return BuildSenderKeyDistributionMessageBytes(state);
+            }
         }
 
         public bool TryGetSenderKeyDistributionMessage(string groupJid, string senderJid, out byte[] distributionMessage)
@@ -580,7 +593,11 @@ namespace Unison.Baileys.Client
             }
 
             string normalizedSender = WA.NormalizeDeviceJid(senderJid);
-            var state = LoadExistingLocalSenderKeyState(groupJid, normalizedSender);
+            SenderKeyState state;
+            lock (_sessionLock)
+            {
+                state = LoadExistingLocalSenderKeyState(groupJid, normalizedSender);
+            }
             if (state == null)
             {
                 return false;
@@ -943,6 +960,14 @@ namespace Unison.Baileys.Client
         /// </summary>
         private byte[] DecryptSenderKeyMessage(SenderKeyMessage skMsg, string senderJid, string groupJid, string alternateSenderJid = null)
         {
+            lock (_sessionLock)
+            {
+                return DecryptSenderKeyMessageUnderLock(skMsg, senderJid, groupJid, alternateSenderJid);
+            }
+        }
+
+        private byte[] DecryptSenderKeyMessageUnderLock(SenderKeyMessage skMsg, string senderJid, string groupJid, string alternateSenderJid)
+        {
             if (string.IsNullOrEmpty(groupJid))
             {
                 ProtocolRuntimeLog.Write($"[Signal] No groupJid for skmsg from {senderJid}, cannot decrypt");
@@ -968,22 +993,18 @@ namespace Unison.Baileys.Client
             foreach (var candidate in senderCandidates)
             {
                 key = $"sk:{groupJid}:{candidate}";
-                lock (_sessionLock)
-                {
-                    _authState.Sessions.TryGetValue(key, out stateBytes);
-                }
+                _authState.Sessions.TryGetValue(key, out stateBytes);
 
                 if (stateBytes == null && _keyStore != null)
                 {
                     try
                     {
+                        // Sync load under the RMW lock: disk may still block briefly, but releasing
+                        // here would reopen the encrypt∥decrypt race on the same sk: key.
                         stateBytes = _keyStore.GetSenderKeyAsync(groupJid, candidate).GetAwaiter().GetResult();
                         if (stateBytes != null)
                         {
-                            lock (_sessionLock)
-                            {
-                                _authState.Sessions[key] = stateBytes;
-                            }
+                            _authState.Sessions[key] = stateBytes;
                             ProtocolRuntimeLog.Write($"[Signal] Restored SenderKey from store for {key}");
                         }
                     }
@@ -1294,22 +1315,50 @@ namespace Unison.Baileys.Client
                 {
                     _authState.Sessions[senderJid] = updatedBytes;
                 }
-                if (_keyStore != null)
-                {
-                    try
-                    {
-                        _keyStore.SetSessionAsync(senderJid, updatedBytes).Wait();
-                        ProtocolRuntimeLog.Write($"[Signal] Persisted pkmsg-established session for {senderJid}");
-                    }
-                    catch (Exception ex)
-                    {
-                        ProtocolRuntimeLog.Write($"[Signal] Failed to persist pkmsg-established session for {senderJid}: {ex.Message}");
-                    }
-                }
+                EnqueueSessionPersist(senderJid, updatedBytes);
                 ProtocolRuntimeLog.Write($"[Signal] Session established and saved for {senderJid} (CanSend={session.CanSend})");
             }
             
             return plaintext;
+        }
+
+        /// <summary>
+        /// Persists a session without blocking the decrypt path (dispatch chain).
+        /// In-memory state under <see cref="_sessionLock"/> is already updated; disk writes
+        /// serialize per JID so a later ratchet does not overwrite a newer one out of order.
+        /// </summary>
+        private void EnqueueSessionPersist(string jid, byte[] sessionBytes)
+        {
+            if (_keyStore == null || string.IsNullOrWhiteSpace(jid) || sessionBytes == null)
+            {
+                return;
+            }
+
+            byte[] copy = (byte[])sessionBytes.Clone();
+            lock (_sessionPersistQueueLock)
+            {
+                Task previous;
+                if (!_sessionPersistTails.TryGetValue(jid, out previous) || previous == null)
+                {
+                    previous = Task.CompletedTask;
+                }
+
+                Task next = previous.ContinueWith(async _ =>
+                {
+                    try
+                    {
+                        await _keyStore.SetSessionAsync(jid, copy).ConfigureAwait(false);
+                        ProtocolRuntimeLog.Write("[Signal] Persisted session for " + jid);
+                    }
+                    catch (Exception ex)
+                    {
+                        ProtocolRuntimeLog.Write(
+                            "[Signal] Failed to persist session for " + jid + ": " + ex.Message);
+                    }
+                }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
+
+                _sessionPersistTails[jid] = next;
+            }
         }
 
 
@@ -1385,6 +1434,17 @@ namespace Unison.Baileys.Client
 
         private byte[] DecryptWithExistingSession(SignalMessage msg, string senderJid)
         {
+            // Hold _sessionLock for the full RMW: EncryptMessage already keeps the lock across
+            // ratchet crypto, so releasing here between load and store let encrypt∥decrypt race
+            // the same JID session (lost chain advances). Disk persist stays off-lock.
+            lock (_sessionLock)
+            {
+                return DecryptWithExistingSessionUnderLock(msg, senderJid);
+            }
+        }
+
+        private byte[] DecryptWithExistingSessionUnderLock(SignalMessage msg, string senderJid)
+        {
             var sessionCandidates = BuildSessionCandidatesForSender(senderJid);
             if (sessionCandidates.Count == 0)
             {
@@ -1393,14 +1453,11 @@ namespace Unison.Baileys.Client
             }
 
             var storedCandidates = new List<string>();
-            lock (_sessionLock)
+            foreach (var candidate in sessionCandidates)
             {
-                foreach (var candidate in sessionCandidates)
+                if (_authState.Sessions.ContainsKey(candidate))
                 {
-                    if (_authState.Sessions.ContainsKey(candidate))
-                    {
-                        storedCandidates.Add(candidate);
-                    }
+                    storedCandidates.Add(candidate);
                 }
             }
 
@@ -1418,12 +1475,9 @@ namespace Unison.Baileys.Client
             foreach (var candidate in sessionCandidates)
             {
                 byte[] sessionJson;
-                lock (_sessionLock)
+                if (!_authState.Sessions.TryGetValue(candidate, out sessionJson))
                 {
-                    if (!_authState.Sessions.TryGetValue(candidate, out sessionJson))
-                    {
-                        continue;
-                    }
+                    continue;
                 }
 
                 SessionData session;
@@ -1504,32 +1558,17 @@ namespace Unison.Baileys.Client
                 // Save updated session state (chain advancement and ratchet)
                 var updatedSessionJson = JsonConvert.SerializeObject(sessionToPersist);
                 byte[] updatedBytes = System.Text.Encoding.UTF8.GetBytes(updatedSessionJson);
-                lock (_sessionLock)
+                _authState.Sessions[candidate] = updatedBytes;
+                // If we decrypted via an alias/device variant, memoize under original senderJid too.
+                if (!string.Equals(candidate, senderJid, StringComparison.OrdinalIgnoreCase))
                 {
-                    _authState.Sessions[candidate] = updatedBytes;
-                    // If we decrypted via an alias/device variant, memoize under original senderJid too.
-                    if (!string.Equals(candidate, senderJid, StringComparison.OrdinalIgnoreCase))
-                    {
-                        _authState.Sessions[senderJid] = updatedBytes;
-                    }
+                    _authState.Sessions[senderJid] = updatedBytes;
                 }
 
-                if (_keyStore != null)
+                EnqueueSessionPersist(candidate, updatedBytes);
+                if (!string.Equals(candidate, senderJid, StringComparison.OrdinalIgnoreCase))
                 {
-                    try
-                    {
-                        _keyStore.SetSessionAsync(candidate, updatedBytes).Wait();
-                        if (!string.Equals(candidate, senderJid, StringComparison.OrdinalIgnoreCase))
-                        {
-                            _keyStore.SetSessionAsync(senderJid, updatedBytes).Wait();
-                        }
-                        ProtocolRuntimeLog.Write($"[Signal] Persisted successful decrypt session for {candidate}" +
-                            (string.Equals(candidate, senderJid, StringComparison.OrdinalIgnoreCase) ? "" : $" (and memoized {senderJid})"));
-                    }
-                    catch (Exception ex)
-                    {
-                        ProtocolRuntimeLog.Write($"[Signal] Failed to persist decrypt session for {candidate}: {ex.Message}");
-                    }
+                    EnqueueSessionPersist(senderJid, updatedBytes);
                 }
 
                 return plaintext;
@@ -1546,6 +1585,8 @@ namespace Unison.Baileys.Client
 
         private SenderKeyState LoadOrCreateLocalSenderKeyState(string groupJid, string senderJid, out bool createdNewSenderKey)
         {
+            // Caller (EncryptGroupMessage) already holds _sessionLock. Double-check before minting
+            // so two parallel encrypts cannot invent two local sender keys for the same sk:.
             var existingState = LoadExistingLocalSenderKeyState(groupJid, senderJid);
             if (existingState != null)
             {
@@ -1566,7 +1607,7 @@ namespace Unison.Baileys.Client
                 MessageKeys = new List<SenderMessageKeyState>()
             };
 
-            PersistSenderKeyState(groupJid, senderJid, created, "local sender key init");
+            PersistSenderKeyState(groupJid, senderJid, created, "local sender key init", waitForDisk: false);
             return created;
         }
 
@@ -1575,14 +1616,11 @@ namespace Unison.Baileys.Client
             string key = $"sk:{groupJid}:{senderJid}";
             byte[] stateBytes = null;
 
-            lock (_sessionLock)
-            {
-                _authState.Sessions.TryGetValue(key, out stateBytes);
-            }
+            _authState.Sessions.TryGetValue(key, out stateBytes);
 
             // Cold start / status@broadcast: memory may lag the keystore cache that LoadSessions
             // already filled. Without this we mint a new key every publish and redistribute SKDM
-            // to every contact device again.
+            // to every contact device again. Called under _sessionLock from encrypt.
             if (stateBytes == null && _keyStore != null)
             {
                 try
@@ -1593,10 +1631,7 @@ namespace Unison.Baileys.Client
                         .GetResult();
                     if (stateBytes != null)
                     {
-                        lock (_sessionLock)
-                        {
-                            _authState.Sessions[key] = stateBytes;
-                        }
+                        _authState.Sessions[key] = stateBytes;
                     }
                 }
                 catch (Exception ex)
@@ -1627,17 +1662,16 @@ namespace Unison.Baileys.Client
             return null;
         }
 
-        private void PersistSenderKeyState(string groupJid, string senderJid, SenderKeyState state, string reason, bool waitForDisk = true)
+        private void PersistSenderKeyState(string groupJid, string senderJid, SenderKeyState state, string reason, bool waitForDisk = false)
         {
             state = NormalizeSenderKeyState(state);
             string key = $"sk:{groupJid}:{senderJid}";
             string json = JsonConvert.SerializeObject(state);
             byte[] stateBytes = System.Text.Encoding.UTF8.GetBytes(json);
 
-            lock (_sessionLock)
-            {
-                _authState.Sessions[key] = stateBytes;
-            }
+            // Memory write is safe re-entrant under Encrypt/Decrypt's _sessionLock; disk stays
+            // async by default (same idea as EnqueueSessionPersist for 1:1 sessions).
+            _authState.Sessions[key] = stateBytes;
 
             if (_keyStore != null)
             {
@@ -1657,7 +1691,6 @@ namespace Unison.Baileys.Client
                     QueueSenderKeyPersist(groupJid, senderJid, stateBytes, key);
                 }
             }
-
         }
 
         private void QueueSenderKeyPersist(string groupJid, string senderJid, byte[] stateBytes, string key)

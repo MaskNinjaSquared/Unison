@@ -88,6 +88,25 @@ namespace Unison.Core.ViewModels
         /// </summary>
         private void NavigateToChatsForOpenChat()
         {
+            // Chats already on screen: NavigateInShellAndClear would remount it (new page, new
+            // transient list VM, empty list + spinner) and the open would land on the page
+            // that just left the screen.
+            if (!IsWhatsAppLegacyShell() && IsChatsPageShowing())
+            {
+                if (IsPhoneHandset() && _isPaneOpen)
+                {
+                    IsPaneOpen = false;
+                }
+
+                if (!string.Equals(ActiveSection, NavigationRoutes.Chats, StringComparison.OrdinalIgnoreCase))
+                {
+                    ActiveSection = NavigationRoutes.Chats;
+                    RaiseSystemBackButtonChanged();
+                }
+
+                return;
+            }
+
             if (!IsWhatsAppLegacyShell() && IsSecondaryListSection(ActiveSection))
             {
                 try
@@ -142,6 +161,22 @@ namespace Unison.Core.ViewModels
         /// Status / Channels / Archived / Calls / Favorites — secondary list sections that
         /// show a header back control on Unison/WhatsApp (not Legacy pivot).
         /// </summary>
+        /// <summary>True when the shell frame already shows the Chats page.</summary>
+        public bool IsChatsPageShowing()
+        {
+            string route;
+            try
+            {
+                route = _navigator?.CurrentShellRoute;
+            }
+            catch
+            {
+                return false;
+            }
+
+            return string.Equals(route, NavigationRoutes.Chats, StringComparison.OrdinalIgnoreCase);
+        }
+
         internal static bool IsSecondaryListSection(string section)
         {
             return string.Equals(section, NavigationRoutes.Status, StringComparison.OrdinalIgnoreCase) ||

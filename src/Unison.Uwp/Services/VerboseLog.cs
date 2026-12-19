@@ -1,13 +1,14 @@
 // =============================================================================
 // VerboseLog
 //
-// The process-wide verbose trace switch behind WhatsAppService.Log and the
-// protocol sink. It is a persisted setting, not connection state, so it does not
-// live on the client. Static because the log calls it gates are static and run
-// before composition.
+// The process-wide verbose trace switch behind VerboseLog.Write and the protocol
+// sink. It is a persisted setting, not connection state, so it does not live on
+// the client. Static because the log calls it gates are static and run before
+// composition.
 // =============================================================================
 using System;
 using System.Diagnostics;
+using Unison.Baileys.Diagnostics;
 using Unison.Core.Constants;
 using Unison.Uwp.Helpers;
 
@@ -21,6 +22,27 @@ namespace Unison.Uwp.Services
         private static bool _initialized;
 
         public static bool IsEnabled => _enabled;
+
+        /// <summary>Debug output, only while the switch is on.</summary>
+        [Conditional("DEBUG")]
+        public static void Write(string message)
+        {
+            if (_enabled)
+            {
+                Debug.WriteLine(message);
+            }
+        }
+
+        /// <summary>
+        /// Routes protocol diagnostics through <see cref="Write"/> and loads the switch.
+        /// Shared protocol code also runs in the background host; in the foreground its
+        /// optional diagnostics go through this gate. Safe to call more than once.
+        /// </summary>
+        public static void InitializeLoggingSettings()
+        {
+            ProtocolRuntimeLog.Sink = message => Write(message);
+            Initialize();
+        }
 
         /// <summary>Loads the persisted switch and reports it. Safe to call more than once.</summary>
         public static void Initialize()

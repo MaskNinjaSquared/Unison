@@ -1,5 +1,7 @@
 using System;
+using System.Threading.Tasks;
 using Newtonsoft.Json;
+using Unison.Core.Helpers.Notifications;
 using Windows.Data.Xml.Dom;
 using Windows.Storage;
 using Windows.UI.Notifications;
@@ -680,12 +682,104 @@ namespace Unison.Background
             BackgroundNotificationContent content,
             out string error)
         {
-            return ShowRealMessage(content, null, out error);
+            return ShowRealMessage(content, null, silentAudio: false, out error);
         }
 
         public static bool ShowRealMessage(
             BackgroundNotificationContent content,
             string replacementTag,
+            out string error)
+        {
+            return ShowRealMessage(content, replacementTag, silentAudio: false, out error);
+        }
+
+        /// <summary>
+        /// Coalesce by chat: stable tag, aggregated body when count≥2, silent replaces.
+        /// Journal is unaffected — toast UX only.
+        /// Broker / out-of-process path only — when the app process is alive,
+        /// MessageFacade still toasts each message in realtime.
+        /// </summary>
+        /// <param name="incrementCount">
+        /// False when refreshing the same chat toast in one sequence (stage-1 → decrypt)
+        /// so the tally is not double-counted.
+        /// </param>
+        /// <summary>
+        /// Coalesce toast. Returns false on filter/failure; <paramref name="error"/> is set
+        /// via a callback because async methods cannot use <c>out</c> (CS1988).
+        /// </summary>
+        public static async Task<bool> ShowCoalescedRealMessageAsync(
+            BackgroundNotificationContent content,
+            Action<string> setError = null,
+            bool incrementCount = true)
+        {
+            if (content == null || !content.IsRealMessage)
+            {
+                setError?.Invoke("InvalidRealMessageContent");
+                return false;
+            }
+
+            if (!IsToastAudienceAllowed(content))
+            {
+                setError?.Invoke("Filtered");
+                return false;
+            }
+
+            int count;
+            if (incrementCount)
+            {
+                count = await BrokerToastSummaryStore.RecordAsync(
+                    content.ChatJid,
+                    content.Title,
+                    content.Preview,
+                    content.IsGroup).ConfigureAwait(false);
+            }
+            else
+            {
+                count = await BrokerToastSummaryStore.PeekCountAsync(content.ChatJid)
+                    .ConfigureAwait(false);
+                if (count < 1)
+                {
+                    count = 1;
+                }
+            }
+
+            string groupBody = BackgroundStrings.Get(
+                "Toast_GroupHasNewMessages",
+                "Has new messages");
+            string directBody = BackgroundStrings.Get(
+                "Toast_ChatHasNewMessages",
+                "Has new messages");
+
+            BackgroundToastCoalesceDecision decision =
+                BackgroundToastCoalesce.Decide(
+                    count,
+                    content.IsGroup,
+                    content.Title,
+                    content.Preview,
+                    groupBody,
+                    directBody);
+
+            content.Title = decision.Title;
+            content.Preview = decision.Preview;
+            string chatTag = BackgroundToastCoalesce.BuildChatTag(content.ChatJid);
+            string error;
+            bool shown = ShowRealMessage(
+                content,
+                chatTag,
+                decision.SilentAudio,
+                out error);
+            if (!shown)
+            {
+                setError?.Invoke(error);
+            }
+
+            return shown;
+        }
+
+        public static bool ShowRealMessage(
+            BackgroundNotificationContent content,
+            string replacementTag,
+            bool silentAudio,
             out string error)
         {
             error = string.Empty;
@@ -707,7 +801,9 @@ namespace Unison.Background
                 string avatarSrc = string.IsNullOrWhiteSpace(content.AvatarSrc)
                     ? BackgroundPreviewResolver.ResolveAvatarSrc(null, content.IsGroup)
                     : content.AvatarSrc;
-                string audioXml = BuildToastAudioXml(content.IsGroup);
+                string audioXml = silentAudio
+                    ? "<audio silent=\"true\"/>"
+                    : BuildToastAudioXml(content.IsGroup);
                 string xml =
                     "<toast launch=\"" + EscapeXml(launch) + "\">" +
                     "<visual><binding template=\"ToastGeneric\">" +

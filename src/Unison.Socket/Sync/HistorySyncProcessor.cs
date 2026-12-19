@@ -73,10 +73,58 @@ namespace Unison.Socket.Sync
 
             log.Debug(
                 "[History] Processed a " + sync.SyncType + " chunk: " + result.Chats.Count + " chat(s), " +
-                result.Messages.Count + " message(s), " + result.LidMappings.Count + " mapping(s)");
+                result.Messages.Count + " message(s), " + result.LidMappings.Count + " mapping(s)" +
+                DescribeMessageTimeRange(result.Messages));
 
             return result;
         }
+
+        /// <summary>
+        /// The span of message times a chunk covers, so a log can show whether the phone left
+        /// recent messages out of a snapshot or the app lost them after reading it.
+        /// </summary>
+        private static string DescribeMessageTimeRange(IList<global::Proto.WebMessageInfo> messages)
+        {
+            ulong oldest = ulong.MaxValue;
+            ulong newest = 0;
+            int fromMe = 0;
+
+            foreach (var message in messages)
+            {
+                if (message.Key != null && message.Key.FromMe)
+                {
+                    fromMe++;
+                }
+
+                var seconds = message.MessageTimestamp;
+                if (seconds == 0)
+                {
+                    continue;
+                }
+
+                if (seconds < oldest)
+                {
+                    oldest = seconds;
+                }
+
+                if (seconds > newest)
+                {
+                    newest = seconds;
+                }
+            }
+
+            if (newest == 0)
+            {
+                return string.Empty;
+            }
+
+            return "; oldest=" + FormatUnixSeconds(oldest) + "; newest=" + FormatUnixSeconds(newest) +
+                   "; fromMe=" + fromMe;
+        }
+
+        private static string FormatUnixSeconds(ulong seconds) =>
+            System.DateTimeOffset.FromUnixTimeSeconds((long)seconds).UtcDateTime
+                .ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
 
         private static void ReadConversation(global::Proto.Conversation conversation, MessagingHistorySet result)
         {

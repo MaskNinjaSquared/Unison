@@ -110,6 +110,163 @@ namespace Unison.Core.Tests.Helpers
             Assert.Contains("BAD1", store.DeletedOwnIds);
         }
 
+        [Fact]
+        public async Task Publish_video_sends_metadata_and_persists_video_row_with_cached_media()
+        {
+            var store = new RecordingStatusStore();
+            var wire = new FakeStatusWire { MessageId = "VID1" };
+            var cache = new RecordingCache();
+            var facade = new StatusFacade(
+                store,
+                new EmptyPeople(),
+                messages: null,
+                new NoopThumbs(),
+                wire: wire,
+                jids: new FixedSelfJids("555111222@s.whatsapp.net"),
+                cache: cache);
+            byte[] video = { 1, 2, 3, 4, 5 };
+            byte[] thumb = { 9, 8 };
+
+            string id = await facade.PublishVideoStatusAsync(new StatusVideoPost
+            {
+                VideoBytes = video,
+                MimeType = "video/mp4",
+                Seconds = 12,
+                Width = 720,
+                Height = 1280,
+                Thumbnail = thumb,
+                Caption = "  clip  ",
+                RecipientJids = new[] { "1@s.whatsapp.net" }
+            });
+
+            Assert.Equal("VID1", id);
+            Assert.Same(video, wire.LastVideoBytes);
+            Assert.Equal("video/mp4", wire.LastVideoMime);
+            Assert.Equal(12, wire.LastVideoSeconds);
+            Assert.Equal(720, wire.LastVideoWidth);
+            Assert.Equal(1280, wire.LastVideoHeight);
+            Assert.Same(thumb, wire.LastVideoThumbnail);
+            Assert.Equal("  clip  ", wire.LastVideoCaption);
+            Assert.Contains("1@s.whatsapp.net", wire.LastRecipients);
+
+            HistoryStatus row = Assert.Single(store.Upserts);
+            Assert.Equal("VID1", row.MessageId);
+            Assert.True(row.IsFromMe);
+            Assert.Equal(ChatPreviewKind.Video, row.Kind);
+            Assert.Equal("clip", row.Body);
+            Assert.Equal("video/mp4", row.MediaMimeType);
+            Assert.Equal(12u, row.MediaDurationSeconds);
+            Assert.Equal(video.Length, row.MediaFileLengthBytes);
+            Assert.Equal("cache://Video/VID1.mp4", row.MediaLocalUri);
+            Assert.Equal("cache://VideoPoster/VID1_poster.jpg", row.MediaPosterUri);
+        }
+
+        [Fact]
+        public async Task Publish_video_without_cache_keeps_row_with_no_local_uris()
+        {
+            var store = new RecordingStatusStore();
+            var facade = new StatusFacade(
+                store,
+                new EmptyPeople(),
+                messages: null,
+                new NoopThumbs(),
+                wire: new FakeStatusWire { MessageId = "VID2" },
+                jids: new FixedSelfJids("me@s.whatsapp.net"));
+
+            await facade.PublishVideoStatusAsync(new StatusVideoPost
+            {
+                VideoBytes = new byte[] { 1 },
+                Seconds = 3,
+                RecipientJids = new[] { "1@s.whatsapp.net" }
+            });
+
+            HistoryStatus row = Assert.Single(store.Upserts);
+            Assert.Equal(ChatPreviewKind.Video, row.Kind);
+            Assert.Equal("video/mp4", row.MediaMimeType);
+            Assert.Null(row.MediaLocalUri);
+            Assert.Null(row.MediaPosterUri);
+        }
+
+        [Fact]
+        public async Task Publish_video_without_bytes_is_rejected_before_the_wire()
+        {
+            var wire = new FakeStatusWire();
+            var facade = new StatusFacade(
+                new RecordingStatusStore(),
+                new EmptyPeople(),
+                messages: null,
+                new NoopThumbs(),
+                wire: wire,
+                jids: new FixedSelfJids("me@s.whatsapp.net"));
+
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                facade.PublishVideoStatusAsync(new StatusVideoPost
+                {
+                    VideoBytes = Array.Empty<byte>(),
+                    RecipientJids = new[] { "1@s.whatsapp.net" }
+                }));
+
+            Assert.Null(wire.LastVideoBytes);
+        }
+
+        [Fact]
+        public async Task Refused_video_publish_rolls_back_without_keeping_local_row()
+        {
+            var store = new RecordingStatusStore();
+            var cache = new RecordingCache();
+            var wire = new FakeStatusWire
+            {
+                Refuse = new StatusPublishRefusedException("406", "not-acceptable", "BADV")
+            };
+            var facade = new StatusFacade(
+                store,
+                new EmptyPeople(),
+                messages: null,
+                new NoopThumbs(),
+                wire: wire,
+                jids: new FixedSelfJids("me@s.whatsapp.net"),
+                cache: cache);
+
+            await Assert.ThrowsAsync<StatusPublishRefusedException>(() =>
+                facade.PublishVideoStatusAsync(new StatusVideoPost
+                {
+                    VideoBytes = new byte[] { 1, 2 },
+                    Seconds = 5,
+                    RecipientJids = new[] { "1@s.whatsapp.net" }
+                }));
+
+            Assert.Empty(store.Upserts);
+            Assert.Empty(cache.Saved);
+            Assert.Contains("BADV", store.DeletedOwnIds);
+        }
+
+        private sealed class RecordingCache : IMediaCache
+        {
+            public List<string> Saved { get; } = new List<string>();
+
+            public Task<string> SaveAsync(
+                MediaCacheKind kind,
+                string fileBase,
+                string extension,
+                byte[] bytes,
+                bool reuseExisting = true,
+                System.Threading.CancellationToken token = default(System.Threading.CancellationToken))
+            {
+                string uri = "cache://" + kind + "/" + fileBase + extension;
+                Saved.Add(uri);
+                return Task.FromResult(uri);
+            }
+
+            public Task<string> TryGetUriAsync(MediaCacheKind kind, string fileBase, string extension) =>
+                Task.FromResult<string>(null);
+
+            public Task<byte[]> TryReadAsync(string cacheUri) => Task.FromResult<byte[]>(null);
+
+            public Task<long?> TryGetLengthBytesAsync(string uri) => Task.FromResult<long?>(null);
+
+            public string SanitizeFileBase(string fileBase) => fileBase;
+        }
+
         private sealed class RecordingStatusStore : IHistoryStatusStore
         {
             public List<HistoryStatus> Upserts { get; } = new List<HistoryStatus>();
@@ -182,6 +339,61 @@ namespace Unison.Core.Tests.Helpers
                 int font,
                 IList<string> statusJidList)
             {
+                if (Refuse != null)
+                {
+                    return Task.FromException<string>(Refuse);
+                }
+
+                return Task.FromResult(MessageId);
+            }
+
+            public Task<string> SendImageStatusAsync(
+                byte[] imageBytes,
+                string caption,
+                IList<string> statusJidList)
+            {
+                if (Refuse != null)
+                {
+                    return Task.FromException<string>(Refuse);
+                }
+
+                return Task.FromResult(MessageId);
+            }
+
+            public byte[] LastVideoBytes { get; private set; }
+
+            public string LastVideoMime { get; private set; }
+
+            public int LastVideoSeconds { get; private set; }
+
+            public int LastVideoWidth { get; private set; }
+
+            public int LastVideoHeight { get; private set; }
+
+            public byte[] LastVideoThumbnail { get; private set; }
+
+            public string LastVideoCaption { get; private set; }
+
+            public IList<string> LastRecipients { get; private set; }
+
+            public Task<string> SendVideoStatusAsync(
+                byte[] videoBytes,
+                string mimeType,
+                int seconds,
+                int width,
+                int height,
+                byte[] thumbnail,
+                string caption,
+                IList<string> statusJidList)
+            {
+                LastVideoBytes = videoBytes;
+                LastVideoMime = mimeType;
+                LastVideoSeconds = seconds;
+                LastVideoWidth = width;
+                LastVideoHeight = height;
+                LastVideoThumbnail = thumbnail;
+                LastVideoCaption = caption;
+                LastRecipients = statusJidList;
                 if (Refuse != null)
                 {
                     return Task.FromException<string>(Refuse);
@@ -264,6 +476,8 @@ namespace Unison.Core.Tests.Helpers
 
             public Task<IReadOnlyList<Person>> ListWithPhoneAsync() =>
                 Task.FromResult<IReadOnlyList<Person>>(Array.Empty<Person>());
+
+            public Task<bool> ForgetAddressBookNameAsync(string jid) => Task.FromResult(false);
 
             public Task ReplaceGroupMembershipsAsync(
                 string groupJid,

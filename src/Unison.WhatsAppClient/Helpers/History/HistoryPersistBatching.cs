@@ -81,6 +81,14 @@ namespace Unison.WhatsAppClient.Helpers
                     slice.Revokes.Add(source.Revokes[i]);
                 }
             }
+
+            if (source.Edits != null)
+            {
+                for (int i = 0; i < source.Edits.Count; i++)
+                {
+                    slice.Edits.Add(source.Edits[i]);
+                }
+            }
         }
     }
 }

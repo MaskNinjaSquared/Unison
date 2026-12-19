@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Proto;
+using Unison.Core.Mappers;
 using Unison.Core.Contracts;
 using Unison.WhatsAppClient.Mappers;
 using Unison.Core.Contracts.Tuning;
@@ -45,6 +46,7 @@ namespace Unison.WhatsAppClient.Messages
         private readonly IReactionPayloadMapper _reactionMapper;
         private readonly IHistoryWireIngress _history;
         private readonly ISyncLoadMode _loadMode;
+        private readonly IMediaQualityTuning _mediaQuality;
         private readonly IHistoryMessageStore _historyMessageStore;
         private readonly HeldStatusPersist _heldStatusPersist;
         private readonly IJidResolver _jids;
@@ -58,6 +60,7 @@ namespace Unison.WhatsAppClient.Messages
         private const int MaxActiveChatMessagesInMemory = 300;
         private readonly IChatStore _chatStore;
         private readonly OutgoingTextSend _textSend;
+        private readonly OutgoingPendingResend _pendingResend;
         private readonly OutgoingMediaSend _mediaSend;
         private readonly IMediaAvailability _availability;
         private readonly IChatCatalogPersistence _catalog;
@@ -74,6 +77,7 @@ namespace Unison.WhatsAppClient.Messages
         private readonly ChatRowIndex _chatRows;
         private readonly PendingMessageState _pendingMessageState;
         private readonly MissingMessageLedger _missing = new MissingMessageLedger();
+        private readonly MessageSecretCache _messageSecrets = new MessageSecretCache(2000);
         private readonly IPlaceholderResendSocket _placeholderSocket;
         private PlaceholderResendDispatch _placeholderResends;
         private readonly IIncomingMessageEnqueueHost _incomingEnqueue;
@@ -152,8 +156,17 @@ namespace Unison.WhatsAppClient.Messages
             ICallLogService callLog = null,
             HeldStatusPersist heldStatusPersist = null,
             ISyncLoadMode loadMode = null,
-            Func<ICallService> resolveCalls = null)
+            Func<ICallService> resolveCalls = null,
+            IMediaQualityTuning mediaQuality = null,
+            IConnectionEventSource connectionEvents = null)
         {
+            _mediaQuality = mediaQuality;
+            if (connectionEvents != null)
+            {
+                // Message secrets are account key material; the SQLite copy is wiped on logout, this one must go too.
+                connectionEvents.OnSessionCleared += (sender, e) => _messageSecrets.Clear();
+            }
+
             _loadMode = loadMode;
             _diagnostics = diagnostics;
             _heldStatusPersist = heldStatusPersist;
@@ -226,6 +239,12 @@ namespace Unison.WhatsAppClient.Messages
                 NotifyChatMessagesChanged,
                 AcceptOutgoingTimeline,
                 ShowOutgoingLocalPreviewAsync);
+            _pendingResend = new OutgoingPendingResend(
+                _chatState,
+                _historyMessageStore,
+                _textSend,
+                _jids,
+                _diagnostics);
             _mediaSend = new OutgoingMediaSend(
                 _outgoingHost,
                 _jids,
@@ -323,6 +342,11 @@ namespace Unison.WhatsAppClient.Messages
             {
                 _offlineReplay.CompleteFirstOfflineRelease(settleReason);
                 drainPlaceholders = true;
+            }
+
+            if (transportReady)
+            {
+                _pendingResend.Schedule("offline-release:" + offlineCount);
             }
 
             return NotifyOfflineReplaySettledAsync(
@@ -796,12 +820,16 @@ namespace Unison.WhatsAppClient.Messages
         /// <summary>Live ChatMessagesChanged only needs the newest tail for MergeTimeline.</summary>
         private const int SqlSyncPageSize = 30;
 
-        public async Task<List<ChatMessage>> LoadMessagesForChatAsync(string jid)
+        public async Task<List<ChatMessage>> LoadMessagesForChatAsync(
+            string jid,
+            CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(jid))
             {
                 return new List<ChatMessage>();
             }
+
+            cancellationToken.ThrowIfCancellationRequested();
 
             var loadClock = Stopwatch.StartNew();
             WriteChatOpenLoadStage(jid, "load-begin", "t=0");
@@ -824,17 +852,31 @@ namespace Unison.WhatsAppClient.Messages
                 "load-live",
                 "ms=" + liveMs + "; ram=" + (fromClient?.Count ?? 0));
 
+            cancellationToken.ThrowIfCancellationRequested();
+
             IReadOnlyList<HistoryMessage> fromSql = null;
             string sqlError = null;
             try
             {
-                fromSql = await LoadSqlHistoryRowsAsync(jid).ConfigureAwait(false);
+                using (cancellationToken.Register(InterruptOpenHistoryReads))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    fromSql = await LoadSqlHistoryRowsAsync(jid).ConfigureAwait(false);
+                }
             }
             catch (Exception ex)
             {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    WriteChatOpenLoadStage(jid, "load-cancelled", "stage=sql");
+                    throw new OperationCanceledException(cancellationToken);
+                }
+
                 sqlError = ex.GetType().Name + ": " + ex.Message;
                 Debug.WriteLine("[MessageFacade] SQLite history message load failed: " + ex.Message);
             }
+
+            cancellationToken.ThrowIfCancellationRequested();
 
             long sqlMs = loadClock.ElapsedMilliseconds;
             WriteChatOpenLoadStage(
@@ -845,6 +887,8 @@ namespace Unison.WhatsAppClient.Messages
 
             List<ChatMessage> fromSqlMapped = MapHistoryRows(fromSql);
             List<ChatMessage> merged = OpenChatMessageMerge.Merge(fromSqlMapped, fromClient);
+
+            cancellationToken.ThrowIfCancellationRequested();
 
             if (merged.Count > 0)
             {
@@ -858,6 +902,8 @@ namespace Unison.WhatsAppClient.Messages
                     Debug.WriteLine("[MessageFacade] SeedChatMessagesInMemory failed: " + ex.Message);
                 }
             }
+
+            cancellationToken.ThrowIfCancellationRequested();
 
             long seedMs = loadClock.ElapsedMilliseconds;
             WriteChatOpenLoadStage(
@@ -1050,6 +1096,11 @@ namespace Unison.WhatsAppClient.Messages
             return ChatMediaFilter.IsDocument(message);
         }
 
+        public bool IsChatInfoLink(ChatMessage message)
+        {
+            return ChatInfoLinkFilter.ContainsLink(message);
+        }
+
         /// <inheritdoc />
         public void CopyReactionState(ChatMessage target, ChatMessage source)
         {
@@ -1136,13 +1187,186 @@ namespace Unison.WhatsAppClient.Messages
             return ChatMessageOrder.FindInsertIndex(count, getTimestamp, getId, timestamp, id);
         }
 
-        public async Task<List<ChatMessage>> LoadChatMediaIndexAsync(string jid, int limit = 400)
+        public async Task<List<ChatMessage>> LoadChatLinkIndexAsync(
+            string jid,
+            int limit = 400,
+            CancellationToken cancellationToken = default)
         {
             var result = new List<ChatMessage>();
             if (string.IsNullOrWhiteSpace(jid))
             {
                 return result;
             }
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            int take = limit <= 0 ? 400 : limit;
+            var byId = new Dictionary<string, ChatMessage>(StringComparer.Ordinal);
+
+            try
+            {
+                List<ChatMessage> cached = await LoadLiveOverlayAsync(jid).ConfigureAwait(false);
+                if (cached != null)
+                {
+                    foreach (ChatMessage message in cached)
+                    {
+                        if (message == null || !ChatInfoLinkFilter.ContainsLink(message))
+                        {
+                            continue;
+                        }
+
+                        if (string.IsNullOrWhiteSpace(message.Id))
+                        {
+                            result.Add(message);
+                            continue;
+                        }
+
+                        byId[message.Id] = message;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MessageFacade] Link index live load failed: " + ex.Message);
+            }
+
+            try
+            {
+                IReadOnlyList<HistoryMessage> rows = await RunCancellableHistoryReadAsync(
+                    cancellationToken,
+                    () => LoadSqlHistoryPageAsync(jid, take, null, null, mergeExtras: false))
+                    .ConfigureAwait(false);
+                List<ChatMessage> history = MapHistoryRows(rows);
+                if (history != null)
+                {
+                    foreach (ChatMessage message in history)
+                    {
+                        if (message == null || !ChatInfoLinkFilter.ContainsLink(message))
+                        {
+                            continue;
+                        }
+
+                        if (string.IsNullOrWhiteSpace(message.Id))
+                        {
+                            result.Add(message);
+                            continue;
+                        }
+
+                        if (!byId.ContainsKey(message.Id))
+                        {
+                            byId[message.Id] = message;
+                        }
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MessageFacade] Link index history load failed: " + ex.Message);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            result.AddRange(byId.Values);
+            result.Sort((a, b) => b.Timestamp.CompareTo(a.Timestamp));
+            if (result.Count > take)
+            {
+                result.RemoveRange(take, result.Count - take);
+            }
+
+            return result;
+        }
+
+        /// <inheritdoc />
+        public async Task<IReadOnlyList<ChatMessage>> SearchMessagesInChatAsync(
+            string jid,
+            string query,
+            int limit = 200,
+            CancellationToken cancellationToken = default)
+        {
+            var result = new List<ChatMessage>();
+            if (string.IsNullOrWhiteSpace(jid) || string.IsNullOrWhiteSpace(query))
+            {
+                return result;
+            }
+
+            try
+            {
+                IReadOnlyList<HistoryMessage> rows = await RunCancellableHistoryReadAsync(
+                    cancellationToken,
+                    () => _historyMessageStore.SearchMessagesInChatKeysAsync(ResolveChatKeys(jid), query, limit))
+                    .ConfigureAwait(false);
+                if (rows == null)
+                {
+                    return result;
+                }
+
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    ChatMessage mapped = HistoryMessageMapper.ToChatMessage(rows[i]);
+                    if (mapped != null)
+                    {
+                        result.Add(mapped);
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MessageFacade] In-chat search failed: " + ex.Message);
+            }
+
+            return result;
+        }
+
+        /// <inheritdoc />
+        public async Task<IReadOnlyList<ChatMessageDayMarker>> ListMessageDaysAsync(
+            string jid,
+            int limit = 400,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(jid))
+            {
+                return Array.Empty<ChatMessageDayMarker>();
+            }
+
+            try
+            {
+                return await RunCancellableHistoryReadAsync(
+                    cancellationToken,
+                    () => _historyMessageStore.ListMessageDayMarkersForChatKeysAsync(ResolveChatKeys(jid), limit))
+                    .ConfigureAwait(false)
+                    ?? Array.Empty<ChatMessageDayMarker>();
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MessageFacade] Day markers load failed: " + ex.Message);
+                return Array.Empty<ChatMessageDayMarker>();
+            }
+        }
+
+        public async Task<List<ChatMessage>> LoadChatMediaIndexAsync(
+            string jid,
+            int limit = 400,
+            CancellationToken cancellationToken = default)
+        {
+            var result = new List<ChatMessage>();
+            if (string.IsNullOrWhiteSpace(jid))
+            {
+                return result;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
 
             int take = limit <= 0 ? 400 : limit;
             var byId = new Dictionary<string, ChatMessage>(StringComparer.Ordinal);
@@ -1153,7 +1377,14 @@ namespace Unison.WhatsAppClient.Messages
                 IReadOnlyList<HistoryMessage> rows = null;
                 try
                 {
-                    rows = await _historyMessageStore.GetMediaForChatAsync(key, take).ConfigureAwait(false);
+                    rows = await RunCancellableHistoryReadAsync(
+                        cancellationToken,
+                        () => _historyMessageStore.GetMediaForChatAsync(key, take))
+                        .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
                 }
                 catch (Exception ex)
                 {
@@ -1239,6 +1470,42 @@ namespace Unison.WhatsAppClient.Messages
                 .ToList();
         }
 
+        private void InterruptOpenHistoryReads()
+        {
+            try
+            {
+                _historyMessageStore?.InterruptOpenReads();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MessageFacade] InterruptOpenHistoryReads: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Runs one history reader query and interrupts it if <paramref name="cancellationToken"/>
+        /// fires while that query is in flight. The register is disposed when the read returns
+        /// so a later cancel does not abort an unrelated query on the same reader.
+        /// </summary>
+        private async Task<T> RunCancellableHistoryReadAsync<T>(
+            CancellationToken cancellationToken,
+            Func<Task<T>> read)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                using (cancellationToken.Register(InterruptOpenHistoryReads))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    return await read().ConfigureAwait(false);
+                }
+            }
+            catch (Exception) when (cancellationToken.IsCancellationRequested)
+            {
+                throw new OperationCanceledException(cancellationToken);
+            }
+        }
+
         private async Task<IReadOnlyList<HistoryMessage>> LoadSqlHistoryRowsAsync(string jid)
         {
             return await LoadSqlHistoryPageAsync(jid, _sqlOpenPageSize, null, null).ConfigureAwait(false);
@@ -1248,12 +1515,16 @@ namespace Unison.WhatsAppClient.Messages
         /// Newest messages for an already-open chat: prefer the in-memory client overlay, and only
         /// hit SQLite for a small tail so ChatMessagesChanged does not re-run a full open query.
         /// </summary>
-        public async Task<List<ChatMessage>> LoadRecentMessagesForSyncAsync(string jid)
+        public async Task<List<ChatMessage>> LoadRecentMessagesForSyncAsync(
+            string jid,
+            CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(jid))
             {
                 return new List<ChatMessage>();
             }
+
+            cancellationToken.ThrowIfCancellationRequested();
 
             var clock = Stopwatch.StartNew();
             WriteChatOpenLoadStage(jid, "sync-reload-begin", "t=0");
@@ -1268,11 +1539,19 @@ namespace Unison.WhatsAppClient.Messages
                 Debug.WriteLine("[MessageFacade] Client sync load failed: " + ex.Message);
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
+
             IReadOnlyList<HistoryMessage> fromSql = null;
             try
             {
-                fromSql = await LoadSqlHistoryPageAsync(jid, SqlSyncPageSize, null, null, mergeExtras: false)
+                fromSql = await RunCancellableHistoryReadAsync(
+                    cancellationToken,
+                    () => LoadSqlHistoryPageAsync(jid, SqlSyncPageSize, null, null, mergeExtras: false))
                     .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -1393,7 +1672,8 @@ namespace Unison.WhatsAppClient.Messages
         public async Task<List<ChatMessage>> LoadMoreMessagesAsync(
             string jid,
             DateTime? beforeUtc = null,
-            string beforeMessageId = null)
+            string beforeMessageId = null,
+            CancellationToken cancellationToken = default)
         {
             var result = new List<ChatMessage>();
             if (string.IsNullOrWhiteSpace(jid))
@@ -1401,11 +1681,19 @@ namespace Unison.WhatsAppClient.Messages
                 return result;
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
+
             IReadOnlyList<HistoryMessage> rows = null;
             try
             {
-                rows = await LoadSqlHistoryPageAsync(jid, _sqlLoadMorePageSize, beforeUtc, beforeMessageId)
+                rows = await RunCancellableHistoryReadAsync(
+                    cancellationToken,
+                    () => LoadSqlHistoryPageAsync(jid, _sqlLoadMorePageSize, beforeUtc, beforeMessageId))
                     .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -1497,6 +1785,48 @@ namespace Unison.WhatsAppClient.Messages
         {
             ChatMessageDto dto = await SendTextAsync(SendTextRequestMapper.FromCore(jid, message));
             return ChatMessageDtoMapper.ToBubble(dto);
+        }
+
+        /// <inheritdoc />
+        public async Task RetryFailedOutgoingAsync(string chatJid, string messageId)
+        {
+            if (string.IsNullOrWhiteSpace(chatJid) || string.IsNullOrWhiteSpace(messageId))
+            {
+                return;
+            }
+
+            string canonical = _jids.GetCanonicalJid(JidHelper.Normalize(chatJid));
+            ChatMessage bubble = null;
+            if (_chatState.MessagesByChat.TryGet(canonical, out List<ChatMessage> messages) &&
+                messages != null)
+            {
+                for (int i = 0; i < messages.Count; i++)
+                {
+                    ChatMessage candidate = messages[i];
+                    if (candidate != null &&
+                        string.Equals(candidate.Id, messageId, StringComparison.Ordinal))
+                    {
+                        bubble = candidate;
+                        break;
+                    }
+                }
+            }
+
+            if (bubble == null)
+            {
+                bubble = await FindPersistedMessageAsync(canonical, messageId).ConfigureAwait(true);
+            }
+
+            if (bubble == null ||
+                !bubble.IsFromMe ||
+                !bubble.IsSendFailed ||
+                string.IsNullOrWhiteSpace(bubble.Content))
+            {
+                return;
+            }
+
+            bubble.Status = ChatMessage.StatusPending;
+            await _textSend.RetryPendingAsync(canonical, bubble).ConfigureAwait(true);
         }
 
         /// <inheritdoc />
@@ -1862,6 +2192,164 @@ namespace Unison.WhatsAppClient.Messages
                 request.Pin,
                 window.PinnedAtUtc,
                 window.ExpiresAtUtc);
+        }
+
+        /// <inheritdoc />
+        public async Task SetMessageStarredAsync(string chatJid, ChatMessage message, bool starred)
+        {
+            if (message == null || string.IsNullOrWhiteSpace(message.Id))
+            {
+                throw new ArgumentException("A valid message is required", nameof(message));
+            }
+
+            await _resolveConnection().EnsureConnectedAsync().ConfigureAwait(false);
+            if (_wire == null || !_wire.CanSendStar)
+            {
+                throw new InvalidOperationException("Not connected: the star was not sent.");
+            }
+
+            string canonical = _jids.GetCanonicalJid(
+                string.IsNullOrWhiteSpace(chatJid) ? message.RemoteJid : chatJid);
+            await _wire.StarMessageAsync(canonical, message.Id, message.IsFromMe, starred)
+                .ConfigureAwait(false);
+            message.IsStarred = starred;
+            NotifyChatMessagesChanged(canonical);
+        }
+
+        /// <inheritdoc />
+        public async Task SendContactCardAsync(string chatJid, ContactCardShare card)
+        {
+            if (string.IsNullOrWhiteSpace(chatJid))
+            {
+                throw new ArgumentException("Chat JID is required", nameof(chatJid));
+            }
+
+            if (card == null || string.IsNullOrWhiteSpace(card.Vcard))
+            {
+                throw new ArgumentException("A contact card is required", nameof(card));
+            }
+
+            await _resolveConnection().EnsureConnectedAsync().ConfigureAwait(false);
+            if (_wire == null || !_wire.CanSendContact)
+            {
+                throw new InvalidOperationException("Not connected: the contact was not sent.");
+            }
+
+            string canonical = _jids.GetCanonicalJid(chatJid);
+            string messageId = await _wire.SendContactMessageAsync(
+                    canonical,
+                    card.DisplayName,
+                    new List<string> { card.Vcard })
+                .ConfigureAwait(false);
+
+            var bubble = new ChatMessage
+            {
+                Id = messageId,
+                RemoteJid = canonical,
+                IsFromMe = true,
+                Kind = ChatMessageKind.Contact,
+                Timestamp = DateTime.UtcNow,
+                Status = ChatMessage.StatusPending,
+                ContactCardDisplayName = card.DisplayName,
+                Content = card.DisplayName
+            };
+
+            AcceptOutgoingTimeline(canonical, bubble);
+            NotifyChatMessagesChanged(canonical);
+        }
+
+        /// <inheritdoc />
+        public async Task SendLocationAsync(string chatJid, LocationShare location)
+        {
+            if (string.IsNullOrWhiteSpace(chatJid))
+            {
+                throw new ArgumentException("Chat JID is required", nameof(chatJid));
+            }
+
+            if (location == null)
+            {
+                throw new ArgumentException("A location is required", nameof(location));
+            }
+
+            await _resolveConnection().EnsureConnectedAsync().ConfigureAwait(false);
+            if (_wire == null || !_wire.CanSendLocation)
+            {
+                throw new InvalidOperationException("Not connected: the location was not sent.");
+            }
+
+            string canonical = _jids.GetCanonicalJid(chatJid);
+            string messageId = await _wire.SendLocationMessageAsync(
+                    canonical,
+                    location.Latitude,
+                    location.Longitude,
+                    location.Name,
+                    location.Address)
+                .ConfigureAwait(false);
+
+            var bubble = new ChatMessage
+            {
+                Id = messageId,
+                RemoteJid = canonical,
+                IsFromMe = true,
+                Kind = ChatMessageKind.Location,
+                Timestamp = DateTime.UtcNow,
+                Status = ChatMessage.StatusPending,
+                Content = MediaPreviewTag.ForLocation(location.Name, location.Address),
+                LocationLatitude = location.Latitude,
+                LocationLongitude = location.Longitude,
+                HasLocationCoordinates = true,
+                LocationAddress = string.IsNullOrWhiteSpace(location.Address)
+                    ? null
+                    : location.Address.Trim()
+            };
+
+            AcceptOutgoingTimeline(canonical, bubble);
+            NotifyChatMessagesChanged(canonical);
+        }
+
+        /// <inheritdoc />
+        public async Task SendStickerAsync(
+            string chatJid,
+            byte[] webpBytes,
+            int width,
+            int height,
+            bool animated = false)
+        {
+            if (string.IsNullOrWhiteSpace(chatJid))
+            {
+                throw new ArgumentException("Chat JID is required", nameof(chatJid));
+            }
+
+            if (webpBytes == null || webpBytes.Length == 0)
+            {
+                throw new ArgumentException("Sticker payload is empty", nameof(webpBytes));
+            }
+
+            if (width <= 0 || height <= 0)
+            {
+                throw new ArgumentException("Sticker size is required", nameof(width));
+            }
+
+            // Like image / audio: no throw on a dead socket. The upload step below fails and the
+            // bubble settles as failed, so the sticker stays on screen.
+            await _mediaSend.SendStickerAsync(
+                chatJid,
+                webpBytes,
+                (canonicalJid, messageId) =>
+                {
+                    if (!_wire.CanSendSticker)
+                    {
+                        throw new InvalidOperationException("Not connected: the sticker was not sent.");
+                    }
+
+                    return _wire.SendStickerMessageAsync(
+                        canonicalJid,
+                        webpBytes,
+                        width,
+                        height,
+                        animated,
+                        messageId);
+                });
         }
 
         public bool TryHandleReaction(
@@ -2333,6 +2821,264 @@ namespace Unison.WhatsAppClient.Messages
             }
         }
 
+        /// <summary>
+        /// Sender edited an earlier message: rewrite the existing bubble (text or caption) in place.
+        /// An edit whose original is not here yet is held in SQLite and applied when it arrives.
+        /// </summary>
+        private async Task ApplyIncomingEditAsync(
+            string chatJid,
+            string targetMessageId,
+            string newText,
+            bool isFromMe)
+        {
+            if (string.IsNullOrWhiteSpace(chatJid) ||
+                string.IsNullOrWhiteSpace(targetMessageId) ||
+                newText == null)
+            {
+                _diagnostics?.Write("edit", "ignored", "missing target or text; target=" + targetMessageId);
+                return;
+            }
+
+            string canonical = _jids.GetCanonicalJid(chatJid);
+            ChatMessageCache cache = _chatState.MessagesByChat;
+            IReadOnlyList<string> aliasKeys = GetAliasCacheKeys(canonical);
+
+            ChatMessage target;
+            AliasLinkedMessageFind.TryFind(cache, aliasKeys, targetMessageId, out _, out target);
+            if (target == null)
+            {
+                target = await FindPersistedMessageAsync(canonical, targetMessageId).ConfigureAwait(false);
+            }
+
+            if (target == null)
+            {
+                _diagnostics?.Write("edit", "original-missing", "id=" + targetMessageId);
+                await HoldEditForMissingOriginalAsync(canonical, targetMessageId, newText).ConfigureAwait(false);
+                return;
+            }
+
+            // Only the author can edit; a mismatched direction means a spoofed or misrouted key.
+            if (target.IsFromMe != isFromMe)
+            {
+                _diagnostics?.Write("edit", "sender-mismatch", "id=" + targetMessageId);
+                return;
+            }
+
+            await ApplyEditToMessageAsync(canonical, target, newText).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Rewrites <paramref name="target"/> in place, persists it and refreshes the open chat
+        /// and preview. Shared by incoming edits and our own sent edits.
+        /// </summary>
+        private async Task<bool> ApplyEditToMessageAsync(string canonical, ChatMessage target, string newText)
+        {
+            ChatMessageCache cache = _chatState.MessagesByChat;
+            string targetMessageId = target.Id;
+
+            bool applied = false;
+            await _boundMutations.RunAsync(() =>
+            {
+                applied = MessageEditContent.Apply(target, newText);
+            }).ConfigureAwait(false);
+
+            if (!applied)
+            {
+                _diagnostics?.Write("edit", "not-applicable", "id=" + targetMessageId + "; kind=" + target.Kind);
+                return false;
+            }
+
+            _diagnostics?.Write("edit", "applied", "id=" + targetMessageId + "; kind=" + target.Kind);
+
+            try
+            {
+                await _livePersist.PersistLiveAsync(canonical, target).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MessageFacade] Failed to persist edited message: " + ex.Message);
+            }
+
+            if (_activeChat.IsOpen(canonical))
+            {
+                NotifyChatMessagesChanged(canonical);
+            }
+
+            ChatMessage latest = null;
+            List<ChatMessage> tipSource;
+            if (cache.TryGet(canonical, out tipSource))
+            {
+                latest = ChatPreviewTip.PickLatest(tipSource);
+            }
+
+            if (latest != null && string.Equals(latest.Id, target.Id, StringComparison.Ordinal))
+            {
+                await RefreshChatPreviewFromMessageAsync(canonical, target).ConfigureAwait(false);
+            }
+
+            return true;
+        }
+
+        private async Task HoldEditForMissingOriginalAsync(string chatJid, string targetMessageId, string newText)
+        {
+            if (_historyMessageStore == null)
+            {
+                return;
+            }
+
+            var batch = new HistoryMessageWriteBatch();
+            batch.Edits.Add(new HistoryMessageEdit
+            {
+                ChatJid = chatJid,
+                MessageId = targetMessageId,
+                Text = newText
+            });
+            try
+            {
+                await _historyMessageStore.PersistWriteBatchAsync(batch).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MessageFacade] Failed to hold edit: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Keeps the original's messageSecret: a later secret-encrypted edit of it cannot be read
+        /// without it. Cached for the immediate case, persisted for edits after a restart.
+        /// </summary>
+        private void RememberMessageSecret(Message message, string messageId)
+        {
+            if (string.IsNullOrWhiteSpace(messageId) || MessageSecretEdit.IsPayload(message))
+            {
+                return;
+            }
+
+            byte[] secret = MessageSecretEdit.ReadSecret(message);
+            if (secret == null)
+            {
+                return;
+            }
+
+            _messageSecrets.Put(messageId, secret);
+            if (_historyMessageStore == null)
+            {
+                return;
+            }
+
+            var batch = new HistoryMessageWriteBatch();
+            batch.Secrets.Add(new HistoryMessageSecret { MessageId = messageId, Secret = secret });
+            _ = PersistSecretsAsync(batch);
+        }
+
+        private async Task PersistSecretsAsync(HistoryMessageWriteBatch batch)
+        {
+            try
+            {
+                await _historyMessageStore.PersistWriteBatchAsync(batch).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MessageFacade] Failed to persist message secret: " + ex.Message);
+            }
+        }
+
+        private async Task<string> DecryptSecretEditAsync(
+            Message.Types.SecretEncryptedMessage edit,
+            string targetMessageId,
+            string chatJid,
+            bool isGroup,
+            bool isFromMe,
+            string participantJid)
+        {
+            if (string.IsNullOrWhiteSpace(targetMessageId))
+            {
+                _diagnostics?.Write("edit", "secret-no-target", string.Empty);
+                return null;
+            }
+
+            byte[] secret = _messageSecrets.Get(targetMessageId);
+            if (secret == null && _historyMessageStore != null)
+            {
+                try
+                {
+                    secret = await _historyMessageStore.GetMessageSecretAsync(targetMessageId).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine("[MessageFacade] Message secret lookup failed: " + ex.Message);
+                }
+            }
+
+            if (secret == null)
+            {
+                _diagnostics?.Write("edit", "secret-missing", "id=" + targetMessageId);
+                return null;
+            }
+
+            var senders = new List<string>();
+            if (isFromMe)
+            {
+                Profile self = _jids.Self;
+                AddSenderCandidate(senders, self?.Id);
+                AddSenderCandidate(senders, self?.Lid);
+                if (!string.IsNullOrWhiteSpace(self?.Phone))
+                {
+                    AddSenderCandidate(senders, self.Phone.Contains("@") ? self.Phone : self.Phone + "@s.whatsapp.net");
+                }
+            }
+            else if (isGroup)
+            {
+                AddSenderCandidate(senders, participantJid);
+                AddSenderCandidate(senders, edit.TargetMessageKey?.Participant);
+            }
+            else
+            {
+                AddSenderCandidate(senders, chatJid);
+                AddSenderCandidate(senders, edit.TargetMessageKey?.RemoteJid);
+            }
+
+            Message decrypted = MessageSecretEdit.TryDecrypt(edit, targetMessageId, secret, senders);
+            if (decrypted == null)
+            {
+                _diagnostics?.Write(
+                    "edit",
+                    "secret-decrypt-failed",
+                    "id=" + targetMessageId + "; senders=" + senders.Count);
+                return null;
+            }
+
+            string text = MessageSecretEdit.ReadText(decrypted);
+            _diagnostics?.Write(
+                "edit",
+                "secret-decrypted",
+                "id=" + targetMessageId + "; hasText=" + (text != null));
+            return text;
+        }
+
+        /// <summary>Adds the JID and its PN/LID twin: the sender may have keyed the edit with either.</summary>
+        private void AddSenderCandidate(List<string> senders, string jid)
+        {
+            string normalized = JidHelper.Normalize(jid);
+            if (string.IsNullOrWhiteSpace(normalized) || JidHelper.IsGroupJid(normalized))
+            {
+                return;
+            }
+
+            if (!senders.Contains(normalized))
+            {
+                senders.Add(normalized);
+            }
+
+            string alias;
+            if (_jids.TryGetAlias(normalized, out alias) &&
+                !string.IsNullOrWhiteSpace(alias) &&
+                !senders.Contains(alias))
+            {
+                senders.Add(alias);
+            }
+        }
+
         /// <inheritdoc />
         public void AcceptOutgoingTimeline(string chatJid, ChatMessage message)
         {
@@ -2594,6 +3340,97 @@ namespace Unison.WhatsAppClient.Messages
             }
 
             await ApplyIncomingRevocationAsync(canonical, request.MessageId).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public Task EditMessageAsync(string chatJid, ChatMessage message, string newText)
+        {
+            if (!MessageEditEligibility.CanEdit(message, DateTime.UtcNow) ||
+                string.IsNullOrWhiteSpace(newText) ||
+                string.Equals(message.Content, newText, StringComparison.Ordinal))
+            {
+                return Task.CompletedTask;
+            }
+
+            return EditMessageAsync(MessageTargetRequestMapper.ToEdit(chatJid, message, newText));
+        }
+
+        /// <inheritdoc />
+        public async Task EditMessageAsync(EditMessageRequest request)
+        {
+            if (request == null ||
+                string.IsNullOrWhiteSpace(request.MessageId) ||
+                !request.IsFromMe ||
+                string.IsNullOrWhiteSpace(request.NewText))
+            {
+                return;
+            }
+
+            if (!MessageEditEligibility.IsWithinEditWindow(request.TimestampUtc, DateTime.UtcNow))
+            {
+                _diagnostics?.Write("edit", "send-skipped", "outside window; id=" + request.MessageId);
+                return;
+            }
+
+            await _resolveConnection().EnsureConnectedAsync().ConfigureAwait(false);
+
+            if (_wire == null || !_wire.CanSendEdit)
+            {
+                throw new InvalidOperationException("Not connected: the message edit was not sent.");
+            }
+
+            string canonical = _jids.GetCanonicalJid(
+                string.IsNullOrWhiteSpace(request.ChatJid) ? request.RemoteJid : request.ChatJid);
+            if (string.IsNullOrWhiteSpace(canonical))
+            {
+                return;
+            }
+
+            var key = new MessageKey
+            {
+                RemoteJid = string.IsNullOrWhiteSpace(request.RemoteJid)
+                    ? canonical
+                    : JidHelper.Normalize(request.RemoteJid),
+                FromMe = true,
+                Id = request.MessageId
+            };
+
+            try
+            {
+                await _wire.SendEditAsync(canonical, key, request.NewText).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MessageFacade] edit failed for " + request.MessageId + ": " + ex.Message);
+                _diagnostics?.RecordException(
+                    "messages",
+                    "edit-send-failed",
+                    ex,
+                    "messageId=" + request.MessageId + "; chatJid=" + canonical);
+                throw;
+            }
+
+            _diagnostics?.Write("edit", "sent", "id=" + request.MessageId);
+
+            ChatMessage target;
+            AliasLinkedMessageFind.TryFind(
+                _chatState.MessagesByChat,
+                GetAliasCacheKeys(canonical),
+                request.MessageId,
+                out _,
+                out target);
+            if (target == null)
+            {
+                target = await FindPersistedMessageAsync(canonical, request.MessageId).ConfigureAwait(false);
+            }
+
+            if (target == null)
+            {
+                _diagnostics?.Write("edit", "sent-original-missing", "id=" + request.MessageId);
+                return;
+            }
+
+            await ApplyEditToMessageAsync(canonical, target, request.NewText).ConfigureAwait(false);
         }
 
         private static long ToUnixSeconds(DateTime timestamp)
@@ -3121,13 +3958,28 @@ namespace Unison.WhatsAppClient.Messages
         /// <inheritdoc />
         public async Task RecoverPendingIncomingJournalAsync()
         {
+            HashSet<string> recoveredIds = await RecoverPendingIncomingRecordsAsync().ConfigureAwait(false);
+
+            // The intake journal also holds messages that already reached the pending journal
+            // or SQLite before the process died; replaying those would count them unread twice.
+            await _incomingEnqueue.ReplayIntakeJournalAsync(
+                    async request =>
+                        recoveredIds.Contains(request.MessageId) ||
+                        await FindPersistedMessageAsync(request.FromJid, request.MessageId)
+                            .ConfigureAwait(false) != null)
+                .ConfigureAwait(false);
+        }
+
+        private async Task<HashSet<string>> RecoverPendingIncomingRecordsAsync()
+        {
+            var recoveredIds = new HashSet<string>(StringComparer.Ordinal);
             try
             {
                 List<PendingIncomingRecord> pending =
                     await _messageStore.LoadPendingIncomingAsync().ConfigureAwait(false);
                 if (pending == null || pending.Count == 0)
                 {
-                    return;
+                    return recoveredIds;
                 }
 
                 int recovered = 0;
@@ -3149,6 +4001,11 @@ namespace Unison.WhatsAppClient.Messages
                     }
 
                     _pendingMessages.Add(group.Key, messages, DateTime.UtcNow, scheduleFlush: false);
+                    foreach (ChatMessage message in messages)
+                    {
+                        recoveredIds.Add(message.Id);
+                    }
+
                     latestByChat.Add(new KeyValuePair<string, ChatMessage>(
                         group.Key,
                         messages[messages.Count - 1]));
@@ -3198,6 +4055,8 @@ namespace Unison.WhatsAppClient.Messages
                     "incoming-journal-recovery-failed",
                     ex);
             }
+
+            return recoveredIds;
         }
 
         /// <inheritdoc />
@@ -3486,6 +4345,7 @@ namespace Unison.WhatsAppClient.Messages
             }
 
             trace?.Mark("control");
+            RememberMessageSecret(request.Message, request.MessageId);
             if (await TryApplyIncomingEnvelopeControlAsync(
                     request.Message,
                     jid,
@@ -3605,6 +4465,34 @@ namespace Unison.WhatsAppClient.Messages
                 return true;
             }
 
+            if (chatControl == IncomingEnvelopeKind.MessageEdit)
+            {
+                // Always consume: an edit envelope must never become a fresh timeline row.
+                string editTargetId;
+                string editText;
+                Message.Types.SecretEncryptedMessage secretEdit = MessageSecretEdit.GetEdit(message);
+                if (secretEdit != null)
+                {
+                    editTargetId = secretEdit.TargetMessageKey?.Id;
+                    editText = await DecryptSecretEditAsync(
+                            secretEdit,
+                            editTargetId,
+                            chatJid,
+                            isGroup,
+                            isFromMe,
+                            participantJid)
+                        .ConfigureAwait(false);
+                }
+                else
+                {
+                    IncomingMessageEdit.TryRead(message, out editTargetId, out editText);
+                }
+
+                await ApplyIncomingEditAsync(chatJid, editTargetId, editText, isFromMe)
+                    .ConfigureAwait(false);
+                return true;
+            }
+
             if (chatControl == IncomingEnvelopeKind.PinInChat)
             {
                 var pinMessage = message.PinInChatMessage;
@@ -3615,6 +4503,12 @@ namespace Unison.WhatsAppClient.Messages
                 long senderTs = pinMessage?.SenderTimestampMs ?? 0;
                 await ApplyIncomingPinInChatAsync(chatJid, pinTargetId, pin, senderTs, duration)
                     .ConfigureAwait(false);
+                return true;
+            }
+
+            if (await TryConsumeDualUploadChildAsync(message, chatJid, messageId, isGroup)
+                    .ConfigureAwait(false))
+            {
                 return true;
             }
 
@@ -3639,6 +4533,150 @@ namespace Unison.WhatsAppClient.Messages
                     timestampUtc)
                 .ConfigureAwait(false);
             return true;
+        }
+
+        /// <summary>
+        /// HD dual upload: the second (HD) copy of a photo / video points at the standard copy.
+        /// Official clients show one bubble, so drop the child once its parent is on file.
+        /// Without the parent we keep the child so the media is not lost.
+        /// </summary>
+        private async Task<bool> TryConsumeDualUploadChildAsync(
+            Message message,
+            string chatJid,
+            string messageId,
+            bool isGroup)
+        {
+            DualUploadChild child = IncomingMediaAssociation.ReadDualUploadChild(message);
+            if (!child.IsChild)
+            {
+                return false;
+            }
+
+            bool parentKnown = HasCachedMessageId(chatJid, child.ParentMessageId, isGroup);
+            ChatMessage persistedParent = null;
+            if (!parentKnown)
+            {
+                try
+                {
+                    persistedParent = await FindPersistedMessageAsync(chatJid, child.ParentMessageId)
+                        .ConfigureAwait(false);
+                    parentKnown = persistedParent != null;
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine("[MessageFacade] Dual-upload parent lookup failed: " + ex.Message);
+                }
+            }
+
+            string outcome = parentKnown ? "dual-upload-child-skipped" : "dual-upload-child-kept";
+            if (parentKnown &&
+                _mediaQuality != null &&
+                _mediaQuality.PreferHdDualUpload &&
+                child.CanReplaceParent)
+            {
+                outcome = await TryApplyDualUploadHdAsync(chatJid, child, persistedParent)
+                    .ConfigureAwait(false);
+            }
+
+            try
+            {
+                _diagnostics?.Write(
+                    "messages",
+                    outcome,
+                    "chat=" + DiagnosticJidMask.Apply(chatJid) +
+                    "; id=" + messageId +
+                    "; parent=" + child.ParentMessageId +
+                    "; type=" + child.Type);
+            }
+            catch
+            {
+            }
+
+            if (!parentKnown)
+            {
+                return false;
+            }
+
+            if (!string.IsNullOrEmpty(messageId))
+            {
+                ResolveMissingMessage(chatJid, messageId, "dual-upload-child");
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Desktop: move the HD copy onto the standard bubble. A video only switches while the
+        /// standard file is not downloaded yet; an image (auto-downloaded on arrival) is fetched
+        /// again in HD and keeps the standard file when that download fails.
+        /// </summary>
+        private async Task<string> TryApplyDualUploadHdAsync(
+            string chatJid,
+            DualUploadChild child,
+            ChatMessage persistedParent)
+        {
+            try
+            {
+                ChatMessage parent = null;
+                await _boundMutations.RunAsync(() =>
+                {
+                    parent = FindLiveMessage(chatJid, child.ParentMessageId);
+                }).ConfigureAwait(false);
+
+                if (parent == null)
+                {
+                    parent = persistedParent
+                        ?? await FindPersistedMessageAsync(chatJid, child.ParentMessageId).ConfigureAwait(false);
+                }
+
+                if (parent == null || parent.IsRevoked)
+                {
+                    return "dual-upload-hd-no-parent";
+                }
+
+                if (child.Video != null)
+                {
+                    if (!parent.IsVideoMedia)
+                    {
+                        return "dual-upload-hd-kind-mismatch";
+                    }
+
+                    if (parent.HasLocalVideo)
+                    {
+                        return "dual-upload-hd-already-downloaded";
+                    }
+
+                    IncomingMediaMetadata.ApplyVideo(parent, child.Video);
+                    await _livePersist.PersistLiveAsync(chatJid, parent).ConfigureAwait(false);
+                    NotifyChatMessagesChanged(chatJid);
+                    return "dual-upload-hd-applied";
+                }
+
+                if (!parent.IsImage)
+                {
+                    return "dual-upload-hd-kind-mismatch";
+                }
+
+                string standardUri = parent.ImageUri;
+                parent.ImageUri = null;
+                await _availability.HydrateImageAsync(parent, child.Image, parent.Id, chatJid)
+                    .ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(parent.ImageUri))
+                {
+                    parent.ImageUri = standardUri;
+                    await _livePersist.PersistLiveAsync(chatJid, parent).ConfigureAwait(false);
+                    NotifyChatMessagesChanged(chatJid);
+                    return "dual-upload-hd-download-failed";
+                }
+
+                NotifyChatMessagesChanged(chatJid);
+                return "dual-upload-hd-applied";
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MessageFacade] Dual-upload HD apply failed: " + ex.Message);
+                return "dual-upload-hd-failed";
+            }
         }
 
         /// <inheritdoc />
@@ -4526,11 +5564,20 @@ namespace Unison.WhatsAppClient.Messages
                     answeredHere);
                 callEvent.Kind = kind;
 
+                // Local join clock is ground truth when we answered here — wire duration
+                // is sometimes milliseconds and would render as hours for a short call.
                 int durationSeconds = callEvent.DurationSeconds;
-                if (durationSeconds <= 0 && answeredHere && calls != null)
+                if (answeredHere && calls != null)
                 {
-                    durationSeconds = calls.GetJoinedDurationSeconds(callEvent.CallId);
+                    int localSeconds = calls.GetJoinedDurationSeconds(callEvent.CallId);
+                    if (localSeconds > 0)
+                    {
+                        durationSeconds = localSeconds;
+                    }
                 }
+
+                durationSeconds = Unison.Core.Helpers.Calls.CallWireMetrics.NormalizeDurationSeconds(
+                    durationSeconds);
 
                 ChatItem existingChat = FindExistingDirectChat(chatJid);
                 RaiseCallAlertIfNeeded(callEvent, chatJid, effectiveCallerIsSelf, existingChat);
@@ -4545,7 +5592,11 @@ namespace Unison.WhatsAppClient.Messages
                     effectiveCallerIsSelf,
                     localIsInbound);
 
-                string category = ResolveCallHistoryCategoryLabel(kind, direction, durationSeconds);
+                string category = ResolveCallHistoryCategoryLabel(
+                    kind,
+                    direction,
+                    durationSeconds,
+                    effectiveCallerIsSelf);
                 string timeLabel = FormatCallTimestampLabel(stamp);
 
                 if (_callLog != null)
@@ -4582,9 +5633,12 @@ namespace Unison.WhatsAppClient.Messages
                 string content = Unison.Core.Helpers.Calls.CallEventChromeMap.ResolveContent(
                     kind,
                     callEvent.IsVideo,
+                    effectiveCallerIsSelf,
                     _strings);
                 string title = Unison.Core.Helpers.Calls.CallEventChromeMap.ResolveTitle(
+                    kind,
                     callEvent.IsVideo,
+                    effectiveCallerIsSelf,
                     _strings);
                 string subtitle = Unison.Core.Helpers.Calls.CallEventChromeMap.ResolveSubtitle(
                     kind,
@@ -4731,10 +5785,11 @@ namespace Unison.WhatsAppClient.Messages
             {
                 if (isVideo)
                 {
+                    // V2: answer in-app (old Notification_IncomingVideoCallBody kept for rollback).
                     return _strings?.Get(
-                               "Notification_IncomingVideoCallBody",
-                               "Video call — answer on your phone")
-                           ?? "Video call — answer on your phone";
+                               "Notification_IncomingVideoCallBodyV2",
+                               "Video call")
+                           ?? "Video call";
                 }
 
                 return _strings?.Get(
@@ -4799,7 +5854,8 @@ namespace Unison.WhatsAppClient.Messages
         private string ResolveCallHistoryCategoryLabel(
             CallEventChromeKind kind,
             CallDirection direction,
-            int durationSeconds)
+            int durationSeconds,
+            bool isOutgoing)
         {
             if (kind == CallEventChromeKind.AnsweredElsewhere)
             {
@@ -4807,6 +5863,13 @@ namespace Unison.WhatsAppClient.Messages
                            "Message_CallAnsweredElsewhere",
                            "Answered on another device")
                        ?? "Answered on another device";
+            }
+
+            if (kind == CallEventChromeKind.Missed)
+            {
+                return isOutgoing
+                    ? (_strings?.Get("Calls_Unanswered", "Unanswered") ?? "Unanswered")
+                    : (_strings?.Get("Calls_Missed", "Missed") ?? "Missed");
             }
 
             if (kind == CallEventChromeKind.Completed && durationSeconds > 0)
@@ -4827,7 +5890,7 @@ namespace Unison.WhatsAppClient.Messages
         {
             try
             {
-                return utc.ToLocalTime().ToString("t");
+                return Unison.Core.Mappers.WhatsAppMapper.FormatLocalTime(utc);
             }
             catch
             {
@@ -5489,6 +6552,10 @@ namespace Unison.WhatsAppClient.Messages
             {
                 return;
             }
+
+            // The stanza is already acked, so until the flush reaches SQLite this journal line
+            // is the only copy that survives a process kill.
+            _messageStore.QueuePendingIncoming(chatJid, new[] { message });
 
             PendingFlushAction action = _pendingMessages.Add(
                 chatJid,

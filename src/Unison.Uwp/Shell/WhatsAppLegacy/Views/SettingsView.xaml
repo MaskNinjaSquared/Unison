@@ -216,6 +216,25 @@
                                           IsOn="{Binding CallNotificationsEnabled, Mode=TwoWay}"/>
                         </controls:SettingBox.Control>
                     </controls:SettingBox>
+                    <controls:SettingBox LocalizationUid="Settings_CallRingtone" Margin="10,0,10,4"
+                                         Header="Call ringtone"
+                                         Text="Sound while ringing in Unison and on the system call UI.">
+                        <controls:SettingBox.Control>
+                            <ComboBox x:Name="CallRingtoneComboBox"
+                                      MinWidth="160"
+                                      SelectedIndex="{Binding SelectedCallRingtoneIndex, Mode=OneWay}">
+                                <Interactivity:Interaction.Behaviors>
+                                    <Core:EventTriggerBehavior EventName="SelectionChanged">
+                                        <Core:InvokeCommandAction
+                                            Command="{Binding ChangeCallRingtoneCommand}"
+                                            CommandParameter="{Binding SelectedIndex, ElementName=CallRingtoneComboBox}"/>
+                                    </Core:EventTriggerBehavior>
+                                </Interactivity:Interaction.Behaviors>
+                                <ComboBoxItem x:Uid="Settings_CallRingtone_WhatsApp" Content="WhatsApp"/>
+                                <ComboBoxItem x:Uid="Settings_CallRingtone_WindowsDefault" Content="Windows default"/>
+                            </ComboBox>
+                        </controls:SettingBox.Control>
+                    </controls:SettingBox>
                     <controls:SettingBox LocalizationUid="Settings_LockScreenNotifications" Margin="10,0,10,4"
                                          Header="Lock screen"
                                          Text="Which chats update the large Live Tile / lock screen preview.">
@@ -243,6 +262,8 @@
                         <controls:SettingBox.Control>
                             <Button x:Uid="Settings_NotificationFilterChoose"
                                     Content="Choose"
+                                    MinWidth="120"
+                                    Style="{StaticResource LegacySettingsButtonStyle}"
                                     Command="{Binding ChooseNotificationFilterCommand}"/>
                         </controls:SettingBox.Control>
                     </controls:SettingBox>
@@ -368,7 +389,7 @@
                         </controls:SettingBox.Control>
                     </controls:SettingBox>
                     <controls:SettingBox LocalizationUid="Settings_IconitoMode" Margin="10,0,10,4"
-                                         Header="Iconito Mode"
+                                         Header="Incognito Mode"
                                          Text="Open and read chats without sending read receipts to WhatsApp.">
                         <controls:SettingBox.Control>
                             <ToggleSwitch OnContent="" OffContent="" MinWidth="0"

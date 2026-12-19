@@ -184,8 +184,16 @@ which is why `SocketBridge` still coalesces on its own side.
 Do not add a `MessagesUpsert` merger without moving the ack: `IncomingMessageHandler` acks the stanza
 before it emits the upsert, so the host persists after the server already dropped its copy. Today that
 gap is the time of one awaited dispatch; a merger would hold the upsert until the buffer flushes (up to
-the 30s timeout during offline replay), and a crash in that window loses the message. Receipts and chat
-flags are coalesced host-side instead
+the 30s timeout during offline replay), and a crash in that window loses the message.
+
+Host side, the gap after the emit is covered without moving the ack: `IncomingMessagePump.Enqueue`
+writes each message to the intake journal (`IIncomingIntakeJournal`, `incoming_intake.jsonl` in the
+message-store epoch folder, 150 ms batched append) together with the queue enqueue. Once the pump has
+been idle for 2 s, it flushes the pending-incoming journal and drops the intake records it handed on.
+On boot, `MessageFacade.RecoverPendingIncomingJournalAsync` replays the records an earlier process left
+as offline messages, skipping ids already in SQLite or in the pending journal. This does not lift the
+merger rule: a buffered upsert has not reached the pump yet. Receipts and chat flags are coalesced
+host-side instead
 (`KeyedLatestCoalescer` in `MessageFacade` / `ChatFacade`, see [UI work scheduling](Ui-Work-Scheduling.md)).
 
 QR travels on `ConnectionUpdate.Qr` (no separate QR event), matching rc14.

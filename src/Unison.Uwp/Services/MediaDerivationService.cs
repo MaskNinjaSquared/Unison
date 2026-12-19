@@ -19,6 +19,7 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Tasks;
 using Unison.Core.Contracts;
 using Unison.Core.Helpers;
+using Unison.Core.Models;
 using Unison.Uwp.Client;
 using Unison.Uwp.Helpers;
 using Windows.Storage;
@@ -26,7 +27,7 @@ using Unison.WhatsAppClient.Helpers;
 
 namespace Unison.Uwp.Services
 {
-    internal sealed class MediaDerivationService
+    internal sealed class MediaDerivationService : IMediaDerivation
     {
         private readonly MediaCacheService _cache;
 
@@ -40,12 +41,14 @@ namespace Unison.Uwp.Services
             _cache = cache ?? throw new ArgumentNullException(nameof(cache));
         }
 
+        public bool CanDecodeWebP => WebPHelpers.HasWebPCodec;
+
         /// <summary>
         /// A PNG sibling of a WebP payload, named <c>{base}_display</c>. libwebp first, because
         /// the platform decoder is the thing we are working around; the platform is still worth
         /// trying after, for the payloads libwebp rejects.
         /// </summary>
-        internal async Task<string> EnsurePngDisplayCopyAsync(byte[] imageBytes, string fileBase)
+        public async Task<string> EnsurePngDisplayCopyAsync(byte[] imageBytes, string fileBase)
         {
             string displayFileBase =
                 (string.IsNullOrWhiteSpace(fileBase) ? Guid.NewGuid().ToString("N") : fileBase) + "_display";
@@ -74,7 +77,7 @@ namespace Unison.Uwp.Services
         /// The URI a row should show. The original when this machine can decode WebP, when the
         /// file is not WebP, or when the PNG sibling cannot be built. Otherwise the sibling.
         /// </summary>
-        internal async Task<string> RepairWebPForDisplayAsync(string uri)
+        public async Task<string> RepairWebPForDisplayAsync(string uri)
         {
             if (string.IsNullOrWhiteSpace(uri) || WebPHelpers.HasWebPCodec || !WebPCacheUri.Matches(uri))
             {
@@ -117,7 +120,7 @@ namespace Unison.Uwp.Services
         /// M4A when the platform can transcode Opus, otherwise a WAV. The original comes back
         /// unchanged when it is already playable or neither rendition could be built.
         /// </summary>
-        internal async Task<PlayableAudioFile> EnsurePlayableAsync(string mimeType, string sourceUri, string messageId)
+        public async Task<PlayableAudioFile> EnsurePlayableAsync(string mimeType, string sourceUri, string messageId)
         {
             if (string.IsNullOrWhiteSpace(sourceUri) ||
                 !MediaFileExtensions.NeedsAudioTranscode(mimeType, sourceUri))
@@ -209,7 +212,8 @@ namespace Unison.Uwp.Services
 
             try
             {
-                StorageFolder audioFolder = await _cache.GetFolderAsync(MediaCacheKind.Audio);
+                StorageFolder audioFolder = await StorageFolder.GetFolderFromPathAsync(
+                    _cache.LocalFolderPath(MediaCacheKind.Audio));
                 string destName = _cache.BuildFileName(
                     string.IsNullOrWhiteSpace(fileBase) ? null : fileBase + "_play",
                     ".m4a");
@@ -264,7 +268,7 @@ namespace Unison.Uwp.Services
         }
 
         /// <summary>First-frame JPEG via MediaComposition (bubble poster after download).</summary>
-        internal async Task<string> TryCreateVideoPosterAsync(string videoUri, string fileBase)
+        public async Task<string> TryCreateVideoPosterAsync(string videoUri, string fileBase)
         {
             if (string.IsNullOrWhiteSpace(videoUri)) return null;
 
@@ -328,12 +332,5 @@ namespace Unison.Uwp.Services
 
             return null;
         }
-    }
-
-    internal sealed class PlayableAudioFile
-    {
-        public string Uri { get; set; }
-
-        public string MimeType { get; set; }
     }
 }

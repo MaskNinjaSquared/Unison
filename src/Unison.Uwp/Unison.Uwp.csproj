@@ -163,66 +163,39 @@
       <DependentUpon>App.xaml</DependentUpon>
     </Compile>
     <Compile Include="Helpers\LocalizedStrings.cs" />
-    <Compile Include="Helpers\LocalizedChatStripLabels.cs" />
     <Compile Include="Helpers\SelfChatDisplayHelper.cs" />
     <Compile Include="Helpers\SelfMarkerNaming.cs" />
     <Compile Include="Helpers\LocalSettingsAccess.cs" />
     <Compile Include="Helpers\WebPHelpers.cs" />
     <Compile Include="Helpers\WebPDecoder.cs" />
+    <Compile Include="Helpers\WebPEncoder.cs" />
     <Compile Include="Services\DispatcherService.cs" />
     <Compile Include="Services\UiThreadDispatcherService.cs" />
     <Compile Include="Services\AttachedUiDispatcher.cs" />
+    <Compile Include="Services\UiBoundMutationGate.cs" />
     <Compile Include="Services\UiStallWatchdog.cs" />
     <Compile Include="Services\DialogService.cs" />
     <Compile Include="Services\MediaDiskUsageService.cs" />
     <Compile Include="Services\StartTileMarkAssets.cs" />
     <Compile Include="Services\StartTileMirror.cs" />
     <Compile Include="Services\StartTilePinService.cs" />
-    <Compile Include="Services\AvatarCacheService.cs" />
-    <Compile Include="Services\MediaCacheService.cs" />
     <Compile Include="Services\MediaDerivationService.cs" />
-    <Compile Include="Services\MediaDownloadGate.cs" />
-    <Compile Include="Services\UsyncGate.cs" />
-    <Compile Include="Services\WhatsApp\Contacts\AvatarFetcher.cs" />
     <Compile Include="Services\LocalSettingsService.cs" />
-    <Compile Include="Services\WaWebClientVersionService.cs" />
     <Compile Include="Services\Socket\WaTransportAdapter.cs" />
     <Compile Include="Services\Socket\UwpWhatsAppTransportFactory.cs" />
     <Compile Include="Services\Socket\IWhatsAppSessionProvider.cs" />
     <Compile Include="Services\WhatsApp\SocketBridgeRemoteHooks.cs" />
-    <Compile Include="Services\WhatsApp\ConnectionHealthSocketHost.cs" />
-    <Compile Include="Services\WhatsApp\CurrentSocketHealthHost.cs" />
-    <Compile Include="Services\WhatsApp\SlotConnectionSocketControl.cs" />
-    <Compile Include="Services\WhatsApp\IConnectionHealthOwnerPort.cs" />
     <Compile Include="Services\WhatsApp\SocketEventHandlerWiring.cs" />
-    <Compile Include="Services\WhatsApp\ConnectionHostDependencies.cs" />
+    <Compile Include="Services\WhatsApp\BrokerReconnectConsumeHost.cs" />
+    <Compile Include="Services\WhatsApp\BackgroundReconnectRequiredToast.cs" />
+    <Compile Include="Services\WhatsApp\SessionLoggerPairingTrace.cs" />
+    <Compile Include="Services\WhatsApp\UwpSessionStorageWipe.cs" />
+    <Compile Include="Services\WhatsApp\BrokerColdRestore.cs" />
     <Compile Include="Services\WhatsApp\UwpConnectionSocketSessionFactory.cs" />
-    <Compile Include="Services\WhatsApp\JidResolver.cs" />
-    <Compile Include="Services\WhatsApp\LidMappingMemoryAdapter.cs" />
-    <Compile Include="Services\LidMappingPersistHost.cs" />
-    <Compile Include="Services\SyncWorkloadLidMappingPersistPolicy.cs" />
-    <Compile Include="Services\WhatsApp\Contacts\ChatAvatarFetch.cs" />
-    <Compile Include="Services\WhatsApp\Contacts\BridgeContactBlockActions.cs" />
-    <Compile Include="Services\WhatsApp\Chats\BridgeChatAccountActions.cs" />
-    <Compile Include="Services\WhatsApp\Groups\BridgeGroupWireActions.cs" />
-    <Compile Include="Services\WhatsApp\Channels\BridgeChannelWireActions.cs" />
-    <Compile Include="Services\WhatsApp\Groups\BridgeGroupAvatarActions.cs" />
-    <Compile Include="Services\WhatsApp\History\HistoryThumbnailMaterializer.cs" />
-    <Compile Include="Services\WhatsApp\History\WinRtHistoryMessageThumbnailMaterializer.cs" />
-    <Compile Include="Services\WhatsApp\History\BridgeHistoryOnDemandSocket.cs" />
-    <Compile Include="Services\WhatsApp\Identity\BridgeSocketAliasRegistrar.cs" />
-    <Compile Include="Services\WhatsApp\Status\WinRtStatusThumbnailMaterializer.cs" />
     <Compile Include="Services\Network\WinRtNetworkAccess.cs" />
     <Compile Include="Services\WinRtAppMemoryInfo.cs" />
-    <Compile Include="Services\WhatsApp\Messages\BridgeMessageWireActions.cs" />
-    <Compile Include="Services\WhatsApp\Messages\BridgeStatusWireActions.cs" />
-    <Compile Include="Services\WhatsApp\Messages\MediaAvailability.cs" />
-    <Compile Include="Services\WhatsApp\Messages\BaileysMediaDownload.cs" />
-    <Compile Include="Services\Socket\DelegateSocketLog.cs" />
+    <Compile Include="Services\WinRtAppDataPaths.cs" />
     <Compile Include="Services\Socket\SocketSliceProbe.cs" />
-    <Compile Include="Services\Socket\SignalRepositoryAdapter.cs" />
-    <Compile Include="Services\Socket\AuthStatePreKeyProvider.cs" />
-    <Compile Include="Services\Socket\KeyStoreAppState.cs" />
     <Compile Include="Services\NavigatorService.cs" />
     <Compile Include="Services\SessionLoggerAdapter.cs" />
     <Compile Include="Services\StringResourcesService.cs" />
@@ -301,26 +274,26 @@
     <Compile Include="Properties\AssemblyInfo.cs" />
     <!-- Protocol/Crypto live in Unison.Baileys; generated Proto in Unison.Proto. -->
     <!-- Client components -->
-    <Compile Include="Client\IWhatsAppSocket.cs" />
     <Compile Include="Client\SocketBridge.cs" />
-    <Compile Include="Client\QuotedMessageStub.cs" />
     <Compile Include="Client\SocketContracts.cs" />
-    <Compile Include="Client\ProfilePictureQueryCache.cs" />
-    <Compile Include="Client\AuthStore.cs" />
-    <Compile Include="Client\FileKeyStore.cs" />
+    <Compile Include="Client\LocalSettingsAuthCredentialSlot.cs" />
     <Compile Include="Client\SessionLogger.cs" />
-    <Compile Include="Client\ProtocolLoggerAdapter.cs" />
     <Compile Include="Client\MediaProcessorAdapter.cs" />
     <Compile Include="Transport\MessageWebSocketTransport.cs" />
     <Compile Include="Transport\StreamSocketWebSocketTransport.cs" />
     <Compile Include="Transport\NoiseSessionStore.cs" />
     <Compile Include="Services\SocketBrokerCoordinator.cs" />
+    <Compile Include="Services\PeriodicCatchUpOnWakeService.cs" />
+
     <Compile Include="Services\BackgroundAccessService.cs" />
     <Compile Include="Services\AppLifecycleService.cs" />
     <Compile Include="Services\AppVisibilityService.cs" />
     <Compile Include="Services\AppActivationRouter.cs" />
     <Compile Include="Services\UriLauncherService.cs" />
     <Compile Include="Services\FilePickerService.cs" />
+    <Compile Include="Services\ContactCardPickerService.cs" />
+    <Compile Include="Services\StickerPickerService.cs" />
+    <Compile Include="Services\LocationPickerService.cs" />
     <Compile Include="Services\ProfilePictureEncoder.cs" />
     <Compile Include="Services\CopyService.cs" />
     <Compile Include="Services\AudioExportService.cs" />
@@ -332,20 +305,7 @@
     <Compile Include="Services\UiSoundService.cs" />
     <Compile Include="Services\VoicePlaybackRoutingService.cs" />
     <Compile Include="Services\ChatAudioPlaybackService.cs" />
-    <Compile Include="Services\WhatsApp\WhatsAppService.cs" />
-    <Compile Include="Services\WhatsApp\WhatsAppService.Connection.cs" />
-    <Compile Include="Services\WhatsApp\WhatsAppService.StartupPhases.cs" />
-    <Compile Include="Services\WhatsApp\WhatsAppService.Identity.cs" />
-    <Compile Include="Services\WhatsApp\WhatsAppService.Persistence.cs" />
-    <Compile Include="Services\WhatsApp\WhatsAppService.Receipts.cs" />
-    <Compile Include="Services\WhatsApp\WhatsAppService.IncomingPump.cs" />
-    <Compile Include="Services\WhatsApp\WhatsAppService.HostAdapters.cs" />
-    <Compile Include="Services\WhatsApp\WhatsAppService.SessionFlagsHost.cs" />
-    <Compile Include="Services\WhatsApp\WhatsAppService.HistoryHosts.cs" />
-    <Compile Include="Services\WhatsApp\WhatsAppService.OutgoingHost.cs" />
-    <Compile Include="Services\WhatsApp\WhatsAppService.DiagnosticsHost.cs" />
-    <Compile Include="Services\WhatsApp\WhatsAppService.CtorWiring.cs" />
-    <Compile Include="Services\WhatsApp\Diagnostics\DebugSendService.cs" />
+    <Compile Include="Services\Diagnostics\WebPSnapshotFields.cs" />
     <Compile Include="Services\LocalContactsService.cs" />
     <Compile Include="Services\WindowsContactListPublisher.cs" />
     <Compile Include="Services\NotificationService.cs" />
@@ -355,38 +315,15 @@
     <Compile Include="Services\Calls\UwpCallAudioSource.cs" />
     <Compile Include="Services\Calls\UwpCallAudioSink.cs" />
     <Compile Include="Services\Calls\UwpDatagramCallUdpTransport.cs" />
-    <Compile Include="Services\Calls\SocketCallSignalingChannel.cs" />
     <Compile Include="Services\Calls\CallScreenPresenter.cs" />
     <Compile Include="Services\Calls\CallScreenUiHop.cs" />
     <Compile Include="Services\Calls\UwpVoipSystemCallHost.cs" />
+    <Compile Include="Services\Calls\UwpCallVideoRenderer.cs" />
+    <Compile Include="Services\Calls\UwpCallVideoCapture.cs" />
     <Compile Include="Services\LiveTilesService.cs" />
     <Compile Include="Services\ShortcutService.cs" />
     <Compile Include="Services\RuntimeDiagnosticsService.cs" />
-    <Compile Include="Services\Diagnostics\ChatOpenMetadataProbe.cs" />
     <Compile Include="Services\VerboseLog.cs" />
-    <Compile Include="Data\MessageStore.cs" />
-    <Compile Include="Data\PersonStore.cs" />
-    <Compile Include="Data\GroupRosterStore.cs" />
-    <Compile Include="Data\ChatStore.cs" />
-    <Compile Include="Data\HistoryMigrationStore.cs" />
-    <Compile Include="Data\HistoryChatPreviewStore.cs" />
-    <Compile Include="Data\StaleOutgoingSweep.cs" />
-    <Compile Include="Data\HistoryMessageStore.cs" />
-    <Compile Include="Data\HistoryStatusStore.cs" />
-    <Compile Include="Data\CallLogStore.cs" />
-    <Compile Include="Data\SqliteLidMappingStorage.cs" />
-    <Compile Include="Data\Entities\PersonRow.cs" />
-    <Compile Include="Data\Entities\PersonGroupRow.cs" />
-    <Compile Include="Data\Entities\GroupRosterMemberRow.cs" />
-    <Compile Include="Data\Entities\ChatRow.cs" />
-    <Compile Include="Data\Entities\HistoryMigrationRow.cs" />
-    <Compile Include="Data\Entities\HistoryChatPreviewRow.cs" />
-    <Compile Include="Data\Entities\HistoryMessageRow.cs" />
-    <Compile Include="Data\Entities\HistoryMessageReactionRow.cs" />
-    <Compile Include="Data\Entities\HistoryStatusRow.cs" />
-    <Compile Include="Data\Entities\HistoryStatusViewerRow.cs" />
-    <Compile Include="Data\Entities\CallLogRow.cs" />
-    <Compile Include="Data\Entities\LidMappingRow.cs" />
     <Compile Include="UI\Controls\LoginInstructionHeader.xaml.cs">
       <DependentUpon>LoginInstructionHeader.xaml</DependentUpon>
     </Compile>
@@ -593,6 +530,7 @@
     <Compile Include="Shell\WhatsAppLegacy\Controls\NewConversationView.xaml.cs">
       <DependentUpon>NewConversationView.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Shell\WhatsAppLegacy\Controls\CallVideoChromeOverlay.cs" />
     <Compile Include="Shell\WhatsAppLegacy\Controls\LegacyCallView.xaml.cs">
       <DependentUpon>LegacyCallView.xaml</DependentUpon>
     </Compile>
@@ -633,7 +571,7 @@
     <Compile Include="UI\Helpers\ChatOpenPaintSchedule.cs" />
     <Compile Include="UI\Helpers\SurfacePaintSchedule.cs" />
     <Compile Include="UI\Helpers\DeferredXaml.cs" />
-    <Compile Include="UI\Helpers\ChatListDeepLinkWait.cs" />
+    <Compile Include="UI\Helpers\ChatDeepLinkResolve.cs" />
     <Compile Include="UI\Helpers\ChatOpenHostSequence.cs" />
     <Compile Include="UI\Helpers\RosterUiRefreshCoalescer.cs" />
     <Compile Include="Services\StartupLaunchService.cs" />
@@ -643,6 +581,7 @@
     <Compile Include="UI\Helpers\EmojiRichRuns.cs" />
     <Compile Include="UI\Helpers\MentionComposerInput.cs" />
     <Compile Include="UI\Helpers\ChatDetailClipboardPaste.cs" />
+    <Compile Include="UI\Helpers\ChatDayPickerDialog.cs" />
     <Compile Include="UI\Helpers\ViewerEscapeKey.cs" />
     <Compile Include="UI\Helpers\MessageBubbleContextActions.cs" />
     <Compile Include="UI\Helpers\RecordingMicFlyAnimator.cs" />
@@ -689,6 +628,9 @@
       <DependentUpon>StatusListAvatarControl.xaml</DependentUpon>
     </Compile>
     <Compile Include="UI\Converters\ChatMessageKindVisibilityConverter.cs" />
+    <Compile Include="UI\Controls\Reply\EditComposeBar.xaml.cs">
+      <DependentUpon>EditComposeBar.xaml</DependentUpon>
+    </Compile>
     <Compile Include="UI\Controls\Reply\ReplyComposeBar.xaml.cs">
       <DependentUpon>ReplyComposeBar.xaml</DependentUpon>
     </Compile>
@@ -750,7 +692,6 @@
     <Compile Include="UI\Controls\ChatMediaPlaceholderHost.cs" />
     <Compile Include="UI\Controls\ShellUi.cs" />
     <Compile Include="UI\Controls\LegacyMediaGlyphs.cs" />
-    <Compile Include="UI\Controls\LegacyInfoText.cs" />
     <Compile Include="UI\Controls\ChatDetailInfoControl.xaml.cs">
       <DependentUpon>ChatDetailInfoControl.xaml</DependentUpon>
     </Compile>
@@ -826,6 +767,7 @@
     <Content Include="Assets\Attach\inline-contact.png" />
     <Content Include="Assets\Attach\inline-doc.png" />
     <Content Include="Assets\Attach\inline-location.png" />
+    <Content Include="Assets\Maps\map_loading.png" />
     <Content Include="Assets\Attach\inline-picture.png" />
     <Content Include="Assets\Attach\inline-video.png" />
     <Content Include="Assets\Media\wallpaper-placeholder-white.png" />
@@ -852,6 +794,9 @@
     <Content Include="Assets\Sounds\voice_note_stop.wav" />
     <Content Include="Assets\Sounds\voice_note_error.wav" />
     <None Include="Package.StoreAssociation.xml" />
+    <Content Include="Assets\Sounds\call_ringtone.m4a" />
+    <Content Include="Assets\Sounds\windows_call_ringtone.wav" />
+    <Content Include="Assets\Sounds\call_hangup.wav" />
     <Content Include="Properties\Default.rd.xml" />
   </ItemGroup>
   <!-- libwebp for W10M (ARM): DllImport("libwebp.dll") needs package root.
@@ -1054,6 +999,10 @@
     <Page Include="UI\Controls\MentionSuggestList.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
+    </Page>
+    <Page Include="UI\Controls\Reply\EditComposeBar.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="UI\Controls\Reply\ReplyComposeBar.xaml">
       <Generator>MSBuild:Compile</Generator>
@@ -1601,6 +1550,10 @@
       <Project>{0AA2854F-305B-4701-81D8-7757C510A4C2}</Project>
       <Name>Unison.Core</Name>
     </ProjectReference>
+    <ProjectReference Include="..\Unison.Domain\Unison.Domain.csproj">
+      <Project>{4E9B2C71-8D3A-4F15-A6E2-7C0D1B5F8A93}</Project>
+      <Name>Unison.Domain</Name>
+    </ProjectReference>
     <ProjectReference Include="..\Unison.Baileys\Unison.Baileys.csproj">
       <Project>{A65F1D27-E2C9-410F-A892-015A7A9699EE}</Project>
       <Name>Unison.Baileys</Name>
@@ -1617,9 +1570,17 @@
       <Project>{B7E4C291-5A8F-4D3E-9C16-0F2A8E7D4B51}</Project>
       <Name>Unison.WhatsAppClient</Name>
     </ProjectReference>
+    <ProjectReference Include="..\Unison.Persistence\Unison.Persistence.csproj">
+      <Project>{5D2E8A41-7C3B-4F69-9E10-B4A6C8D2F731}</Project>
+      <Name>Unison.Persistence</Name>
+    </ProjectReference>
     <ProjectReference Include="..\Unison.Voip\Unison.Voip.csproj">
       <Project>{C8A1F2E3-4B5D-6E7F-8091-A2B3C4D5E6F7}</Project>
       <Name>Unison.Voip</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\Unison.Uwp.Media\Unison.Uwp.Media.vcxproj">
+      <Project>{9F3A1C2B-7D4E-4A18-B6C0-1E8D9F0A2B3C}</Project>
+      <Name>Unison.Uwp.Media</Name>
     </ProjectReference>
   </ItemGroup>
   <ItemGroup>

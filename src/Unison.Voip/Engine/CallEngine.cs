@@ -37,6 +37,7 @@ namespace Unison.Voip.Engine
         private IRelayMediaPipe _mediaPipe;
         private RelayMediaOptions _mediaOptions;
         private MediaPipeline _mediaPipeline;
+        private VideoSender _videoSender;
 
         public CallEngine(string callId, bool inbound)
         {
@@ -247,6 +248,14 @@ namespace Unison.Voip.Engine
                 };
                 _mediaOptions = effective;
                 _mediaPipeline = RelayMediaLoop.CreateMediaPipeline(config);
+                if (effective.VideoSender == null)
+                {
+                    effective.VideoSender = RelayMediaLoop.CreateVideoSender(
+                        config,
+                        effective.Log);
+                }
+
+                _videoSender = effective.VideoSender;
                 _mediaCts = new CancellationTokenSource();
                 CancellationToken ct = _mediaCts.Token;
                 MediaPipeline media = _mediaPipeline;
@@ -278,6 +287,33 @@ namespace Unison.Voip.Engine
                     Phase = CallEnginePhase.Active;
                 }
             }
+        }
+
+        /// <summary>Enable/gate outbound H.264 (meowcaller videoSender.enable).</summary>
+        public void SetLocalVideoSendEnabled(bool enabled)
+        {
+            VideoSender sender;
+            lock (_gate)
+            {
+                sender = _videoSender;
+            }
+
+            sender?.SetEnabled(enabled);
+        }
+
+        /// <summary>
+        /// Push one Annex-B access unit to the peer (meowcaller Call.SendVideo).
+        /// No-op when the media loop is down or local video send is disabled.
+        /// </summary>
+        public bool TrySendVideo(byte[] accessUnit, TimeSpan duration)
+        {
+            VideoSender sender;
+            lock (_gate)
+            {
+                sender = _videoSender;
+            }
+
+            return sender != null && sender.TrySend(accessUnit, duration);
         }
 
         /// <summary>meowcaller RekeyRecv while the media loop is live; no-op before start.</summary>
@@ -319,6 +355,7 @@ namespace Unison.Voip.Engine
                 _mediaPipe = null;
                 _mediaOptions = null;
                 _mediaPipeline = null;
+                _videoSender = null;
                 _mediaReady = false;
             }
 
@@ -388,6 +425,8 @@ namespace Unison.Voip.Engine
             catch
             {
             }
+
+            // VideoSink is host-owned (often a shared renderer); do not Dispose here.
         }
 
         private void NotifyMediaLost()

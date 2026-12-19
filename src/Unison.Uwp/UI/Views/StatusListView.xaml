@@ -61,9 +61,13 @@
                               Foreground="{ThemeResource WhatsAppTextHighBrush}"/>
                     <Button.Flyout>
                         <MenuFlyout MenuFlyoutPresenterStyle="{StaticResource ModernMenuFlyoutStyle}">
-                            <MenuFlyoutItem x:Uid="StatusList_NewMediaStatus"
-                                            Text="Photo &amp; video"
-                                            Command="{x:Bind ViewModel.StartMediaStatusCommand}"
+                            <MenuFlyoutItem x:Uid="StatusList_NewPhotoStatus"
+                                            Text="Photo"
+                                            Command="{x:Bind ViewModel.StartPhotoStatusCommand}"
+                                            Style="{StaticResource ModernMenuFlyoutItemStyle}"/>
+                            <MenuFlyoutItem x:Uid="StatusList_NewVideoStatus"
+                                            Text="Video"
+                                            Command="{x:Bind ViewModel.StartVideoStatusCommand}"
                                             Style="{StaticResource ModernMenuFlyoutItemStyle}"/>
                             <MenuFlyoutItem x:Uid="StatusList_NewTextStatus"
                                             Text="Text"
@@ -158,9 +162,13 @@
                                     AutomationProperties.Name="Add status">
                                 <Button.Flyout>
                                     <MenuFlyout MenuFlyoutPresenterStyle="{StaticResource ModernMenuFlyoutStyle}">
-                                        <MenuFlyoutItem x:Uid="StatusList_NewMediaStatus"
-                                                        Text="Photo &amp; video"
-                                                        Command="{x:Bind ViewModel.StartMediaStatusCommand}"
+                                        <MenuFlyoutItem x:Uid="StatusList_NewPhotoStatus"
+                                                        Text="Photo"
+                                                        Command="{x:Bind ViewModel.StartPhotoStatusCommand}"
+                                                        Style="{StaticResource ModernMenuFlyoutItemStyle}"/>
+                                        <MenuFlyoutItem x:Uid="StatusList_NewVideoStatus"
+                                                        Text="Video"
+                                                        Command="{x:Bind ViewModel.StartVideoStatusCommand}"
                                                         Style="{StaticResource ModernMenuFlyoutItemStyle}"/>
                                         <MenuFlyoutItem x:Uid="StatusList_NewTextStatus"
                                                         Text="Text"
@@ -355,9 +363,13 @@
                               Foreground="{ThemeResource WhatsAppTextHighBrush}"/>
                     <Button.Flyout>
                         <MenuFlyout MenuFlyoutPresenterStyle="{StaticResource ModernMenuFlyoutStyle}">
-                            <MenuFlyoutItem x:Uid="StatusList_NewMediaStatus"
-                                            Text="Photo &amp; video"
-                                            Command="{x:Bind ViewModel.StartMediaStatusCommand}"
+                            <MenuFlyoutItem x:Uid="StatusList_NewPhotoStatus"
+                                            Text="Photo"
+                                            Command="{x:Bind ViewModel.StartPhotoStatusCommand}"
+                                            Style="{StaticResource ModernMenuFlyoutItemStyle}"/>
+                            <MenuFlyoutItem x:Uid="StatusList_NewVideoStatus"
+                                            Text="Video"
+                                            Command="{x:Bind ViewModel.StartVideoStatusCommand}"
                                             Style="{StaticResource ModernMenuFlyoutItemStyle}"/>
                             <MenuFlyoutItem x:Uid="StatusList_NewTextStatus"
                                             Text="Text"

@@ -30,6 +30,7 @@ The client is still under development. Note: None of the early users who tested 
 | `src/Unison.Baileys` | Noise, Signal, binary XML, crypto |
 | `src/Unison.Proto` | Generated WAProto (Google.Protobuf only) |
 | `src/Unison.Background` | Out-of-process socket activity task |
+| `src/Unison.Uwp.Media` | Native WRC — H.264 capture sink for video calls (`IMFMediaSink`) |
 
 Solution: `Unison.slnx`. Docs: [`docs/wiki/`](docs/wiki/Home.md) (architecture) · [`Coding-Standards`](docs/wiki/Coding-Standards.md) (how to write code). Agents: [`AGENTS.md`](AGENTS.md).
 
@@ -43,6 +44,23 @@ Solution: `Unison.slnx`. Docs: [`docs/wiki/`](docs/wiki/Home.md) (architecture) 
 .\scripts\build_sign.ps1          # ARM Release by default
 .\scripts\deploy.ps1 -IP <device>
 ```
+
+### Video calls (`Unison.Uwp.Media`)
+
+The UWP app references a native Windows Runtime Component. Build it for the **same** platform as the app (VS F5 on PC → `x64`; phone → `ARM`). If the winmd is missing you get *Cannot resolve Assembly or Windows Metadata file … Unison.Uwp.Media.winmd*.
+
+```powershell
+# From repo root (Developer PowerShell / VS MSBuild on PATH)
+$msbuild = "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe"
+
+# PC debug (x64)
+& $msbuild src\Unison.Uwp.Media\Unison.Uwp.Media.vcxproj /m /p:Configuration=Debug /p:Platform=x64
+
+# Phone / W10M (ARM)
+& $msbuild src\Unison.Uwp.Media\Unison.Uwp.Media.vcxproj /m /p:Configuration=Debug /p:Platform=ARM
+```
+
+A full rebuild of `Unison.Uwp` for that platform should also build Media via the project reference. Output: `src/Unison.Uwp.Media/bin/<Platform>/Debug/Unison.Uwp.Media.winmd`.
 
 > [!WARNING]
 > Debug/ARM builds do not work on Windows Phone unless compiled with the .NET Native compiler. This project uses newer .NET Standard APIs that require runtime support unavailable in non-.NET Native builds.

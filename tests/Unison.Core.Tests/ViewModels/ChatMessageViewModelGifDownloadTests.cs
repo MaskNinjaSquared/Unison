@@ -6,7 +6,7 @@ using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Helpers;
 using Unison.Core.Models;
 using Unison.Core.ViewModels;
-using Unison.WhatsAppClient.Helpers;
+using Unison.WhatsAppClient.Helpers;
 using Unison.WhatsAppClient.Messages;
 
 namespace Unison.Core.Tests.ViewModels
@@ -151,12 +151,16 @@ namespace Unison.Core.Tests.ViewModels
             }
 
             public Task SubscribeToPresenceAsync(string jid) => throw new NotImplementedException();
-            public Task<List<ChatMessage>> LoadMessagesForChatAsync(string jid) => throw new NotImplementedException();
-            public Task<List<ChatMessage>> LoadRecentMessagesForSyncAsync(string jid) => throw new NotImplementedException();
-            public Task<List<ChatMessage>> LoadMoreMessagesAsync(string jid, DateTime? beforeUtc = null, string beforeMessageId = null) => throw new NotImplementedException();
-            public Task<List<ChatMessage>> LoadChatMediaIndexAsync(string jid, int limit = 400) => throw new NotImplementedException();
+            public Task<List<ChatMessage>> LoadMessagesForChatAsync(string jid, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+            public Task<List<ChatMessage>> LoadRecentMessagesForSyncAsync(string jid, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+            public Task<List<ChatMessage>> LoadMoreMessagesAsync(string jid, DateTime? beforeUtc = null, string beforeMessageId = null, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+            public Task<List<ChatMessage>> LoadChatMediaIndexAsync(string jid, int limit = 400, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+            public Task<List<ChatMessage>> LoadChatLinkIndexAsync(string jid, int limit = 400, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+            public Task<IReadOnlyList<ChatMessage>> SearchMessagesInChatAsync(string jid, string query, int limit = 200, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+            public Task<IReadOnlyList<ChatMessageDayMarker>> ListMessageDaysAsync(string jid, int limit = 400, CancellationToken cancellationToken = default) => throw new NotImplementedException();
             public bool IsChatInfoMedia(ChatMessage message) => false;
             public bool IsChatInfoDocument(ChatMessage message) => false;
+            public bool IsChatInfoLink(ChatMessage message) => false;
             public void CopyReactionState(ChatMessage target, ChatMessage source) { }
             public ChatMessage TryCreatePreviewFallback(ChatItem chat, string selfDisplayName = null) => null;
             public bool IsPreviewFallbackMessageId(string id) => false;
@@ -200,6 +204,7 @@ namespace Unison.Core.Tests.ViewModels
             public bool TryConsumeSessionOpenOnDemandClaim(string jid) => false;
             public Task<ChatMessage> SendTextMessageAsync(string jid, string text) => throw new NotImplementedException();
             public Task<ChatMessage> SendTextMessageAsync(string jid, OutgoingTextMentions message) => throw new NotImplementedException();
+            public Task RetryFailedOutgoingAsync(string chatJid, string messageId) => Task.CompletedTask;
             public Task<ChatMessage> ForwardMessageAsync(
                 string sourceChatJid,
                 string messageId,
@@ -222,6 +227,10 @@ namespace Unison.Core.Tests.ViewModels
             public Task<string> EnsureImageAvailableAsync(ChatMessage message) => throw new NotImplementedException();
             public Task<string> EnsureDocumentAvailableAsync(ChatMessage message) => throw new NotImplementedException();
             public Task SetMessagePinnedAsync(string chatJid, ChatMessage message, bool pin, uint durationSeconds = 604800) => throw new NotImplementedException();
+            public Task SetMessageStarredAsync(string chatJid, ChatMessage message, bool starred) => throw new NotImplementedException();
+            public Task SendContactCardAsync(string chatJid, ContactCardShare card) => throw new NotImplementedException();
+            public Task SendStickerAsync(string chatJid, byte[] webpBytes, int width, int height, bool animated = false) => throw new NotImplementedException();
+            public Task SendLocationAsync(string chatJid, LocationShare location) => throw new NotImplementedException();
             public ChatMessage GetChatMessage(ChatMessageMapContext context, ChatMessageContentSnapshot content) => throw new NotImplementedException();
             public IList<ChatMessage> ApplyBufferedReactions(IList<ChatMessage> chatMessages, IEnumerable<PendingReaction> pending) => chatMessages;
             public Task ResyncConversationsAsync(IProgress<ConversationResyncPhase> progress = null) => throw new NotImplementedException();
@@ -246,6 +255,8 @@ namespace Unison.Core.Tests.ViewModels
                 ChatMessage message,
                 bool isGroupChat,
                 bool viewerIsGroupAdmin) =>
+                Task.CompletedTask;
+            public Task EditMessageAsync(string chatJid, ChatMessage message, string newText) =>
                 Task.CompletedTask;
             public Task<bool> ApplyPinnedMessageStateAsync(
                 string chatJid,

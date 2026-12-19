@@ -2,7 +2,7 @@
 // IGroupWireActions
 //
 // Group IQ and picture lookup that today go through the UWP bridge socket.
-// Portable façades call this port; the adapter forwards to IWhatsAppSocket.
+// Portable façades call this port; the adapter forwards to IGroupWireSocket.
 // =============================================================================
 using System.Collections.Generic;
 using System.Threading;

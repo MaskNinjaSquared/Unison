@@ -1,14 +1,17 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using Unison.Core.Contracts;
 using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Helpers;
+using Unison.Core.Helpers.Chats;
 using Unison.Core.Models;
+using Unison.Core.State;
 
 namespace Unison.Core.ViewModels
 {
@@ -22,6 +25,9 @@ namespace Unison.Core.ViewModels
         private readonly IProfileService _profile;
         private readonly IJidResolver _jids;
         private readonly IFilePicker _files;
+        private readonly IChatStateStore _chatState;
+        private readonly IContactService _contacts;
+        private bool _isPublishingMedia;
         private readonly List<StatusAuthorItem> _allAuthors = new List<StatusAuthorItem>();
         private bool _attached;
         private bool _isEmpty = true;
@@ -43,7 +49,9 @@ namespace Unison.Core.ViewModels
             IProfileService profile = null,
             IJidResolver jids = null,
             INavigator navigator = null,
-            IFilePicker files = null)
+            IFilePicker files = null,
+            IChatStateStore chatState = null,
+            IContactService contacts = null)
         {
             _status = status ?? throw new ArgumentNullException(nameof(status));
             _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
@@ -53,12 +61,20 @@ namespace Unison.Core.ViewModels
             _jids = jids;
             _navigator = navigator;
             _files = files;
+            _chatState = chatState;
+            _contacts = contacts;
             MenuCommand = new RelayCommand(() => MenuRequested?.Invoke(this, EventArgs.Empty));
             NewStatusCommand = new RelayCommand(OpenNewStatusPicker);
             AddStatusCommand = NewStatusCommand;
             CloseNewStatusPickerCommand = new RelayCommand(CloseNewStatusPicker);
             StartTextStatusCommand = new RelayCommand(StartTextStatus);
-            StartMediaStatusCommand = new RelayCommand(() => { }, () => false);
+            StartPhotoStatusCommand = new RelayCommand(
+                () => _ = StartMediaStatusAsync(),
+                CanStartMediaStatus);
+            StartMediaStatusCommand = StartPhotoStatusCommand;
+            StartVideoStatusCommand = new RelayCommand(
+                () => _ = StartVideoStatusAsync(),
+                CanStartMediaStatus);
             FilterStatusCommand = new RelayCommand<int>(ApplyStatusListFilter);
             SaveOwnStatusCommand = new RelayCommand<OwnStatusItem>(
                 item => _ = SaveOwnStatusAsync(item),
@@ -129,7 +145,7 @@ namespace Unison.Core.ViewModels
 
         public ICommand MenuCommand { get; }
 
-        /// <summary>Legacy app-bar new status: opens the Photo &amp; video / Text picker page.</summary>
+        /// <summary>Legacy app-bar new status: opens the Photo / Video / Text picker dock.</summary>
         public ICommand NewStatusCommand { get; }
 
         /// <summary>Legacy "+" on the My status row — same picker page as <see cref="NewStatusCommand"/>.</summary>
@@ -140,8 +156,14 @@ namespace Unison.Core.ViewModels
         /// <summary>Opens the full-screen text status composer (Unison menu item / Legacy tile and app bar).</summary>
         public ICommand StartTextStatusCommand { get; }
 
-        /// <summary>Photo &amp; video status — not available yet, so never executable.</summary>
+        /// <summary>Photo status: pick a picture and publish it to all contacts.</summary>
+        public ICommand StartPhotoStatusCommand { get; }
+
+        /// <summary>Same instance as <see cref="StartPhotoStatusCommand"/>; kept for existing bindings.</summary>
         public ICommand StartMediaStatusCommand { get; }
+
+        /// <summary>Video status: pick a clip within <see cref="StatusVideoLimits"/> and publish it to all contacts.</summary>
+        public ICommand StartVideoStatusCommand { get; }
 
         /// <summary>Legacy dock (attachment-bar style) with the two new-status tiles.</summary>
         public bool IsNewStatusPickerOpen
@@ -165,6 +187,201 @@ namespace Unison.Core.ViewModels
         {
             CloseNewStatusPicker();
             _navigator?.NavigateFullScreen(NavigationDestination.StatusComposer);
+        }
+
+        /// <summary>
+        /// Picks one picture and publishes it as a Status to every contact. The text composer's
+        /// privacy choice lives on that (transient) page, so it is not carried over here.
+        /// </summary>
+        public Task StartMediaStatusAsync() => RunMediaStatusAsync("Photo", PickAndPublishPhotoAsync);
+
+        /// <summary>
+        /// Picks one clip and publishes it as a Status to every contact. A clip over
+        /// <see cref="StatusVideoLimits"/> is refused with a dialog: nothing is trimmed or transcoded.
+        /// </summary>
+        public Task StartVideoStatusAsync() => RunMediaStatusAsync("Video", PickAndPublishVideoAsync);
+
+        private bool CanStartMediaStatus() => _files != null && _status != null && !_isPublishingMedia;
+
+        /// <summary>Shared guard, busy flag and failure dialog for the photo and video quick-publish.</summary>
+        private async Task RunMediaStatusAsync(string logKind, Func<Task> pickAndPublish)
+        {
+            CloseNewStatusPicker();
+            if (!CanStartMediaStatus())
+            {
+                return;
+            }
+
+            _isPublishingMedia = true;
+            RaiseMediaCanExecuteChanged();
+            try
+            {
+                await pickAndPublish();
+            }
+            catch (StatusPublishRefusedException refused)
+            {
+                Debug.WriteLine(
+                    "[StatusList] " + logKind + " status refused: error=" + refused.ErrorCode + " (" + refused.Reason + ")");
+                await ShowMediaPublishFailedAsync();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[StatusList] " + logKind + " status failed: " + ex.Message);
+                await ShowMediaPublishFailedAsync();
+            }
+            finally
+            {
+                _isPublishingMedia = false;
+                await _dispatcher.RunAsync(RaiseMediaCanExecuteChanged);
+            }
+        }
+
+        private async Task PickAndPublishPhotoAsync()
+        {
+            PickedChatMedia picked = await _files.PickChatImageAsync();
+            if (picked?.Bytes == null || picked.Bytes.Length == 0)
+            {
+                return;
+            }
+
+            List<string> recipients = await ResolveMediaRecipientsAsync();
+            if (recipients == null)
+            {
+                return;
+            }
+
+            await _status.PublishImageStatusAsync(new StatusMediaPost
+            {
+                ImageBytes = picked.Bytes,
+                MimeType = picked.MimeType,
+                RecipientJids = recipients
+            });
+        }
+
+        private async Task PickAndPublishVideoAsync()
+        {
+            PickedChatMedia picked = await _files.PickStatusVideoAsync();
+            if (picked == null)
+            {
+                return;
+            }
+
+            long size = picked.SizeBytes > 0 ? picked.SizeBytes : (picked.Bytes?.Length ?? 0);
+            StatusVideoCheck check = StatusVideoLimits.Check(size, picked.DurationSeconds);
+            if (check != StatusVideoCheck.Ok)
+            {
+                await ShowVideoRejectedAsync(check);
+                return;
+            }
+
+            if (picked.Bytes == null || picked.Bytes.Length == 0)
+            {
+                return;
+            }
+
+            List<string> recipients = await ResolveMediaRecipientsAsync();
+            if (recipients == null)
+            {
+                return;
+            }
+
+            await _status.PublishVideoStatusAsync(new StatusVideoPost
+            {
+                VideoBytes = picked.Bytes,
+                MimeType = picked.MimeType,
+                Seconds = picked.DurationSeconds,
+                Width = picked.Width,
+                Height = picked.Height,
+                Thumbnail = picked.Thumbnail,
+                RecipientJids = recipients
+            });
+        }
+
+        /// <summary>Every contact, or null (after telling the user) when there is nobody to send to.</summary>
+        private async Task<List<string>> ResolveMediaRecipientsAsync()
+        {
+            List<string> recipients = StatusContactCatalog.AllJids(_chatState, _contacts, _jids, _strings);
+            if (recipients.Count > 0)
+            {
+                return recipients;
+            }
+
+            await ShowMediaStatusDialogAsync(
+                MediaStatusTitle(),
+                _strings?.Get("StatusComposer_NoRecipients", "There are no contacts to share this status with.")
+                    ?? "There are no contacts to share this status with.");
+            return null;
+        }
+
+        private Task ShowVideoRejectedAsync(StatusVideoCheck check)
+        {
+            string title = _strings?.Get("StatusList_VideoRejectedTitle", "Video can't be shared")
+                ?? "Video can't be shared";
+            string format;
+            int limit;
+            if (check == StatusVideoCheck.TooLarge)
+            {
+                format = _strings?.Get(
+                    "StatusList_VideoTooLargeBody",
+                    "Status videos can be up to {0} MB. Choose a smaller video.")
+                    ?? "Status videos can be up to {0} MB. Choose a smaller video.";
+                limit = StatusVideoLimits.MaxMegabytes;
+            }
+            else
+            {
+                format = _strings?.Get(
+                    "StatusList_VideoTooLongBody",
+                    "Status videos can be up to {0} seconds. Choose a shorter video.")
+                    ?? "Status videos can be up to {0} seconds. Choose a shorter video.";
+                limit = StatusVideoLimits.MaxSeconds;
+            }
+
+            string body;
+            try
+            {
+                body = string.Format(CultureInfo.CurrentCulture, format, limit);
+            }
+            catch (FormatException)
+            {
+                body = format;
+            }
+
+            return ShowMediaStatusDialogAsync(title, body);
+        }
+
+        private string MediaStatusTitle() =>
+            _strings?.Get("StatusComposer_PublishFailedTitle", "Status not published") ?? "Status not published";
+
+        private Task ShowMediaPublishFailedAsync() =>
+            ShowMediaStatusDialogAsync(
+                MediaStatusTitle(),
+                _strings?.Get(
+                    "StatusComposer_PublishFailedBody",
+                    "Your status could not be published. Check your connection and try again.")
+                    ?? "Your status could not be published. Check your connection and try again.");
+
+        private async Task ShowMediaStatusDialogAsync(string title, string body)
+        {
+            if (_dialogs == null)
+            {
+                return;
+            }
+
+            string close = _strings?.Get("Common_Close", "Close") ?? "Close";
+            try
+            {
+                await _dialogs.ShowMessageAsync(title, body, close);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[StatusList] Dialog failed: " + ex.Message);
+            }
+        }
+
+        private void RaiseMediaCanExecuteChanged()
+        {
+            (StartPhotoStatusCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (StartVideoStatusCommand as RelayCommand)?.RaiseCanExecuteChanged();
         }
 
         /// <summary>Back lowers the Legacy new-status dock; false when it is not open.</summary>

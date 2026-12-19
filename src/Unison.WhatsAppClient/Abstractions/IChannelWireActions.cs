@@ -2,7 +2,7 @@
 // IChannelWireActions
 //
 // Channel (@newsletter) WMex calls that today go through the UWP bridge socket.
-// ChannelFacade calls this port; the adapter forwards to IWhatsAppSocket.
+// ChannelFacade calls this port; the adapter forwards to IChannelWireSocket.
 // =============================================================================
 using System.Threading.Tasks;
 

@@ -18,11 +18,13 @@ namespace Unison.Uwp.Services
     public sealed class SocketBrokerCoordinator : ISocketBrokerService
     {
         private static readonly SocketBrokerCoordinator _instance = new SocketBrokerCoordinator();
-        private const string RegistrationSchemaVersion = "v673b1-r1";
+        /// <summary>Bump when adding/changing broker or periodic catch-up registrations.</summary>
+        private const string RegistrationSchemaVersion = "v673c1-r1";
         public static SocketBrokerCoordinator Instance => _instance;
 
         private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
         private IBackgroundTaskRegistration _registration;
+        private IBackgroundTaskRegistration _periodicCatchUpRegistration;
         private BackgroundAccessStatus _accessStatus = BackgroundAccessStatus.Unspecified;
 
         public Guid TaskId => _registration == null ? Guid.Empty : _registration.TaskId;
@@ -43,7 +45,10 @@ namespace Unison.Uwp.Services
                 string currentMarker = GetCurrentRegistrationMarker();
                 string storedMarker = LoadStoredRegistrationMarker();
                 _registration = _registration ?? FindRegistration();
-                if (_registration != null)
+                _periodicCatchUpRegistration =
+                    _periodicCatchUpRegistration ?? FindPeriodicCatchUpRegistration();
+                if (_registration != null &&
+                    _periodicCatchUpRegistration != null)
                 {
                     if (string.Equals(
                             storedMarker,
@@ -54,6 +59,7 @@ namespace Unison.Uwp.Services
                             "socket-broker",
                             "task-found",
                             "taskId=" + _registration.TaskId +
+                            "; periodicTaskId=" + _periodicCatchUpRegistration.TaskId +
                             "; marker=" + currentMarker);
                         return true;
                     }
@@ -68,6 +74,20 @@ namespace Unison.Uwp.Services
                     await UnregisterCurrentTaskRegistrationsAsync(
                         "package-or-schema-changed");
                     _registration = null;
+                    _periodicCatchUpRegistration = null;
+                }
+                else if (_registration != null || _periodicCatchUpRegistration != null)
+                {
+                    // One of the two is missing (upgrade path) — refresh both together.
+                    RuntimeDiagnosticsService.Instance.Write(
+                        "socket-broker",
+                        "task-refresh-required",
+                        "reason=partial-registration" +
+                        "; socketTask=" + (_registration != null) +
+                        "; periodicTask=" + (_periodicCatchUpRegistration != null));
+                    await UnregisterCurrentTaskRegistrationsAsync("partial-registration");
+                    _registration = null;
+                    _periodicCatchUpRegistration = null;
                 }
 
                 return await RegisterCurrentTaskAsync(
@@ -103,6 +123,7 @@ namespace Unison.Uwp.Services
                 await UnregisterCurrentTaskRegistrationsAsync(
                     effectiveReason);
                 _registration = null;
+                _periodicCatchUpRegistration = null;
                 ClearStoredRegistrationMarker();
 
                 bool registered = await RegisterCurrentTaskAsync(
@@ -138,6 +159,17 @@ namespace Unison.Uwp.Services
                 .FirstOrDefault(task => task.Name == SocketBrokerConstants.TaskName);
         }
 
+        private static IBackgroundTaskRegistration FindPeriodicCatchUpRegistration()
+        {
+            return BackgroundTaskRegistration.AllTasks
+                .Select(pair => pair.Value)
+                .FirstOrDefault(task =>
+                    string.Equals(
+                        task.Name,
+                        SocketBrokerConstants.PeriodicCatchUpTaskName,
+                        StringComparison.Ordinal));
+        }
+
         private async Task<bool> RegisterCurrentTaskAsync(
             string registrationMarker,
             string reason)
@@ -170,19 +202,31 @@ namespace Unison.Uwp.Services
                 return false;
             }
 
-            var builder = new BackgroundTaskBuilder
+            var socketBuilder = new BackgroundTaskBuilder
             {
                 Name = SocketBrokerConstants.TaskName,
                 TaskEntryPoint = SocketBrokerConstants.TaskEntryPoint,
                 IsNetworkRequested = true
             };
-            builder.SetTrigger(new SocketActivityTrigger());
-            _registration = builder.Register();
+            socketBuilder.SetTrigger(new SocketActivityTrigger());
+            _registration = socketBuilder.Register();
+
+            var periodicBuilder = new BackgroundTaskBuilder
+            {
+                Name = SocketBrokerConstants.PeriodicCatchUpTaskName,
+                TaskEntryPoint = SocketBrokerConstants.PeriodicCatchUpTaskEntryPoint,
+                IsNetworkRequested = true
+            };
+            periodicBuilder.SetTrigger(
+                new TimeTrigger(SocketBrokerConstants.PeriodicCatchUpMinutes, false));
+            _periodicCatchUpRegistration = periodicBuilder.Register();
+
             SaveStoredRegistrationMarker(registrationMarker);
             RuntimeDiagnosticsService.Instance.Write(
                 "socket-broker",
                 "task-registered",
                 "taskId=" + _registration.TaskId +
+                "; periodicTaskId=" + _periodicCatchUpRegistration.TaskId +
                 "; reason=" + (reason ?? string.Empty) +
                 "; marker=" + registrationMarker);
             return true;
@@ -194,10 +238,15 @@ namespace Unison.Uwp.Services
             List<IBackgroundTaskRegistration> registrations =
                 BackgroundTaskRegistration.AllTasks
                     .Select(pair => pair.Value)
-                    .Where(task => string.Equals(
-                        task.Name,
-                        SocketBrokerConstants.TaskName,
-                        StringComparison.Ordinal))
+                    .Where(task =>
+                        string.Equals(
+                            task.Name,
+                            SocketBrokerConstants.TaskName,
+                            StringComparison.Ordinal) ||
+                        string.Equals(
+                            task.Name,
+                            SocketBrokerConstants.PeriodicCatchUpTaskName,
+                            StringComparison.Ordinal))
                     .ToList();
 
             foreach (IBackgroundTaskRegistration registration in registrations)
@@ -209,6 +258,7 @@ namespace Unison.Uwp.Services
                         "socket-broker",
                         "task-unregistered",
                         "reason=" + (reason ?? string.Empty) +
+                        "; name=" + registration.Name +
                         "; taskId=" + registration.TaskId);
                 }
                 catch (Exception ex)
@@ -228,13 +278,14 @@ namespace Unison.Uwp.Services
             PackageVersion version = Package.Current.Id.Version;
             return string.Format(
                 CultureInfo.InvariantCulture,
-                "{0}.{1}.{2}.{3}|{4}|{5}",
+                "{0}.{1}.{2}.{3}|{4}|{5}|{6}",
                 version.Major,
                 version.Minor,
                 version.Build,
                 version.Revision,
                 RegistrationSchemaVersion,
-                SocketBrokerConstants.TaskEntryPoint);
+                SocketBrokerConstants.TaskEntryPoint,
+                SocketBrokerConstants.PeriodicCatchUpTaskEntryPoint);
         }
 
         private static string LoadStoredRegistrationMarker()

@@ -28,12 +28,21 @@ namespace Unison.Voip.Null
 
         public CallOfferWireResult LastOffer { get; private set; }
 
+        public bool LastOfferWasVideo { get; private set; }
+
         public Task<CallOfferWireResult> OfferAudioAsync(
             string peerJid,
+            CancellationToken cancellationToken) =>
+            OfferCallAsync(peerJid, isVideo: false, cancellationToken);
+
+        public Task<CallOfferWireResult> OfferCallAsync(
+            string peerJid,
+            bool isVideo,
             CancellationToken cancellationToken)
         {
             OfferCount++;
             LastToJid = peerJid;
+            LastOfferWasVideo = isVideo;
             LastOffer = new CallOfferWireResult
             {
                 CallId = "test-call",
@@ -157,6 +166,29 @@ namespace Unison.Voip.Null
             LastToJid = toJid;
             LastTransportMessageType = transportMessageType;
             LastP2pCandRound = p2pCandRound;
+            return Task.CompletedTask;
+        }
+
+        public int VideoStateCount { get; private set; }
+
+        public int LastVideoState { get; private set; }
+
+        public string LastVideoDec { get; private set; }
+
+        public Task SendVideoStateAsync(
+            string callId,
+            string toJid,
+            string callCreatorJid,
+            int state,
+            string dec,
+            int? deviceOrientation,
+            CancellationToken cancellationToken)
+        {
+            VideoStateCount++;
+            LastCallId = callId;
+            LastToJid = toJid;
+            LastVideoState = state;
+            LastVideoDec = dec;
             return Task.CompletedTask;
         }
     }

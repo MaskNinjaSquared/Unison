@@ -708,6 +708,12 @@ namespace Unison.Core.Tests.Voip
             public Task<CallOfferWireResult> OfferAudioAsync(
                 string peerJid,
                 CancellationToken cancellationToken) =>
+                OfferCallAsync(peerJid, isVideo: false, cancellationToken);
+
+            public Task<CallOfferWireResult> OfferCallAsync(
+                string peerJid,
+                bool isVideo,
+                CancellationToken cancellationToken) =>
                 Task.FromResult(new CallOfferWireResult
                 {
                     CallId = "throw-call",
@@ -773,6 +779,16 @@ namespace Unison.Core.Tests.Voip
                 string callCreatorJid,
                 string transportMessageType,
                 string p2pCandRound,
+                CancellationToken cancellationToken) =>
+                Task.CompletedTask;
+
+            public Task SendVideoStateAsync(
+                string callId,
+                string toJid,
+                string callCreatorJid,
+                int state,
+                string dec,
+                int? deviceOrientation,
                 CancellationToken cancellationToken) =>
                 Task.CompletedTask;
         }

@@ -15,6 +15,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
+using Unison.Voip.Abstractions;
 using Unison.Voip.Engine.Media;
 using Unison.Voip.Engine.Rtp;
 using Unison.Voip.Engine.Stun;
@@ -208,6 +209,12 @@ namespace Unison.Voip.Engine.Relay
                 media = CreatePipeline(config);
             }
 
+            MediaPipeline videoRecv = CreateVideoPipeline(config);
+            if (options.VideoSender != null)
+            {
+                options.VideoSender.BindChannel(channel);
+            }
+
             bool sendLoop = media != null && options.Encoder != null;
             string selfParticipant = SsrcDerivation.FormatE2ESrtpParticipantID(config.SelfLid ?? string.Empty);
             string peerParticipant = SsrcDerivation.FormatE2ESrtpParticipantID(config.PeerLid ?? string.Empty);
@@ -219,7 +226,9 @@ namespace Unison.Voip.Engine.Relay
                 " selfPid=" + selfParticipant +
                 " peerPid=" + peerParticipant +
                 " capture=" + (options.Source != null) +
-                " playback=" + (options.Sink != null));
+                " playback=" + (options.Sink != null) +
+                " videoSink=" + (options.VideoSink != null) +
+                " videoTx=" + (options.VideoSender != null));
             await channel.SendAsync(allocate, cancellationToken).ConfigureAwait(false);
             await channel.SendAsync(BuildConsentPing(), cancellationToken).ConfigureAwait(false);
 
@@ -250,7 +259,7 @@ namespace Unison.Voip.Engine.Relay
 
                 var loops = new List<Task>
                 {
-                    RecvLoopAsync(channel, config, media, options, reception, srtcpRecv, ct),
+                    RecvLoopAsync(channel, config, media, videoRecv, options, reception, srtcpRecv, ct),
                     KeepaliveLoopAsync(channel, allocate, options.KeepalivePeriod, ct)
                 };
                 var loopNames = new List<string> { "recv", "keepalive" };
@@ -326,6 +335,36 @@ namespace Unison.Voip.Engine.Relay
             string participantId = SsrcDerivation.FormatE2ESrtpParticipantID(config.SelfLid ?? string.Empty);
             uint ssrc = SsrcDerivation.DeriveWasmParticipantSsrc(config.CallId ?? string.Empty, participantId, 0);
             return new MediaPipeline(config.CallKey, config.SelfLid, config.PeerLid, ssrc, AudioFrameFormat.FrameSamples);
+        }
+
+        /// <summary>Separate E2E pipeline on the video SSRC (own send/recv ROC; meowcaller txVideoPipe).</summary>
+        public static MediaPipeline CreateVideoPipeline(RelayMediaConfig config)
+        {
+            if (config == null ||
+                config.CallKey == null ||
+                config.CallKey.Length == 0 ||
+                string.IsNullOrEmpty(config.PeerLid))
+            {
+                return null;
+            }
+
+            string participantId = SsrcDerivation.FormatE2ESrtpParticipantID(config.SelfLid ?? string.Empty);
+            uint ssrc = SsrcDerivation.DeriveWasmParticipantSsrc(
+                config.CallId ?? string.Empty,
+                participantId,
+                SsrcDerivation.VideoSlotWord);
+            return new MediaPipeline(config.CallKey, config.SelfLid, config.PeerLid, ssrc, AudioFrameFormat.FrameSamples);
+        }
+
+        public static VideoSender CreateVideoSender(RelayMediaConfig config, Action<string> log = null)
+        {
+            MediaPipeline pipe = CreateVideoPipeline(config);
+            if (pipe == null)
+            {
+                return null;
+            }
+
+            return new VideoSender(pipe, pipe.Ssrc, log);
         }
 
         private static async Task KeepaliveLoopAsync(
@@ -541,6 +580,7 @@ namespace Unison.Voip.Engine.Relay
             IRelayMediaPipe channel,
             RelayMediaConfig config,
             MediaPipeline media,
+            MediaPipeline videoRecv,
             RelayMediaOptions options,
             RtcpReceptionStatsSet reception,
             MediaSrtcpReceiver srtcpRecv,
@@ -554,6 +594,7 @@ namespace Unison.Voip.Engine.Relay
             int firstPeerSrtcpNoted = 0;
             int peerSrtcpAuthFail = 0;
             var playout = new PcmFrameRebuffer(AudioFrameFormat.FrameSamples);
+            var videoAssembler = new H264AccessUnitAssembler();
             while (!cancellationToken.IsCancellationRequested)
             {
                 byte[] packet = await channel.RecvAsync(cancellationToken).ConfigureAwait(false);
@@ -602,16 +643,29 @@ namespace Unison.Voip.Engine.Relay
                             ref peerSrtcpAuthFail);
                         break;
                     case RelayPacketKind.Rtp:
-                        await PlayRtpAsync(
-                            packet,
-                            media,
-                            options,
-                            reception,
-                            playout,
-                            cancellationToken,
-                            firstUnprotectGate: () => Interlocked.Exchange(ref firstUnprotectNoted, 1) == 0,
-                            readyGate: () => Interlocked.Exchange(ref readySignaled, 1) == 0)
-                            .ConfigureAwait(false);
+                        if (IsH264PayloadType(packet))
+                        {
+                            PlayVideoRtp(
+                                packet,
+                                videoRecv,
+                                options,
+                                videoAssembler,
+                                firstUnprotectGate: () => Interlocked.Exchange(ref firstUnprotectNoted, 1) == 0);
+                        }
+                        else
+                        {
+                            await PlayRtpAsync(
+                                packet,
+                                media,
+                                options,
+                                reception,
+                                playout,
+                                cancellationToken,
+                                firstUnprotectGate: () => Interlocked.Exchange(ref firstUnprotectNoted, 1) == 0,
+                                readyGate: () => Interlocked.Exchange(ref readySignaled, 1) == 0)
+                                .ConfigureAwait(false);
+                        }
+
                         break;
                 }
             }
@@ -738,6 +792,102 @@ namespace Unison.Voip.Engine.Relay
             }
             catch
             {
+            }
+        }
+
+        private static bool IsH264PayloadType(byte[] packet)
+        {
+            // RTP fixed header byte 1 = marker|PT; WARP tag is trailing — PT is in the clear.
+            if (packet == null || packet.Length < 12)
+            {
+                return false;
+            }
+
+            return (packet[1] & 0x7f) == RtpPacket.RtpPayloadTypeH264;
+        }
+
+        private static void PlayVideoRtp(
+            byte[] packet,
+            MediaPipeline videoRecv,
+            RelayMediaOptions options,
+            H264AccessUnitAssembler assembler,
+            Func<bool> firstUnprotectGate)
+        {
+            if (videoRecv == null || options == null || assembler == null)
+            {
+                return;
+            }
+
+            RtpHeader header;
+            byte[] payload;
+            if (!videoRecv.TryUnprotectAudio(packet, out header, out payload) ||
+                header.PayloadType != RtpPacket.RtpPayloadTypeH264)
+            {
+                int fails = Interlocked.Increment(ref options.UnprotectFailCount);
+                if (fails == 1 || fails == 10 || fails == 50)
+                {
+                    Note(options, "video rtp unprotect reject count=" + fails);
+                }
+
+                return;
+            }
+
+            if (firstUnprotectGate != null && firstUnprotectGate())
+            {
+                Note(
+                    options,
+                    "first video RTP unprotect ok bytes=" + packet.Length +
+                    " ssrc=" + header.Ssrc.ToString("X8") +
+                    " seq=" + header.SequenceNumber);
+            }
+
+            Tuple<byte[], bool, bool> pushed = assembler.Push(header.SequenceNumber, header.Marker, payload);
+            if (pushed.Item3 && options.VideoSender != null)
+            {
+                options.VideoSender.RequestKeyframe();
+            }
+
+            if (!pushed.Item2 || pushed.Item1 == null)
+            {
+                return;
+            }
+
+            Interlocked.Increment(ref options.DecodedVideoFrames);
+
+            int? rotationTurns = null;
+            if (header.VideoExtension != null)
+            {
+                int turns = header.VideoExtension.DisplayOrientation();
+                rotationTurns = turns;
+                Action<int> orientationSink = options.OnPeerVideoOrientation;
+                if (orientationSink != null)
+                {
+                    try
+                    {
+                        orientationSink(turns);
+                    }
+                    catch (Exception ex)
+                    {
+                        Note(
+                            options,
+                            "video orientation sink failed — " + ex.GetType().Name + ": " + ex.Message);
+                    }
+                }
+            }
+
+            ICallVideoSink sink = options.VideoSink;
+            if (sink == null)
+            {
+                return;
+            }
+
+            try
+            {
+                sink.WriteAccessUnit(pushed.Item1, rotationTurns);
+            }
+            catch (Exception ex)
+            {
+                Note(options, "video sink write failed — " + ex.GetType().Name + ": " + ex.Message);
             }
         }
 

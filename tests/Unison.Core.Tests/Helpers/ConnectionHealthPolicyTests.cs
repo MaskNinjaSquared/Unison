@@ -262,5 +262,30 @@ namespace Unison.Core.Tests.Helpers
                     usyncGateHeld: true,
                     historyCatchUpActive: true));
         }
+
+        [Fact]
+        public void Offline_drain_defers_force_reconnect_while_progressing()
+        {
+            Assert.Equal(
+                "offline-drain",
+                ConnectionHealthPolicy.DeferForceReconnectReason(
+                    nodeProcessingStalled: false,
+                    usyncGateHeld: false,
+                    historyCatchUpActive: false,
+                    offlineDrainActive: true,
+                    offlineDrainStalled: false));
+        }
+
+        [Fact]
+        public void Offline_drain_stall_is_never_deferred()
+        {
+            Assert.Null(
+                ConnectionHealthPolicy.DeferForceReconnectReason(
+                    nodeProcessingStalled: false,
+                    usyncGateHeld: true,
+                    historyCatchUpActive: true,
+                    offlineDrainActive: true,
+                    offlineDrainStalled: true));
+        }
     }
 }

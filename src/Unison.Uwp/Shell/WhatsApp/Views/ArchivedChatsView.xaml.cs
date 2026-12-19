@@ -57,13 +57,10 @@ namespace Unison.Uwp.Shell.WhatsApp.Views
 
         private void MaterializeChatDetail()
         {
-            if (_chatDetailMaterialized)
-            {
-                return;
-            }
-
-            _chatDetailMaterialized = true;
-            Bindings.Update();
+            DeferredXaml.Realize(
+                ref _chatDetailMaterialized,
+                ChatDetailPart == null && _chatDetailCache == null,
+                () => Bindings.Update());
         }
 
         private ChatDetailView EnsureChatDetail()
@@ -224,12 +221,6 @@ namespace Unison.Uwp.Shell.WhatsApp.Views
             ReconcileMinimalEmptyDetail();
 
             string pane = _shell.ChatPane;
-            if (string.Equals(pane, ShellViewModel.PaneWideBoth, StringComparison.Ordinal) ||
-                string.Equals(pane, ShellViewModel.PaneNarrowDetail, StringComparison.Ordinal))
-            {
-                EnsureChatDetail();
-            }
-
             bool paneChanged = ChatPaneLayoutApply.ApplyIfChanged(
                 ref _appliedChatPane,
                 pane,
@@ -238,6 +229,13 @@ namespace Unison.Uwp.Shell.WhatsApp.Views
                 ChatListPart,
                 ChatDetailHost,
                 PaneSplitter);
+
+            if (string.Equals(pane, ShellViewModel.PaneWideBoth, StringComparison.Ordinal) ||
+                string.Equals(pane, ShellViewModel.PaneNarrowDetail, StringComparison.Ordinal))
+            {
+                ChatDetailHost?.UpdateLayout();
+                EnsureChatDetail();
+            }
 
             ChatPaneWideBothChrome.AfterPaneApplied(
                 wideBoth: string.Equals(pane, ShellViewModel.PaneWideBoth, StringComparison.Ordinal),
@@ -510,28 +508,29 @@ namespace Unison.Uwp.Shell.WhatsApp.Views
 
             try
             {
+                ChatItem selected = e.SelectedChat;
+                bool alreadyOpen = IsSameActiveConversation(selected) &&
+                    ChatDetailOrNull?.HasActiveChat == true;
+
+                ChatOpenHostSequence.ShowConversationPane(_shell, selected, ApplyChatPaneState);
+
                 ChatDetailView detail = EnsureChatDetail();
                 if (detail == null)
                 {
+                    _shell?.ClearChat();
+                    ApplyChatPaneState();
                     return;
                 }
 
-                ChatItem selected = e.SelectedChat;
-                if (IsSameActiveConversation(selected) && detail.HasActiveChat)
+                if (alreadyOpen)
                 {
                     await detail.PrepareActiveChatAsync(selected);
-                    _shell?.SelectChat(selected);
-                    _shell?.ReportActiveChat(true);
                     return;
                 }
 
                 await detail.PrepareActiveChatAsync(selected);
-                bool opened = detail.HasActiveChat && IsSameActiveConversation(selected);
-                if (opened)
+                if (detail.HasActiveChat && IsSameActiveConversation(selected))
                 {
-                    _shell?.SelectChat(selected);
-                    _shell?.ReportActiveChat(true);
-                    ApplyChatPaneState();
                     await ChatOpenHostSequence.CompleteListTapOpenAsync(detail);
                 }
                 else if (detail.HasActiveChat)

@@ -83,7 +83,6 @@ namespace Unison.WhatsAppClient.Chats
         private readonly ChatListAliasMerge _aliasMerge;
         private readonly ISelfMarkerNaming _selfMarkers;
         private readonly IStringResources _strings;
-        private readonly IDialogService _dialogs;
         private readonly IRuntimeDiagnostics _diagnostics;
         private readonly IHistoryMessageStore _historyMessages;
         private readonly IHistoryChatPreviewStore _chatPreviews;
@@ -187,7 +186,6 @@ namespace Unison.WhatsAppClient.Chats
             HistoryOnDemandRegistry historyRequests,
             PendingMessageQueue pendingMessages,
             Func<IHistoryService> resolveHistory,
-            IDialogService dialogs = null,
             IRuntimeDiagnostics diagnostics = null,
             SessionTipAuthorCache tipAuthorCache = null,
             IPersonStore people = null,
@@ -230,7 +228,6 @@ namespace Unison.WhatsAppClient.Chats
             _historyRequests = historyRequests ?? throw new ArgumentNullException(nameof(historyRequests));
             _pendingMessages = pendingMessages ?? throw new ArgumentNullException(nameof(pendingMessages));
             _resolveHistory = resolveHistory ?? throw new ArgumentNullException(nameof(resolveHistory));
-            _dialogs = dialogs;
             _diagnostics = diagnostics;
             _tipAuthorCache = tipAuthorCache ?? new SessionTipAuthorCache();
             _people = people;
@@ -1719,12 +1716,14 @@ namespace Unison.WhatsAppClient.Chats
 
         public Task ReconcileChatPreviewsFromSqliteAsync(
             IReadOnlyList<string> chatJids = null,
-            string reason = null)
+            string reason = null,
+            CancellationToken cancellationToken = default)
         {
             return ReconcileChatPreviewsFromSqliteCoreAsync(
                 chatJids,
                 reason,
-                forceFull: false);
+                forceFull: false,
+                cancellationToken);
         }
 
         /// <summary>
@@ -1735,12 +1734,23 @@ namespace Unison.WhatsAppClient.Chats
         private async Task ReconcileChatPreviewsFromSqliteCoreAsync(
             IReadOnlyList<string> chatJids,
             string reason,
-            bool forceFull)
+            bool forceFull,
+            CancellationToken cancellationToken = default)
         {
             bool isFull = chatJids == null || chatJids.Count == 0;
             if (!isFull)
             {
-                await ApplySqlitePreviewReconcileAsync(chatJids, reason).ConfigureAwait(false);
+                await ApplySqlitePreviewReconcileAsync(chatJids, reason, cancellationToken)
+                    .ConfigureAwait(false);
+                return;
+            }
+
+            // A cancellable list walk must not join (or be joined as) the background
+            // full pass: leaving the list would otherwise abort post-replay tips.
+            if (cancellationToken.CanBeCanceled)
+            {
+                await ApplySqlitePreviewReconcileAsync(null, reason, cancellationToken)
+                    .ConfigureAwait(false);
                 return;
             }
 
@@ -1798,7 +1808,8 @@ namespace Unison.WhatsAppClient.Chats
         {
             try
             {
-                await ApplySqlitePreviewReconcileAsync(null, reason).ConfigureAwait(false);
+                await ApplySqlitePreviewReconcileAsync(null, reason, CancellationToken.None)
+                    .ConfigureAwait(false);
             }
             finally
             {
@@ -1812,9 +1823,11 @@ namespace Unison.WhatsAppClient.Chats
 
         private async Task ApplySqlitePreviewReconcileAsync(
             IReadOnlyList<string> chatJids,
-            string reason)
+            string reason,
+            CancellationToken cancellationToken = default)
         {
-            int updated = await _sqlitePreviews.ReconcileAsync(chatJids, reason).ConfigureAwait(false);
+            int updated = await _sqlitePreviews.ReconcileAsync(chatJids, reason, cancellationToken)
+                .ConfigureAwait(false);
             if (updated <= 0)
             {
                 return;
@@ -2652,7 +2665,7 @@ namespace Unison.WhatsAppClient.Chats
             if (touchedJids.Count > 0 &&
                 !OfflineReplayUiPolicy.SkipProgressiveTipHeal(preferFrugal, reason))
             {
-                await ReconcileChatPreviewsFromSqliteAsync(touchedJids, "offline-tip-heal")
+                await ReconcileChatPreviewsFromSqliteAsync(touchedJids, OfflineReplayTips.HealReason)
                     .ConfigureAwait(false);
             }
         }
@@ -3404,12 +3417,6 @@ namespace Unison.WhatsAppClient.Chats
 
         /// <inheritdoc />
         public long MuteForeverUnixSeconds => ChatMuteHelper.ForeverUnixSeconds;
-
-        /// <inheritdoc />
-        public Task<bool> ConfirmAndDeleteAsync(ChatItem chat)
-        {
-            return ChatDeletionPrompt.ConfirmAndDeleteAsync(chat, this, _dialogs, _strings);
-        }
 
         /// <inheritdoc />
         public List<ChatItem> SortChatsForDisplay(IEnumerable<ChatItem> source)

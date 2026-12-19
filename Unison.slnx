@@ -29,9 +29,17 @@
     <Platform Solution="*|x86" Project="x86" />
   </Project>
   <Project Path="src/Unison.Core/Unison.Core.csproj" Id="0aa2854f-305b-4701-81d8-7757c510a4c2" />
+  <Project Path="src/Unison.Domain/Unison.Domain.csproj" Id="4e9b2c71-8d3a-4f15-a6e2-7c0d1b5f8a93" />
   <Project Path="src/Unison.Baileys/Unison.Baileys.csproj" Id="a65f1d27-e2c9-410f-a892-015a7a9699ee" />
   <Project Path="src/Unison.Proto/Unison.Proto.csproj" Id="ebcd2395-fc7f-4750-a81e-0f931283e9e4" />
   <Project Path="src/Unison.Socket/Unison.Socket.csproj" Id="3f5c1a82-9d4e-4b67-8c31-2e7a6b0d9f14" />
   <Project Path="src/Unison.WhatsAppClient/Unison.WhatsAppClient.csproj" Id="b7e4c291-5a8f-4d3e-9c16-0f2a8e7d4b51" />
   <Project Path="src/Unison.Voip/Unison.Voip.csproj" Id="c8a1f2e3-4b5d-6e7f-8091-a2b3c4d5e6f7" />
+  <Project Path="src/Unison.Persistence/Unison.Persistence.csproj" Id="5d2e8a41-7c3b-4f69-9e10-b4a6c8d2f731" />
+  <Project Path="src/Unison.Uwp.Media/Unison.Uwp.Media.vcxproj" Id="9f3a1c2b-7d4e-4a18-b6c0-1e8d9f0a2b3c">
+    <Platform Solution="*|ARM" Project="ARM" />
+    <Platform Solution="*|x64" Project="x64" />
+    <Platform Solution="*|x86" Project="Win32" />
+    <Platform Solution="*|Any CPU" Project="Win32" />
+  </Project>
 </Solution>

@@ -23,7 +23,7 @@ namespace Unison.WhatsAppClient.Helpers
     /// once-per-session gates they share. Connection init and quiet waits stay on
     /// <see cref="IStartupMaintenanceHostPort"/>.
     /// </summary>
-    public sealed class StartupMaintenanceHost
+    public sealed class StartupMaintenanceHost : IStartupUiHost
     {
         private const string LogPrefix = "[StartupMaintenanceHost] ";
 
@@ -178,7 +178,7 @@ namespace Unison.WhatsAppClient.Helpers
                 () => _authSlot.Current?.Me?.Id,
                 () => _authSlot.Current?.Me?.Phone,
                 phone => { _authSlot.Current.Me.Phone = phone; },
-                () => Host.NotifyCurrentUserPhoneChanged(),
+                () => { },
                 () => _selfProfile.NotifyChanged(),
                 () =>
                 {

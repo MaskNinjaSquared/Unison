@@ -221,6 +221,7 @@ namespace Unison.WhatsAppClient.Contacts
                 loadMode,
                 tuning ?? throw new ArgumentNullException(nameof(tuning)),
                 initialSync,
+                _uiHolds,
                 diagnostics);
             _groups = groups;
             _roster = new GroupRosterPolicy(groups, this, jids, ui, catalog, chats, syncWork, sessions, tuning);

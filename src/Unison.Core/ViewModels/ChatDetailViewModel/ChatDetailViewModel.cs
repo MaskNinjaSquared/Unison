@@ -111,10 +111,18 @@ namespace Unison.Core.ViewModels
         /// <summary>Clipboard paste (Ctrl+V media) — Image / Audio / Document only.</summary>
         private readonly ICopyService _copy;
 
+        /// <summary>System contact picker → vCard share.</summary>
+        private readonly IContactCardPicker _contactCards;
+        private readonly ILocationPicker _locations;
+
+        /// <summary>Sticker file picker / WebP converter (Stickers tab "Create sticker").</summary>
+        private readonly IStickerPicker _stickerPicker;
+
         // ── State ─────────────────────────────────────────────────────────────
 
         private ChatItem _activeChat;
         private string _messageText;
+        private string _messageWireText = string.Empty;
         private bool _isSending;
         private VoiceRecordingState _voiceRecordingState = VoiceRecordingState.Pristine;
         private bool _isViewOnceVoice;
@@ -207,11 +215,17 @@ namespace Unison.Core.ViewModels
             IShareService share = null,
             IChannelService channels = null,
             ICameraPickService cameraPick = null,
+            IContactCardPicker contactCards = null,
             IChatWindowTuning chatWindow = null,
-            ICallService calls = null)
+            ICallService calls = null,
+            ILocationPicker locationPicker = null,
+            IStickerPicker stickerPicker = null)
         {
+            _stickerPicker = stickerPicker;
             _calls = calls;
             _cameraPick = cameraPick;
+            _contactCards = contactCards;
+            _locations = locationPicker;
             _channels = channels;
             _chatService = chatService;
             _connectionService = connectionService;
@@ -267,29 +281,35 @@ namespace Unison.Core.ViewModels
 
             AttachMediaCommand = new RelayCommand(
                 () => _ = RunSafeAsync(AttachMediaAsync, "attach"),
-                () => CanCompose);
+                () => CanAttach);
 
             AttachAudioCommand = new RelayCommand(
                 () => _ = RunSafeAsync(AttachAudioAsync, "attach-audio"),
-                () => CanCompose);
+                () => CanAttach);
 
-            // Contact / location stay unavailable until each has a send route.
             // Camera uses Shell ICameraPickService; document attach is live.
             AttachCameraCommand = new RelayCommand(
                 () => _ = RunSafeAsync(AttachCameraAsync, "attach-camera"),
-                () => CanCompose && _cameraPick != null);
+                () => CanAttach && _cameraPick != null);
             AttachFileCommand = new RelayCommand(
                 () => _ = RunSafeAsync(AttachDocumentAsync, "attach-file"),
-                () => CanCompose);
-            AttachContactCommand = new RelayCommand(() => { }, () => false);
-            AttachLocationCommand = new RelayCommand(() => { }, () => false);
+                () => CanAttach);
+            AttachContactCommand = new RelayCommand(
+                () => _ = RunSafeAsync(AttachContactAsync, "attach-contact"),
+                () => CanAttach && _contactCards != null);
+            CreateStickerCommand = new RelayCommand(
+                () => _ = RunSafeAsync(AttachStickerAsync, "attach-sticker"),
+                () => CanAttach && _stickerPicker != null);
+            AttachLocationCommand = new RelayCommand(
+                () => _ = RunSafeAsync(AttachLocationAsync, "attach-location"),
+                () => CanAttach && _locations != null);
             PasteClipboardCommand = new RelayCommand(
                 () => _ = RunSafeAsync(PasteClipboardAsync, "paste-clipboard"),
-                () => CanCompose && _copy != null);
+                () => CanAttach && _copy != null);
 
             StartRecordingCommand = new RelayCommand(
                 () => _ = RunSafeAsync(StartRecordingAsync, "record-start"),
-                () => CanCompose);
+                () => CanAttach);
 
             CancelRecordingCommand = new RelayCommand(
                 () => _ = RunSafeAsync(CancelRecordingCoreAsync, "record-cancel"),
@@ -360,6 +380,10 @@ namespace Unison.Core.ViewModels
                 },
                 () => _messageActions.CanForward);
             DismissReplyCommand = new RelayCommand(DismissReply);
+            EditSelectedMessageCommand = new RelayCommand(
+                () => BeginEdit(SelectedMessage),
+                () => CanCompose && _messageActions.CanEdit);
+            DismissEditCommand = new RelayCommand(DismissEdit);
             PinSelectedFor24HoursCommand = new RelayCommand(
                 () => _ = PinSelectedAsync(true, MessageActionSelection.PinFor24HoursSeconds),
                 () => _messageActions.CanPin);
@@ -372,9 +396,18 @@ namespace Unison.Core.ViewModels
             UnpinSelectedMessageCommand = new RelayCommand(
                 () => _ = PinSelectedAsync(false, 0),
                 () => _messageActions.CanUnpin);
+            StarSelectedMessageCommand = new RelayCommand(
+                () => _ = StarSelectedAsync(true),
+                () => _messageActions.CanStar);
+            UnstarSelectedMessageCommand = new RelayCommand(
+                () => _ = StarSelectedAsync(false),
+                () => _messageActions.CanUnstar);
             DeleteSelectedMessageCommand = new RelayCommand(
                 () => _ = PromptDeleteSelectedAsync(),
                 () => _messageActions.CanDeleteForMe);
+            ResendSelectedMessageCommand = new RelayCommand(
+                () => _ = ResendSelectedAsync(),
+                () => _messageActions.CanResend);
             MuteFor8HoursCommand = new RelayCommand(
                 () => _ = SetLocalMuteAsync(_chatService.MuteUntilEightHoursFromNow()),
                 () => CanMuteActiveChat());
@@ -402,6 +435,11 @@ namespace Unison.Core.ViewModels
             CallPhoneCommand = new RelayCommand(
                 () => _ = CallPhoneAsync(),
                 () => CanCallPhone);
+            CallVideoCommand = new RelayCommand(
+                () => _ = CallVideoAsync(),
+                () => CanCallVideo);
+
+            InitializeSearch();
 
             _participants = _groupService != null
                 ? _groupService.CreateOpenChatParticipantLookup(SelfListDisplayName)
@@ -514,6 +552,7 @@ namespace Unison.Core.ViewModels
                 CloseMentionMenu();
                 DismissMessageActions();
                 DismissReply();
+                DismissEdit();
             }
         }
 
@@ -557,7 +596,24 @@ namespace Unison.Core.ViewModels
                     return;
                 }
 
-                string shown = _mentions.SetText(value);
+                string incoming = value ?? string.Empty;
+                string display = WhatsAppInlineMarkup.ToPlain(incoming);
+                // Edit / draft restore may push markup; keep it for send while the field shows plain.
+                if (string.IsNullOrEmpty(incoming))
+                {
+                    if (!string.IsNullOrEmpty(_messageWireText))
+                    {
+                        _messageWireText = string.Empty;
+                        OnPropertyChanged(nameof(MessageWireText));
+                    }
+                }
+                else if (!string.Equals(display, incoming, StringComparison.Ordinal))
+                {
+                    _messageWireText = incoming;
+                    OnPropertyChanged(nameof(MessageWireText));
+                }
+
+                string shown = _mentions.SetText(display);
                 Set(ref _messageText, shown);
                 if (!string.Equals(shown, value, StringComparison.Ordinal))
                 {
@@ -566,6 +622,16 @@ namespace Unison.Core.ViewModels
 
                 RaiseSendMessageCanExecuteChanged();
             }
+        }
+
+        /// <summary>
+        /// Composer text with WhatsApp markers (<c>*bold*</c>…). The RichEdit shows styles only;
+        /// this string is what <see cref="SendMessageAsync"/> puts on the wire.
+        /// </summary>
+        public string MessageWireText
+        {
+            get => _messageWireText ?? string.Empty;
+            set => Set(ref _messageWireText, value ?? string.Empty);
         }
 
         private readonly ComposerMentionDraft _mentions = new ComposerMentionDraft();
@@ -594,7 +660,21 @@ namespace Unison.Core.ViewModels
 
         public bool CanUnpinSelectedMessage => _messageActions.CanUnpin;
 
+        public bool CanStarSelectedMessage => _messageActions.CanStar;
+
+        public bool CanUnstarSelectedMessage => _messageActions.CanUnstar;
+
         public bool CanDeleteSelectedMessage => _messageActions.CanDeleteForMe;
+
+        public bool CanEditSelectedMessage => _messageActions.CanEdit;
+
+        public bool CanReplySelectedMessage => _messageActions.CanReply;
+
+        public bool CanForwardSelectedMessage => _messageActions.CanForward;
+
+        public bool CanResendSelectedMessage => _messageActions.CanResend;
+
+        public ICommand EditSelectedMessageCommand { get; }
 
         public ICommand CopySelectedMessageCommand { get; }
 
@@ -604,6 +684,8 @@ namespace Unison.Core.ViewModels
 
         public ICommand DeleteSelectedMessageCommand { get; }
 
+        public ICommand ResendSelectedMessageCommand { get; }
+
         public ICommand PinSelectedFor24HoursCommand { get; }
 
         public ICommand PinSelectedFor7DaysCommand { get; }
@@ -611,6 +693,10 @@ namespace Unison.Core.ViewModels
         public ICommand PinSelectedFor30DaysCommand { get; }
 
         public ICommand UnpinSelectedMessageCommand { get; }
+
+        public ICommand StarSelectedMessageCommand { get; }
+
+        public ICommand UnstarSelectedMessageCommand { get; }
 
         /// <summary>
         /// Opens the Legacy action bar on this bubble. The same bubble again closes it.
@@ -634,7 +720,14 @@ namespace Unison.Core.ViewModels
             OnPropertyChanged(nameof(IsMessageActionsOpen));
             OnPropertyChanged(nameof(CanPinSelectedMessage));
             OnPropertyChanged(nameof(CanUnpinSelectedMessage));
+            OnPropertyChanged(nameof(CanStarSelectedMessage));
+            OnPropertyChanged(nameof(CanUnstarSelectedMessage));
             OnPropertyChanged(nameof(CanDeleteSelectedMessage));
+            OnPropertyChanged(nameof(CanEditSelectedMessage));
+            OnPropertyChanged(nameof(CanReplySelectedMessage));
+            OnPropertyChanged(nameof(CanForwardSelectedMessage));
+            OnPropertyChanged(nameof(CanResendSelectedMessage));
+            (EditSelectedMessageCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (CopySelectedMessageCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (ReplySelectedMessageCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (ForwardSelectedMessageCommand as RelayCommand)?.RaiseCanExecuteChanged();
@@ -642,7 +735,27 @@ namespace Unison.Core.ViewModels
             (PinSelectedFor7DaysCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (PinSelectedFor30DaysCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (UnpinSelectedMessageCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (StarSelectedMessageCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (UnstarSelectedMessageCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (DeleteSelectedMessageCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (ResendSelectedMessageCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        }
+
+        private async Task ResendSelectedAsync()
+        {
+            ChatMessageViewModel message = SelectedMessage;
+            if (message?.Model == null ||
+                ActiveChat == null ||
+                string.IsNullOrWhiteSpace(ActiveChat.JID) ||
+                !_messageActions.CanResend)
+            {
+                return;
+            }
+
+            string chatJid = ActiveChat.JID;
+            string messageId = message.Model.Id;
+            DismissMessageActions();
+            await _messageService.RetryFailedOutgoingAsync(chatJid, messageId);
         }
 
         private async Task PinSelectedAsync(bool pin, uint durationSeconds)
@@ -659,6 +772,23 @@ namespace Unison.Core.ViewModels
             }
 
             await message.SetPinnedAsync(pin, durationSeconds);
+        }
+
+        private async Task StarSelectedAsync(bool starred)
+        {
+            ChatMessageViewModel message = SelectedMessage;
+            if (message == null)
+            {
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(message.Model.RemoteJid) && ActiveChat != null)
+            {
+                message.Model.RemoteJid = ActiveChat.JID;
+            }
+
+            await message.SetStarredAsync(starred);
+            OnMessageActionsChanged(this, new PropertyChangedEventArgs(nameof(CanStarSelectedMessage)));
         }
 
         private async Task PromptDeleteSelectedAsync()
@@ -1086,6 +1216,9 @@ namespace Unison.Core.ViewModels
             !IsRecording &&
             !IsComposerLocked;
 
+        /// <summary>Media, voice and paste stay off while editing: an edit only replaces text.</summary>
+        public bool CanAttach => CanCompose && !IsEditBarOpen;
+
         // ── Commands ──────────────────────────────────────────────────────────
 
         /// <summary>Sends the current composer text (or pending media) to the active chat.</summary>
@@ -1103,10 +1236,13 @@ namespace Unison.Core.ViewModels
         /// <summary>Opens the document picker and sends a DocumentMessage.</summary>
         public ICommand AttachFileCommand { get; }
 
-        /// <summary>Share a contact card. Unavailable: no vCard send route.</summary>
+        /// <summary>Share a contact card (system picker → vCard).</summary>
         public ICommand AttachContactCommand { get; }
 
-        /// <summary>Share a location. Unavailable: no location send route.</summary>
+        /// <summary>Stickers tab: pick a WebP (or JPG / PNG → WebP) and send it as a sticker.</summary>
+        public ICommand CreateStickerCommand { get; }
+
+        /// <summary>Share the current location (<see cref="ILocationPicker"/> → LocationMessage).</summary>
         public ICommand AttachLocationCommand { get; }
 
         /// <summary>
@@ -1167,8 +1303,11 @@ namespace Unison.Core.ViewModels
 
         public ICommand AddContactCommand { get; }
 
-        /// <summary>1:1 only: confirm, then open the system dialer for the contact phone.</summary>
+        /// <summary>1:1 only: VoIP audio (or GSM tel: fallback when no ICallService).</summary>
         public ICommand CallPhoneCommand { get; }
+
+        /// <summary>1:1 VoIP video offer — requires <see cref="ICallService"/>.</summary>
+        public ICommand CallVideoCommand { get; }
 
         /// <summary>Whether the Start tile for this chat is pinned (drives pin/unpin menu Visibility).</summary>
         public bool IsWidgetPinned => ActiveChat != null && ActiveChat.IsWidgetPinned;
@@ -1201,6 +1340,13 @@ namespace Unison.Core.ViewModels
             (_calls != null ||
              (_uriLauncher != null && !string.IsNullOrEmpty(ResolveActiveChatPhone())));
 
+        /// <summary>1:1 video — VoIP only (no GSM fallback).</summary>
+        public bool CanCallVideo =>
+            ActiveChat != null &&
+            !ActiveChat.IsGroup &&
+            !ActiveChat.IsPersonal &&
+            _calls != null;
+
         private string ResolveActiveChatPhone()
         {
             ChatItem chat = ActiveChat;
@@ -1221,9 +1367,20 @@ namespace Unison.Core.ViewModels
             return JidHelper.TryPhoneFromJid(chat.JID);
         }
 
-        private async Task CallPhoneAsync()
+        private Task CallPhoneAsync() => StartOutgoingCallAsync(isVideo: false);
+
+        private Task CallVideoAsync() => StartOutgoingCallAsync(isVideo: true);
+
+        private async Task StartOutgoingCallAsync(bool isVideo)
         {
-            if (!CanCallPhone)
+            if (isVideo)
+            {
+                if (!CanCallVideo)
+                {
+                    return;
+                }
+            }
+            else if (!CanCallPhone)
             {
                 return;
             }
@@ -1233,13 +1390,20 @@ namespace Unison.Core.ViewModels
             {
                 try
                 {
-                    await _calls.StartOutgoingAudioCallAsync(chat.JID).ConfigureAwait(false);
+                    if (isVideo)
+                    {
+                        await _calls.StartOutgoingVideoCallAsync(chat.JID).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await _calls.StartOutgoingAudioCallAsync(chat.JID).ConfigureAwait(false);
+                    }
                 }
                 catch (Exception ex)
                 {
                     _diagnostics?.Write(
                         "call",
-                        "outgoing-failed",
+                        isVideo ? "outgoing-video-failed" : "outgoing-failed",
                         "peer=" + chat.JID + "; " + ex.Message);
                     if (_dialogs != null)
                     {
@@ -1250,6 +1414,11 @@ namespace Unison.Core.ViewModels
                     }
                 }
 
+                return;
+            }
+
+            if (isVideo)
+            {
                 return;
             }
 
@@ -1362,8 +1531,10 @@ namespace Unison.Core.ViewModels
         {
             OnPropertyChanged(nameof(CanAddToAddressBook));
             OnPropertyChanged(nameof(CanCallPhone));
+            OnPropertyChanged(nameof(CanCallVideo));
             (AddContactCommand as RelayCommand)?.RaiseCanExecuteChanged();
             (CallPhoneCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (CallVideoCommand as RelayCommand)?.RaiseCanExecuteChanged();
         }
 
         private async Task AddContactAsync()

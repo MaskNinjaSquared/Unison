@@ -29,5 +29,20 @@ namespace Unison.Core.Tests.Helpers
             Assert.Equal(2, flags.ResetPreSessionCloseStreak());
             Assert.Equal(0, flags.PreSessionCloseStreak);
         }
+
+        [Fact]
+        public void Force_fresh_on_resume_is_consumed_once_and_clear_drops_it()
+        {
+            var flags = new ConnectionSessionFlags();
+            Assert.False(flags.ConsumeForceFreshConnectOnResume());
+
+            flags.MarkForceFreshConnectOnResume();
+            Assert.True(flags.ConsumeForceFreshConnectOnResume());
+            Assert.False(flags.ConsumeForceFreshConnectOnResume());
+
+            flags.MarkForceFreshConnectOnResume();
+            flags.ClearForceFreshConnectOnResume();
+            Assert.False(flags.ConsumeForceFreshConnectOnResume());
+        }
     }
 }
