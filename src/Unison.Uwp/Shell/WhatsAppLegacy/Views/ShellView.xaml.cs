@@ -60,6 +60,7 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
         private CallsView _hookedCalls;
         private StatusView _hookedStatusBar;
         private bool _detailOpen;
+        private string _listOpenInFlightJid;
         private bool _statusDetailHostOpen;
         private bool _callDetailHostOpen;
         private bool _detailHooked;
@@ -196,7 +197,8 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
 
         private void Navigator_LocalBackChanged(object sender, EventArgs e) => ApplyShellChrome();
 
-        
+        private bool _openingPendingChat;
+
         public bool IsChatDetailMaterialized => _chatDetailMaterialized;
 
         private bool _statusPickerMaterialized;
@@ -206,13 +208,10 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
 
         private void MaterializeChatDetail()
         {
-            if (_chatDetailMaterialized)
-            {
-                return;
-            }
-
-            _chatDetailMaterialized = true;
-            Bindings.Update();
+            DeferredXaml.Realize(
+                ref _chatDetailMaterialized,
+                ShellChatDetail == null && _chatDetailCache == null,
+                () => Bindings.Update());
         }
 
         private ChatDetailView EnsureShellChatDetail()
@@ -482,20 +481,24 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             }
 
             string jid = _shell.PendingOpenChatJid;
-            if (string.IsNullOrWhiteSpace(jid))
+            if (string.IsNullOrWhiteSpace(jid) || _openingPendingChat)
             {
                 return;
             }
 
-            ChatItem chat = await ChatListDeepLinkWait.WaitForChatAsync(
-                FindChatByJid,
-                TryGetActiveChatListViewModel(),
-                jid,
-                TimeSpan.FromSeconds(5));
-
-            if (chat == null)
+            ChatItem chat;
+            _openingPendingChat = true;
+            try
             {
-                Debug.WriteLine("[WhatsAppLegacy] Deep-link chat not found yet: " + jid);
+                chat = await ChatDeepLinkResolve.ResolveAsync(_shell, FindChatByJid, jid);
+            }
+            finally
+            {
+                _openingPendingChat = false;
+            }
+
+            if (chat == null || !ChatDeepLinkResolve.IsStillPending(_shell, jid))
+            {
                 return;
             }
 
@@ -1094,8 +1097,15 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
 
         private async Task OpenDetailAsync(ChatItem chat)
         {
-            EnsureShellChatDetail();
-            if (chat == null || ShellChatDetail == null)
+            if (chat == null)
+            {
+                return;
+            }
+
+            // SelectionChanged and ItemClick both fire on one tap. Unison already
+            // ignores the second event; without this the second Complete drops
+            // PreferFast and Mobile waits the 2 s materialize delay.
+            if (!TryBeginListChatOpen(chat))
             {
                 return;
             }
@@ -1106,8 +1116,29 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
                 await CloseCallDetailAsync();
 
                 bool alreadyOpen = _detailOpen &&
+                    ShellChatDetail != null &&
                     ShellChatDetail.HasActiveChat &&
                     IsSameConversation(ShellChatDetail.ActiveChatItem, chat);
+
+                // Show DetailHost first. On Creators Update, x:Load while DetailHost is
+                // Collapsed leaves ShellChatDetail null and the tap only selects the row.
+                _shell?.SelectChat(chat);
+                _shell?.ReportActiveChat(true);
+                _detailOpen = true;
+                ApplyDetailLayout();
+                ApplyShellChrome();
+                DetailHost?.UpdateLayout();
+                EnsureShellChatDetail();
+                if (ShellChatDetail == null)
+                {
+                    _detailOpen = false;
+                    _shell?.ClearChat();
+                    ApplyDetailLayout();
+                    ApplyShellChrome();
+                    return;
+                }
+
+                ShowChatDetailSurface();
 
                 await ShellChatDetail.PrepareActiveChatAsync(chat);
                 if (!ShellChatDetail.HasActiveChat)
@@ -1115,7 +1146,6 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
                     return;
                 }
 
-                _shell?.SelectChat(chat);
                 if (alreadyOpen)
                 {
                     // The list re-reports the open chat after every reorder. Loading it again
@@ -1123,11 +1153,6 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
                     return;
                 }
 
-                _shell?.ReportActiveChat(true);
-                ShowChatDetailSurface();
-                _detailOpen = true;
-                ApplyDetailLayout();
-                ApplyShellChrome();
                 ShellChatDetail.PreferFastTimelineLoad = true;
                 await ShellChatDetail.CompleteActiveChatLoadAsync();
                 await TryApplyPendingShareAsync();
@@ -1135,11 +1160,41 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             catch (Exception ex)
             {
                 Debug.WriteLine("[WhatsAppLegacy] OpenDetail: " + ex.Message);
+                _detailOpen = false;
+                _shell?.ClearChat();
+                ApplyDetailLayout();
+                ApplyShellChrome();
             }
             finally
             {
+                EndListChatOpen(chat);
                 // Toast deep-link: conversation first, then chat-list x:Load.
                 _shell?.ReleaseDeepLinkListHold("deep-link-detail-done");
+            }
+        }
+
+        private bool TryBeginListChatOpen(ChatItem chat)
+        {
+            string jid = chat?.JID;
+            if (string.IsNullOrWhiteSpace(jid))
+            {
+                return false;
+            }
+
+            if (string.Equals(_listOpenInFlightJid, jid, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            _listOpenInFlightJid = jid;
+            return true;
+        }
+
+        private void EndListChatOpen(ChatItem chat)
+        {
+            if (string.Equals(_listOpenInFlightJid, chat?.JID, StringComparison.OrdinalIgnoreCase))
+            {
+                _listOpenInFlightJid = null;
             }
         }
 

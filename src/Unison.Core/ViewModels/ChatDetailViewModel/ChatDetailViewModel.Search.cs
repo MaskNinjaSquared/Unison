@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using Unison.Core.Helpers;
@@ -28,6 +29,8 @@ namespace Unison.Core.ViewModels
 
         /// <summary>Bumped on every search / close so a slow result for an old query is dropped.</summary>
         private int _searchGeneration;
+
+        private CancellationTokenSource _searchCts;
 
         /// <summary>Raised on the UI thread when the view should scroll to and flash a message.</summary>
         public event EventHandler<ChatMessageViewModel> SearchNavigationRequested;
@@ -71,6 +74,7 @@ namespace Unison.Core.ViewModels
                 if (string.IsNullOrWhiteSpace(next))
                 {
                     _searchGeneration++;
+                    CancelSearchWork();
                     ClearSearchHits();
                     return;
                 }
@@ -141,6 +145,7 @@ namespace Unison.Core.ViewModels
         {
             IsSearchOpen = false;
             _searchGeneration++;
+            CancelSearchWork();
             _searchDebounce?.Cancel();
             _searchQuery = string.Empty;
             OnPropertyChanged(nameof(SearchQuery));
@@ -150,6 +155,8 @@ namespace Unison.Core.ViewModels
         /// <summary>Drops search state when the conversation changes.</summary>
         private void ResetSearchForChatChange()
         {
+            // Jump-to-day can be in flight with search closed; cancel that reader too.
+            CancelSearchWork();
             if (!_isSearchOpen && _searchHitIds.Count == 0 && _searchQuery.Length == 0)
             {
                 return;
@@ -170,11 +177,16 @@ namespace Unison.Core.ViewModels
             }
 
             int generation = ++_searchGeneration;
+            CancellationToken token = BeginSearchWork();
             string jid = chat.JID;
             IReadOnlyList<ChatMessage> hits;
             try
             {
-                hits = await _messageService.SearchMessagesInChatAsync(jid, query);
+                hits = await _messageService.SearchMessagesInChatAsync(jid, query, cancellationToken: token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
             }
             catch (Exception ex)
             {
@@ -249,11 +261,16 @@ namespace Unison.Core.ViewModels
 
             try
             {
-                ChatMessageViewModel target = await NavigateToQuotedMessageAsync(messageId);
+                ChatMessageViewModel target = await NavigateToQuotedMessageAsync(
+                    messageId,
+                    cancellationToken: _searchCts?.Token ?? CancellationToken.None);
                 if (target != null)
                 {
                     SearchNavigationRequested?.Invoke(this, target);
                 }
+            }
+            catch (OperationCanceledException)
+            {
             }
             catch (Exception ex)
             {
@@ -270,7 +287,18 @@ namespace Unison.Core.ViewModels
             }
 
             string jid = chat.JID;
-            IReadOnlyList<ChatMessageDayMarker> days = await _messageService.ListMessageDaysAsync(jid);
+            IReadOnlyList<ChatMessageDayMarker> days;
+            try
+            {
+                days = await _messageService.ListMessageDaysAsync(
+                    jid,
+                    cancellationToken: BeginSearchWork());
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
             if (days == null ||
                 days.Count == 0 ||
                 ActiveChat == null ||
@@ -280,6 +308,33 @@ namespace Unison.Core.ViewModels
             }
 
             DayPickerRequested?.Invoke(this, days);
+        }
+
+        private CancellationToken BeginSearchWork()
+        {
+            CancelSearchWork();
+            _searchCts = new CancellationTokenSource();
+            return _searchCts.Token;
+        }
+
+        private void CancelSearchWork()
+        {
+            CancellationTokenSource running = _searchCts;
+            _searchCts = null;
+            if (running == null)
+            {
+                return;
+            }
+
+            try
+            {
+                running.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            running.Dispose();
         }
 
         private void ClearSearchHits()

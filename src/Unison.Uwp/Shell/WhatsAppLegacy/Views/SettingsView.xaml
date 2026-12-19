@@ -262,6 +262,8 @@
                         <controls:SettingBox.Control>
                             <Button x:Uid="Settings_NotificationFilterChoose"
                                     Content="Choose"
+                                    MinWidth="120"
+                                    Style="{StaticResource LegacySettingsButtonStyle}"
                                     Command="{Binding ChooseNotificationFilterCommand}"/>
                         </controls:SettingBox.Control>
                     </controls:SettingBox>

@@ -41,7 +41,10 @@ namespace Unison.Core.ViewModels
         /// <summary>
         /// Loads older timeline pages until <paramref name="quotedMessageId"/> appears or history ends.
         /// </summary>
-        public async Task<ChatMessageViewModel> NavigateToQuotedMessageAsync(string quotedMessageId, int maxLoadAttempts = 24)
+        public async Task<ChatMessageViewModel> NavigateToQuotedMessageAsync(
+            string quotedMessageId,
+            int maxLoadAttempts = 24,
+            CancellationToken cancellationToken = default)
         {
             ChatMessageViewModel target = FindMessageById(quotedMessageId);
             if (target != null)
@@ -58,7 +61,9 @@ namespace Unison.Core.ViewModels
             while (CanLoadMore && attempts < maxLoadAttempts)
             {
                 attempts++;
-                ChatTimelineLoadMoreResult result = await LoadMoreMessagesAsync().ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                ChatTimelineLoadMoreResult result = await LoadMoreMessagesAsync(cancellationToken)
+                    .ConfigureAwait(false);
                 if (_activeChat == null)
                 {
                     return null;
@@ -134,7 +139,8 @@ namespace Unison.Core.ViewModels
         /// Prepends an older page into the UI window (factory VMs). View calls this when scroll is near top
         /// and <see cref="CanLoadMore"/> is true; scroll offset adjustment stays in code-behind.
         /// </summary>
-        public async Task<ChatTimelineLoadMoreResult> LoadMoreMessagesAsync()
+        public async Task<ChatTimelineLoadMoreResult> LoadMoreMessagesAsync(
+            CancellationToken cancellationToken = default)
         {
             var result = new ChatTimelineLoadMoreResult();
             if (!CanLoadMore || _activeChat == null)
@@ -142,6 +148,8 @@ namespace Unison.Core.ViewModels
                 result.ReachedStart = _hasReachedStart;
                 return result;
             }
+
+            cancellationToken.ThrowIfCancellationRequested();
 
             IsLoadingMore = true;
             try
@@ -151,7 +159,8 @@ namespace Unison.Core.ViewModels
                 List<ChatMessage> older = await _messageService.LoadMoreMessagesAsync(
                     chatJid,
                     oldestVm?.Timestamp,
-                    oldestVm?.Id);
+                    oldestVm?.Id,
+                    cancellationToken);
 
                 if (_activeChat == null ||
                     !string.Equals(_activeChat.JID, chatJid, StringComparison.OrdinalIgnoreCase))
@@ -173,7 +182,8 @@ namespace Unison.Core.ViewModels
                             older = await _messageService.LoadMoreMessagesAsync(
                                 chatJid,
                                 tip.Timestamp,
-                                tip.Id);
+                                tip.Id,
+                                cancellationToken);
 
                             if (_activeChat == null ||
                                 !string.Equals(_activeChat.JID, chatJid, StringComparison.OrdinalIgnoreCase))

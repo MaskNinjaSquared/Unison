@@ -200,7 +200,12 @@ private readonly IStringResources _strings;
         private IMessageService MessagesFacade =>
             App.Services?.GetService(typeof(IMessageService)) as IMessageService;
 
-        public bool HasActiveChat => ActiveChatGrid.Visibility == Visibility.Visible;
+        /// <summary>
+        /// Bound conversation. Not <c>ActiveChatGrid.Visibility</c>: on Mobile Minimal the
+        /// detail host stays Collapsed until NarrowDetail, and a Collapsed ancestor must
+        /// not make a successful Prepare look like a failed open.
+        /// </summary>
+        public bool HasActiveChat => _activeChat != null;
 
         /// <inheritdoc />
         public bool PreferFastTimelineLoad { get; set; }
@@ -1318,7 +1323,8 @@ private readonly IStringResources _strings;
 
                 // Position is held by ItemsUpdatingScrollMode="KeepLastItemInView" alone; a ChangeView
                 // here would cut the user's fling short.
-                ChatTimelineLoadMoreResult result = await ViewModel.LoadMoreMessagesAsync();
+                CancellationToken token = _chatLoadCts?.Token ?? CancellationToken.None;
+                ChatTimelineLoadMoreResult result = await ViewModel.LoadMoreMessagesAsync(token);
                 WriteTimelineDiagnostics(
                     "load-more-result",
                     "prepended=" + (result?.PrependedCount ?? 0) +
@@ -1347,6 +1353,10 @@ private readonly IStringResources _strings;
                 {
                     Debug.WriteLine($"[ChatDetailView] Reached start of history for {_activeChat.JID}");
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                WriteTimelineDiagnostics("load-more-cancelled", null);
             }
             catch (Exception ex)
             {
@@ -2128,7 +2138,16 @@ private readonly IStringResources _strings;
                 List<ChatMessage> messages;
                 try
                 {
-                    messages = await MessagesFacade.LoadMessagesForChatAsync(requestedJid);
+                    messages = await MessagesFacade.LoadMessagesForChatAsync(requestedJid, token);
+                }
+                catch (OperationCanceledException)
+                {
+                    WriteChatOpenDiagnostics(
+                        "aborted",
+                        requestedJid,
+                        "stage=during-load; reason=cancelled");
+                    ViewModel.EndLoadingMessages();
+                    return;
                 }
                 catch (Exception ex)
                 {
@@ -2975,8 +2994,9 @@ private readonly IStringResources _strings;
             try
             {
                 bool stickToBottom = IsFollowingTimelineEnd();
+                CancellationToken token = _chatLoadCts?.Token ?? CancellationToken.None;
                 List<ChatMessage> serviceMessages = await MessagesFacade
-                    .LoadRecentMessagesForSyncAsync(requestedJid)
+                    .LoadRecentMessagesForSyncAsync(requestedJid, token)
                     .ConfigureAwait(false);
                 if (_activeChat == null ||
                     !string.Equals(Jids.PeekCanonicalJid(_activeChat.JID), requestedJid, StringComparison.OrdinalIgnoreCase) ||
@@ -3035,6 +3055,9 @@ private readonly IStringResources _strings;
                         Debug.WriteLine("[ChatDetailView] Timeline merge failed: " + ex.Message);
                     }
                 });
+            }
+            catch (OperationCanceledException)
+            {
             }
             catch (Exception ex)
             {
@@ -3272,7 +3295,16 @@ private readonly IStringResources _strings;
             ChatMessageViewModel target = ViewModel.FindMessageById(quotedMessageId);
             if (target == null)
             {
-                target = await ViewModel.NavigateToQuotedMessageAsync(quotedMessageId).ConfigureAwait(true);
+                CancellationToken token = _chatLoadCts?.Token ?? CancellationToken.None;
+                try
+                {
+                    target = await ViewModel.NavigateToQuotedMessageAsync(quotedMessageId, cancellationToken: token)
+                        .ConfigureAwait(true);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
                 if (target != null && _activeChat != null)
                 {
                     bool isGroup = _activeChat.IsGroup ||

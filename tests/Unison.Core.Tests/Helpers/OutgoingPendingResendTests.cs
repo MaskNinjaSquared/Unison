@@ -116,6 +116,7 @@ namespace Unison.Core.Tests.Helpers
                 Task.FromResult<IReadOnlyList<PendingOutgoingText>>(Pending);
 
             public Task InitializeAsync() => Task.CompletedTask;
+            public void InterruptOpenReads() { }
             public Task UpsertManyAsync(IReadOnlyList<HistoryMessage> rows) => Task.CompletedTask;
             public Task<HistoryWriteBatchResult> PersistWriteBatchAsync(HistoryMessageWriteBatch batch) =>
                 Task.FromResult(new HistoryWriteBatchResult());

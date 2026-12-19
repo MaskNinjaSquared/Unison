@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Windows.Input;
 using Unison.Core.ViewModels;
+using Unison.Uwp.Helpers;
 using Unison.Uwp.UI.Controls;
 using Windows.UI;
 using Windows.UI.Xaml;
@@ -10,8 +11,8 @@ using Windows.UI.Xaml.Media;
 namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
 {
     /// <summary>
-    /// Legacy info pane. Same body as <c>ChatDetailInfoControl</c>; the bottom bar uses the
-    /// legacy accent, with circled icons centered and more on the right.
+    /// Legacy info pane. Same body as <c>ChatDetailInfoControl</c>; the bottom bar is a real
+    /// CommandBar in the legacy accent so overflow (…) can show commands that do not fit.
     /// </summary>
     public sealed partial class LegacyChatDetailInfoControl : UserControl
     {
@@ -34,7 +35,6 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
         private bool _isLoaded;
         private ChatDetailUserInfoControl _userInfoHost;
         private ChatDetailGroupInfoControl _groupInfoHost;
-        private bool _captionsOpen;
 
         public LegacyChatDetailInfoControl()
         {
@@ -187,14 +187,14 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
                 bool canAdd = vm.CanAddToAddressBook;
                 AddContactButton.Visibility = canAdd ? Visibility.Visible : Visibility.Collapsed;
                 AddContactButton.IsEnabled = canAdd && vm.AddContactCommand?.CanExecute(null) == true;
+                AddContactButton.Label = BarLabel("ChatDetailInfo_AddContactAppBarLabel.Text", "Add contact");
             }
 
             if (ChatPinButton != null)
             {
-                if (ChatPinCaption != null)
-                {
-                    ChatPinCaption.Text = vm.IsChatPinned ? "unpin chat" : "pin chat";
-                }
+                ChatPinButton.Label = vm.IsChatPinned
+                    ? BarLabel("ChatDetailInfo_UnpinChatAppBarLabel.Text", "Unpin chat")
+                    : BarLabel("ChatDetailInfo_PinChatAppBarLabel.Text", "Pin chat");
 
                 ChatPinButton.IsEnabled = vm.PinChatCommand?.CanExecute(null) == true;
             }
@@ -204,11 +204,9 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             if (PinButton != null)
             {
                 PinButton.Visibility = liveTiles ? Visibility.Visible : Visibility.Collapsed;
-                if (PinCaption != null)
-                {
-                    PinCaption.Text = vm.IsWidgetPinned ? "unpin from start" : "pin to start";
-                    PinCaption.Visibility = PinButton.Visibility;
-                }
+                PinButton.Label = vm.IsWidgetPinned
+                    ? BarLabel("ChatDetailInfo_UnpinAppBarLabel.Text", "Unpin from Start")
+                    : BarLabel("ChatDetailInfo_PinAppBarLabel.Text", "Pin to Start");
 
                 PinButton.IsEnabled = liveTiles && vm.PinToStartCommand?.CanExecute(null) == true;
             }
@@ -219,6 +217,7 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
                     ? Visibility.Visible
                     : Visibility.Collapsed;
                 LeaveGroupButton.IsEnabled = vm.LeaveGroupCommand?.CanExecute(null) == true;
+                LeaveGroupButton.Label = BarLabel("ChatDetailInfo_LeaveGroupBar.Text", "Leave group");
             }
 
             if (BlockContactButton != null)
@@ -227,6 +226,7 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
                     ? Visibility.Visible
                     : Visibility.Collapsed;
                 BlockContactButton.IsEnabled = vm.BlockContactCommand?.CanExecute(null) == true;
+                BlockContactButton.Label = BarLabel("ChatDetailInfo_BlockContactBar.Text", "Block contact");
                 string blockTip = string.IsNullOrWhiteSpace(vm.BlockContactLabel)
                     ? "Block contact"
                     : vm.BlockContactLabel;
@@ -238,48 +238,19 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
                 DeleteChatButton.Visibility = vm.DeleteChatCommand?.CanExecute(null) == true
                     ? Visibility.Visible
                     : Visibility.Collapsed;
+                DeleteChatButton.Label = BarLabel("ChatDetailInfo_DeleteChatBar.Text", "Delete chat");
             }
-
-            ApplyCaptions();
         }
 
-        private void MoreButton_Click(object sender, RoutedEventArgs e)
+        private void InfoCommandBar_Loaded(object sender, RoutedEventArgs e)
         {
-            _captionsOpen = !_captionsOpen;
-            ApplyCaptions();
+            LegacyCommandBarLayout.CenterPrimaryCommands(sender as CommandBar);
         }
 
-        private void ApplyCaptions()
+        private static string BarLabel(string key, string fallback)
         {
-            if (CaptionRow != null)
-            {
-                CaptionRow.Visibility = _captionsOpen ? Visibility.Visible : Visibility.Collapsed;
-            }
-
-            if (!_captionsOpen)
-            {
-                return;
-            }
-
-            if (AddContactCaption != null && AddContactButton != null)
-            {
-                AddContactCaption.Visibility = AddContactButton.Visibility;
-            }
-
-            if (LeaveGroupCaption != null && LeaveGroupButton != null)
-            {
-                LeaveGroupCaption.Visibility = LeaveGroupButton.Visibility;
-            }
-
-            if (BlockContactCaption != null && BlockContactButton != null)
-            {
-                BlockContactCaption.Visibility = BlockContactButton.Visibility;
-            }
-
-            if (DeleteCaption != null && DeleteChatButton != null)
-            {
-                DeleteCaption.Visibility = DeleteChatButton.Visibility;
-            }
+            string value = LocalizedStrings.Get(key, fallback);
+            return string.IsNullOrEmpty(value) ? fallback : value.Replace('\n', ' ');
         }
 
         private void CloseButton_Click(object sender, RoutedEventArgs e)

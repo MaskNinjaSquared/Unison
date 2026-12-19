@@ -43,9 +43,9 @@ namespace Unison.Persistence
                     return;
                 }
 
-                SQLitePCL.Batteries.Init();
                 string dbPath = UnisonDatabase.PathIn(_paths);
-                _connection = new SQLiteAsyncConnection(dbPath);
+                _connection = UnisonDatabase.OpenWriter(dbPath);
+                await UnisonDatabase.PrepareWriterAsync(_connection).ConfigureAwait(false);
                 await _connection.CreateTableAsync<HistoryMigrationRow>().ConfigureAwait(false);
                 await EnsureDefaultRowAsync().ConfigureAwait(false);
                 _initialized = true;

@@ -48,9 +48,34 @@ namespace Unison.Persistence
         private readonly SemaphoreSlim _writeLock = new SemaphoreSlim(1, 1);
 
         private SQLiteAsyncConnection _connection;
+        private SQLiteAsyncConnection _reader;
         private bool _initialized;
 
+        private SQLiteAsyncConnection Reader => _reader ?? _connection;
+
         public int SchemaVersion => CurrentSchemaVersion;
+
+        public void InterruptOpenReads()
+        {
+            SQLiteAsyncConnection reader = _reader;
+            if (reader == null)
+            {
+                return;
+            }
+
+            try
+            {
+                SQLiteConnectionWithLock conn = reader.GetConnection();
+                if (conn?.Handle != null)
+                {
+                    SQLitePCL.raw.sqlite3_interrupt(conn.Handle);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[HistoryMessageStore] InterruptOpenReads: " + ex.Message);
+            }
+        }
 
         public event EventHandler<HistoryMessageChunkEventArgs> ChunkPersisted;
 
@@ -69,9 +94,9 @@ namespace Unison.Persistence
                     return;
                 }
 
-                SQLitePCL.Batteries.Init();
                 string dbPath = UnisonDatabase.PathIn(_paths);
-                _connection = new SQLiteAsyncConnection(dbPath);
+                _connection = UnisonDatabase.OpenWriter(dbPath);
+                await UnisonDatabase.PrepareWriterAsync(_connection).ConfigureAwait(false);
                 await _connection.CreateTableAsync<HistoryMessageRow>().ConfigureAwait(false);
                 await _connection.CreateTableAsync<HistoryMessageReactionRow>().ConfigureAwait(false);
                 await _connection.CreateTableAsync<HistoryPendingEditRow>().ConfigureAwait(false);
@@ -85,6 +110,8 @@ namespace Unison.Persistence
                 await DropLegacyThumbnailColumnAsync().ConfigureAwait(false);
                 await EnsureIndexesAsync().ConfigureAwait(false);
                 await StaleOutgoingSweep.EnsureRanAsync(_connection).ConfigureAwait(false);
+                _reader = UnisonDatabase.OpenReader(dbPath);
+                await UnisonDatabase.PrepareReaderAsync(_reader).ConfigureAwait(false);
                 _initialized = true;
                 Debug.WriteLine("[HistoryMessageStore] Initialized schema=" + CurrentSchemaVersion + " at " + dbPath);
             }
@@ -160,7 +187,7 @@ namespace Unison.Persistence
             }
 
             await EnsureInitializedAsync().ConfigureAwait(false);
-            HistoryMessageRow row = await _connection.FindAsync<HistoryMessageRow>(
+            HistoryMessageRow row = await Reader.FindAsync<HistoryMessageRow>(
                     HistoryMessageRow.MakeId(key, messageId.Trim()))
                 .ConfigureAwait(false);
             HistoryMessage model = ToModel(row);
@@ -183,7 +210,7 @@ namespace Unison.Persistence
             }
 
             await EnsureInitializedAsync().ConfigureAwait(false);
-            MessageSecretRow row = await _connection.FindAsync<MessageSecretRow>(messageId.Trim())
+            MessageSecretRow row = await Reader.FindAsync<MessageSecretRow>(messageId.Trim())
                 .ConfigureAwait(false);
             return row?.Secret;
         }
@@ -314,7 +341,7 @@ namespace Unison.Persistence
             {
                 DateTime before = HistorySqlCursor.ForQuery(beforeUtc.Value);
                 string beforeId = beforeMessageId ?? string.Empty;
-                rows = await _connection.QueryAsync<HistoryMessageRow>(
+                rows = await Reader.QueryAsync<HistoryMessageRow>(
                     TimelineSelectSql +
                     "WHERE ChatJid = ? AND (TimestampUtc < ? OR (TimestampUtc = ? AND MessageId < ?)) " +
                     "ORDER BY TimestampUtc DESC, MessageId DESC LIMIT ?",
@@ -322,7 +349,7 @@ namespace Unison.Persistence
             }
             else
             {
-                rows = await _connection.QueryAsync<HistoryMessageRow>(
+                rows = await Reader.QueryAsync<HistoryMessageRow>(
                     TimelineSelectSql +
                     "WHERE ChatJid = ? ORDER BY TimestampUtc DESC, MessageId DESC LIMIT ?",
                     key, take).ConfigureAwait(false);
@@ -391,7 +418,7 @@ namespace Unison.Persistence
             args.Add(take);
 
             List<HistoryMessageRow> rows =
-                await _connection.QueryAsync<HistoryMessageRow>(sql.ToString(), args.ToArray())
+                await Reader.QueryAsync<HistoryMessageRow>(sql.ToString(), args.ToArray())
                     .ConfigureAwait(false);
 
             rows.Reverse();
@@ -570,7 +597,7 @@ namespace Unison.Persistence
 
                 sql.Append(") ORDER BY TimestampUtc ASC");
                 List<HistoryMessageReactionRow> batch =
-                    await _connection.QueryAsync<HistoryMessageReactionRow>(sql.ToString(), args.ToArray())
+                    await Reader.QueryAsync<HistoryMessageReactionRow>(sql.ToString(), args.ToArray())
                         .ConfigureAwait(false);
                 if (batch != null && batch.Count > 0)
                 {
@@ -718,7 +745,7 @@ namespace Unison.Persistence
             args.Add(take);
 
             List<HistoryMessageRow> rows =
-                await _connection.QueryAsync<HistoryMessageRow>(sql.ToString(), args.ToArray())
+                await Reader.QueryAsync<HistoryMessageRow>(sql.ToString(), args.ToArray())
                     .ConfigureAwait(false);
 
             // PN / LID twins can hold the same id; keep the first (newest) copy.
@@ -759,7 +786,7 @@ namespace Unison.Persistence
 
             // Partial-column read into the public row entity (private row types lose their setters under .NET Native).
             List<HistoryMessageRow> rows =
-                await _connection.QueryAsync<HistoryMessageRow>(sql.ToString(), args.ToArray())
+                await Reader.QueryAsync<HistoryMessageRow>(sql.ToString(), args.ToArray())
                     .ConfigureAwait(false);
 
             // Newest first, so a later row for the same day is an older one and replaces the marker.
@@ -849,7 +876,7 @@ namespace Unison.Persistence
             args.Add((int)MessageSendState.Failed);
 
             List<HistoryMessageRow> rows =
-                await _connection.QueryAsync<HistoryMessageRow>(sql.ToString(), args.ToArray())
+                await Reader.QueryAsync<HistoryMessageRow>(sql.ToString(), args.ToArray())
                     .ConfigureAwait(false);
 
             var candidates = new List<HistoryMessage>(rows.Count);
@@ -882,7 +909,7 @@ namespace Unison.Persistence
             int voice = (int)ChatPreviewKind.Voice;
             int document = (int)ChatPreviewKind.Document;
 
-            List<HistoryMessageRow> rows = await _connection.QueryAsync<HistoryMessageRow>(
+            List<HistoryMessageRow> rows = await Reader.QueryAsync<HistoryMessageRow>(
                     TimelineSelectSql +
                     "WHERE ChatJid = ? AND Kind IN (?, ?, ?, ?) " +
                     "ORDER BY TimestampUtc DESC LIMIT ?",
@@ -912,7 +939,7 @@ namespace Unison.Persistence
             var list = new List<HistoryMessage>(keys.Count);
             for (int i = 0; i < keys.Count; i++)
             {
-                List<HistoryMessageRow> rows = await _connection.QueryAsync<HistoryMessageRow>(
+                List<HistoryMessageRow> rows = await Reader.QueryAsync<HistoryMessageRow>(
                         TimelineSelectSql +
                         "WHERE ChatJid = ? AND IsRevoked = 0 AND TimestampUtc IS NOT NULL " +
                         "ORDER BY TimestampUtc DESC, MessageId DESC LIMIT 1",
@@ -938,10 +965,10 @@ namespace Unison.Persistence
             await EnsureInitializedAsync().ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(syncId))
             {
-                return await _connection.Table<HistoryMessageRow>().CountAsync().ConfigureAwait(false);
+                return await Reader.Table<HistoryMessageRow>().CountAsync().ConfigureAwait(false);
             }
 
-            return await _connection.Table<HistoryMessageRow>()
+            return await Reader.Table<HistoryMessageRow>()
                 .Where(r => r.SyncId == syncId)
                 .CountAsync()
                 .ConfigureAwait(false);
@@ -1673,7 +1700,7 @@ namespace Unison.Persistence
         public async Task<IReadOnlyList<CachedMediaEntry>> ListCachedMediaAsync()
         {
             await InitializeAsync().ConfigureAwait(false);
-            List<HistoryMessageRow> rows = await _connection.QueryAsync<HistoryMessageRow>(
+            List<HistoryMessageRow> rows = await Reader.QueryAsync<HistoryMessageRow>(
                 "SELECT ChatJid, MessageId, MediaLocalUri, MediaPosterUri FROM history_message " +
                 "WHERE IFNULL(flag_deleted, 0) = 0 AND (" +
                 "(MediaLocalUri IS NOT NULL AND MediaLocalUri != '') OR " +
@@ -1896,7 +1923,7 @@ namespace Unison.Persistence
             await EnsureInitializedAsync().ConfigureAwait(false);
             try
             {
-                List<HistoryMessageRow> rows = await _connection.QueryAsync<HistoryMessageRow>(
+                List<HistoryMessageRow> rows = await Reader.QueryAsync<HistoryMessageRow>(
                     "SELECT ChatJid, MessageId, Body, TimestampUtc, MentionedJids, " +
                     "QuotedMessageId, QuotedParticipantJid, QuotedBody, IsForwarded " +
                     "FROM history_message " +

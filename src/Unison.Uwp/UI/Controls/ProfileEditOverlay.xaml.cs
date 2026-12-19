@@ -14,6 +14,7 @@ namespace Unison.Uwp.UI.Controls
         public ProfileEditOverlay()
         {
             InitializeComponent();
+            Loaded += ProfileEditOverlay_Loaded;
         }
 
         public static readonly DependencyProperty IsLegacyChromeProperty =
@@ -21,13 +22,42 @@ namespace Unison.Uwp.UI.Controls
                 nameof(IsLegacyChrome),
                 typeof(bool),
                 typeof(ProfileEditOverlay),
-                new PropertyMetadata(false));
+                new PropertyMetadata(false, OnIsLegacyChromeChanged));
 
         /// <summary>True shows Legacy CommandBar; false shows the round FAB.</summary>
         public bool IsLegacyChrome
         {
             get => (bool)GetValue(IsLegacyChromeProperty);
             set => SetValue(IsLegacyChromeProperty, value);
+        }
+
+        private static void OnIsLegacyChromeChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            ((ProfileEditOverlay)d).ApplyLegacyTextBoxStyle();
+        }
+
+        private void ProfileEditOverlay_Loaded(object sender, RoutedEventArgs e)
+        {
+            ApplyLegacyTextBoxStyle();
+        }
+
+        /// <summary>
+        /// Legacy name/about uses the same square white/black box as the other Metro fields.
+        /// The search style is not reused — it paints a glyph and a 32px strip.
+        /// </summary>
+        private void ApplyLegacyTextBoxStyle()
+        {
+            if (!IsLegacyChrome || ProfileEditTextBox == null)
+            {
+                return;
+            }
+
+            object resource;
+            if (Application.Current.Resources.TryGetValue("LegacyFormTextBoxStyle", out resource) &&
+                resource is Style style)
+            {
+                ProfileEditTextBox.Style = style;
+            }
         }
 
         private void ProfileEmojiPanel_GlyphPicked(object sender, string glyph)

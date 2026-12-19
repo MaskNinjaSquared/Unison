@@ -696,10 +696,20 @@ namespace Unison.Core.ViewModels
             try
             {
                 await _chatService
-                    .ReconcileChatPreviewsFromSqliteAsync(jids, full ? "list-full" : "list-chunk")
+                    .ReconcileChatPreviewsFromSqliteAsync(
+                        jids,
+                        full ? "list-full" : "list-chunk",
+                        token)
                     .ConfigureAwait(false);
                 TraceListLifecycle(
                     "preview-reconcile-exit",
+                    BuildListSnapshot("full=" + full),
+                    flush: full);
+            }
+            catch (OperationCanceledException)
+            {
+                TraceListLifecycle(
+                    "preview-reconcile-cancelled",
                     BuildListSnapshot("full=" + full),
                     flush: full);
             }
@@ -813,6 +823,11 @@ namespace Unison.Core.ViewModels
                             slice = _previewHydrateQueue.GetRange(0, take);
                             _previewHydrateQueue.RemoveRange(0, take);
                         }
+                    }
+
+                    if (!_attached)
+                    {
+                        return;
                     }
 
                     if (slice == null)
@@ -937,7 +952,7 @@ namespace Unison.Core.ViewModels
 
         private void ApplyPreviewHydrateSlice(IReadOnlyList<HistoryChatPreview> rows, string yesterday)
         {
-            if (rows == null || rows.Count == 0 || _chatService == null)
+            if (!_attached || rows == null || rows.Count == 0 || _chatService == null)
             {
                 return;
             }

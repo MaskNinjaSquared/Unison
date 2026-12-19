@@ -35,6 +35,7 @@ namespace Unison.Core.ViewModels
         /// </summary>
         public async Task UninitializeAsync()
         {
+            CancelSearchWork();
             StopPresenceWatch();
             await CancelRecordingCoreAsync();
             _participants.ParticipantAvatarChanged -= OnParticipantAvatarChanged;

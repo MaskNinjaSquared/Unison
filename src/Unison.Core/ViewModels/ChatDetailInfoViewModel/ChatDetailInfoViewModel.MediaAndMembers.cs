@@ -373,8 +373,18 @@ namespace Unison.Core.ViewModels
                 do
                 {
                     _rebuildAgain = false;
-                    List<ChatMessage> loaded = await LoadMediaCandidatesAsync().ConfigureAwait(false);
-                    List<ChatMessage> linkLoaded = await LoadLinkCandidatesAsync().ConfigureAwait(false);
+                    CancellationToken token = EnsureMediaIndexToken();
+                    List<ChatMessage> loaded;
+                    List<ChatMessage> linkLoaded;
+                    try
+                    {
+                        loaded = await LoadMediaCandidatesAsync(token).ConfigureAwait(false);
+                        linkLoaded = await LoadLinkCandidatesAsync(token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return;
+                    }
 
                     var media = new List<ChatMessage>();
                     var files = new List<ChatMessage>();
@@ -472,7 +482,18 @@ namespace Unison.Core.ViewModels
             }
         }
 
-        private async Task<List<ChatMessage>> LoadMediaCandidatesAsync()
+        private CancellationToken EnsureMediaIndexToken()
+        {
+            if (_mediaIndexCts == null || _mediaIndexCts.IsCancellationRequested)
+            {
+                _mediaIndexCts?.Dispose();
+                _mediaIndexCts = new CancellationTokenSource();
+            }
+
+            return _mediaIndexCts.Token;
+        }
+
+        private async Task<List<ChatMessage>> LoadMediaCandidatesAsync(CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(_source.JID))
             {
@@ -483,8 +504,16 @@ namespace Unison.Core.ViewModels
             {
                 try
                 {
-                    return await _messages.LoadChatMediaIndexAsync(_source.JID, MediaIndexLimit).ConfigureAwait(false)
+                    return await _messages.LoadChatMediaIndexAsync(
+                            _source.JID,
+                            MediaIndexLimit,
+                            cancellationToken)
+                        .ConfigureAwait(false)
                            ?? new List<ChatMessage>();
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
                 }
                 catch (Exception ex)
                 {
@@ -510,7 +539,7 @@ namespace Unison.Core.ViewModels
             return new List<ChatMessage>();
         }
 
-        private async Task<List<ChatMessage>> LoadLinkCandidatesAsync()
+        private async Task<List<ChatMessage>> LoadLinkCandidatesAsync(CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(_source.JID) || _messages == null)
             {
@@ -519,8 +548,16 @@ namespace Unison.Core.ViewModels
 
             try
             {
-                return await _messages.LoadChatLinkIndexAsync(_source.JID, MediaIndexLimit).ConfigureAwait(false)
+                return await _messages.LoadChatLinkIndexAsync(
+                        _source.JID,
+                        MediaIndexLimit,
+                        cancellationToken)
+                    .ConfigureAwait(false)
                        ?? new List<ChatMessage>();
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch (Exception ex)
             {

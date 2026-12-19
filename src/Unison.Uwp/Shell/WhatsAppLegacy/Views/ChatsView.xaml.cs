@@ -21,6 +21,7 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
         private ShellViewModel _shell;
         private bool _hooked;
         private bool _openingDeepLink;
+        private bool _deepLinkRetryRequested;
 
         public event EventHandler MenuClicked;
 
@@ -134,8 +135,15 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
 
         private async Task TryOpenPendingDeepLinkAsync()
         {
-            if (_shell == null || _openingDeepLink)
+            if (_shell == null)
             {
+                return;
+            }
+
+            if (_openingDeepLink)
+            {
+                // Re-signal (chats loaded, another toast) while waiting: run again afterwards.
+                _deepLinkRetryRequested = true;
                 return;
             }
 
@@ -146,23 +154,16 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             }
 
             _openingDeepLink = true;
+            _deepLinkRetryRequested = false;
             try
             {
-                jid = _shell.PendingOpenChatJid;
-                if (string.IsNullOrWhiteSpace(jid))
-                {
-                    return;
-                }
-
-                ChatItem chat = await ChatListDeepLinkWait.WaitForChatAsync(
+                ChatItem chat = await ChatDeepLinkResolve.ResolveAsync(
+                    _shell,
                     j => ChatListPart?.FindChatByJid(j),
-                    ChatListPart?.ViewModel,
-                    jid,
-                    TimeSpan.FromSeconds(5));
+                    jid);
 
-                if (chat == null)
+                if (chat == null || !ChatDeepLinkResolve.IsStillPending(_shell, jid))
                 {
-                    Debug.WriteLine("[LegacyChats] Deep-link chat not found yet: " + jid);
                     // OpenDetailAsync never runs — release list hold here.
                     _shell?.ReleaseDeepLinkListHold("deep-link-not-found");
                     return;
@@ -176,11 +177,16 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             catch (Exception ex)
             {
                 Debug.WriteLine("[LegacyChats] Deep-link open failed: " + ex);
+                ChatDeepLinkResolve.Write("deep-link-failed", jid, "error=" + ex.GetType().Name);
                 _shell?.ReleaseDeepLinkListHold("deep-link-failed");
             }
             finally
             {
                 _openingDeepLink = false;
+                if (_deepLinkRetryRequested && !string.IsNullOrWhiteSpace(_shell?.PendingOpenChatJid))
+                {
+                    _ = TryOpenPendingDeepLinkAsync();
+                }
             }
         }
 
@@ -190,6 +196,9 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             {
                 return;
             }
+
+            // A tap supersedes a toast chat still waiting for the catalogue.
+            _shell?.ClearPendingOpenChatJid();
 
             ChatOpenRequested?.Invoke(this, e);
         }

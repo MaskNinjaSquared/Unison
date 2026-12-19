@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Unison.Core.Helpers;
 using Unison.Core.Models;
@@ -45,14 +46,18 @@ namespace Unison.Core.Contracts.WhatsApp
         /// <summary>
         /// Loads messages for an open chat: SQLite <c>history_message</c> plus live RAM overlay.
         /// </summary>
-        Task<System.Collections.Generic.List<ChatMessage>> LoadMessagesForChatAsync(string jid);
+        Task<System.Collections.Generic.List<ChatMessage>> LoadMessagesForChatAsync(
+            string jid,
+            CancellationToken cancellationToken = default);
 
         /// <summary>
         /// Lightweight reload for <see cref="ChatMessagesChanged"/>: live RAM plus a small SQLite
         /// tail (no pinned/pending extras). Prefer this over <see cref="LoadMessagesForChatAsync"/>
         /// once the chat is already open.
         /// </summary>
-        Task<System.Collections.Generic.List<ChatMessage>> LoadRecentMessagesForSyncAsync(string jid);
+        Task<System.Collections.Generic.List<ChatMessage>> LoadRecentMessagesForSyncAsync(
+            string jid,
+            CancellationToken cancellationToken = default);
 
         /// <summary>
         /// Older page from SQLite <c>history_message</c> (then prefer <see cref="EnsureHistoryOnDemandAsync"/>).
@@ -61,29 +66,43 @@ namespace Unison.Core.Contracts.WhatsApp
         Task<System.Collections.Generic.List<ChatMessage>> LoadMoreMessagesAsync(
             string jid,
             DateTime? beforeUtc = null,
-            string beforeMessageId = null);
+            string beforeMessageId = null,
+            CancellationToken cancellationToken = default);
 
         /// <summary>
         /// Media + document rows for the chat-info Media / Files panes, newest first: SQLite
         /// <c>history_message</c> media rows merged with the live/JSON cache. Timeline paging is
         /// separate — this never seeds the timeline cache nor asks the phone for history.
         /// </summary>
-        Task<System.Collections.Generic.List<ChatMessage>> LoadChatMediaIndexAsync(string jid, int limit = 400);
+        Task<System.Collections.Generic.List<ChatMessage>> LoadChatMediaIndexAsync(
+            string jid,
+            int limit = 400,
+            CancellationToken cancellationToken = default);
 
         /// <summary>Messages whose body/caption contain a hyperlink (chat-info Links pivot).</summary>
-        Task<System.Collections.Generic.List<ChatMessage>> LoadChatLinkIndexAsync(string jid, int limit = 400);
+        Task<System.Collections.Generic.List<ChatMessage>> LoadChatLinkIndexAsync(
+            string jid,
+            int limit = 400,
+            CancellationToken cancellationToken = default);
 
         /// <summary>
         /// In-chat search over stored message bodies (every PN / LID / canonical key of the chat),
         /// newest first. Blank query → empty. Hits carry no reaction state.
         /// </summary>
-        Task<IReadOnlyList<ChatMessage>> SearchMessagesInChatAsync(string jid, string query, int limit = 200);
+        Task<IReadOnlyList<ChatMessage>> SearchMessagesInChatAsync(
+            string jid,
+            string query,
+            int limit = 200,
+            CancellationToken cancellationToken = default);
 
         /// <summary>
         /// First stored message of each local calendar day in the chat (newest day first) —
         /// feeds "jump to day".
         /// </summary>
-        Task<IReadOnlyList<ChatMessageDayMarker>> ListMessageDaysAsync(string jid, int limit = 400);
+        Task<IReadOnlyList<ChatMessageDayMarker>> ListMessageDaysAsync(
+            string jid,
+            int limit = 400,
+            CancellationToken cancellationToken = default);
 
         /// <summary>True when the row belongs on the chat-info Media pivot (not stickers).</summary>
         bool IsChatInfoMedia(ChatMessage message);

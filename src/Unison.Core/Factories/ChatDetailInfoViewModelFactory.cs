@@ -26,6 +26,7 @@ namespace Unison.Core.Factories
         private readonly IUriLauncher _uriLauncher;
         private readonly ISystemInfoProvider _systemInfo;
         private readonly ICallService _calls;
+        private readonly ICallLogService _callLog;
         private readonly ParticipantResolutionContext _participants;
 
         public ChatDetailInfoViewModelFactory(
@@ -45,7 +46,8 @@ namespace Unison.Core.Factories
             IDialogService dialogs = null,
             IUriLauncher uriLauncher = null,
             ISystemInfoProvider systemInfo = null,
-            ICallService calls = null)
+            ICallService calls = null,
+            ICallLogService callLog = null)
         {
             _shortcutService = shortcutService;
             _chatStore = chatStore;
@@ -63,6 +65,7 @@ namespace Unison.Core.Factories
             _uriLauncher = uriLauncher;
             _systemInfo = systemInfo;
             _calls = calls;
+            _callLog = callLog;
             _participants = new ParticipantResolutionContext(jids, contacts, chatState, personStore);
         }
 
@@ -138,7 +141,8 @@ namespace Unison.Core.Factories
                 _chatState,
                 _systemInfo,
                 isChannel,
-                _calls);
+                _calls,
+                _callLog);
         }
     }
 }

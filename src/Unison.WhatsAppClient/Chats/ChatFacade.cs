@@ -1716,12 +1716,14 @@ namespace Unison.WhatsAppClient.Chats
 
         public Task ReconcileChatPreviewsFromSqliteAsync(
             IReadOnlyList<string> chatJids = null,
-            string reason = null)
+            string reason = null,
+            CancellationToken cancellationToken = default)
         {
             return ReconcileChatPreviewsFromSqliteCoreAsync(
                 chatJids,
                 reason,
-                forceFull: false);
+                forceFull: false,
+                cancellationToken);
         }
 
         /// <summary>
@@ -1732,12 +1734,23 @@ namespace Unison.WhatsAppClient.Chats
         private async Task ReconcileChatPreviewsFromSqliteCoreAsync(
             IReadOnlyList<string> chatJids,
             string reason,
-            bool forceFull)
+            bool forceFull,
+            CancellationToken cancellationToken = default)
         {
             bool isFull = chatJids == null || chatJids.Count == 0;
             if (!isFull)
             {
-                await ApplySqlitePreviewReconcileAsync(chatJids, reason).ConfigureAwait(false);
+                await ApplySqlitePreviewReconcileAsync(chatJids, reason, cancellationToken)
+                    .ConfigureAwait(false);
+                return;
+            }
+
+            // A cancellable list walk must not join (or be joined as) the background
+            // full pass: leaving the list would otherwise abort post-replay tips.
+            if (cancellationToken.CanBeCanceled)
+            {
+                await ApplySqlitePreviewReconcileAsync(null, reason, cancellationToken)
+                    .ConfigureAwait(false);
                 return;
             }
 
@@ -1795,7 +1808,8 @@ namespace Unison.WhatsAppClient.Chats
         {
             try
             {
-                await ApplySqlitePreviewReconcileAsync(null, reason).ConfigureAwait(false);
+                await ApplySqlitePreviewReconcileAsync(null, reason, CancellationToken.None)
+                    .ConfigureAwait(false);
             }
             finally
             {
@@ -1809,9 +1823,11 @@ namespace Unison.WhatsAppClient.Chats
 
         private async Task ApplySqlitePreviewReconcileAsync(
             IReadOnlyList<string> chatJids,
-            string reason)
+            string reason,
+            CancellationToken cancellationToken = default)
         {
-            int updated = await _sqlitePreviews.ReconcileAsync(chatJids, reason).ConfigureAwait(false);
+            int updated = await _sqlitePreviews.ReconcileAsync(chatJids, reason, cancellationToken)
+                .ConfigureAwait(false);
             if (updated <= 0)
             {
                 return;

@@ -362,4 +362,33 @@
       WhatsApp first — this override makes list + sticker-box search use WP8 chrome.
     -->
     <Style x:Key="ChatListSearchTextBoxStyle" TargetType="TextBox" BasedOn="{StaticResource LegacySearchBoxStyle}"/>
+
+    <!-- WP8 form field: same square 2px white/black border as search, without the glyph. -->
+    <Style x:Key="LegacyFormTextBoxStyle" TargetType="TextBox">
+        <Setter Property="MinHeight" Value="32"/>
+        <Setter Property="Padding" Value="10,6,10,6"/>
+        <Setter Property="Foreground" Value="{ThemeResource WhatsAppTextHighBrush}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="{ThemeResource LegacySearchBorderBrush}"/>
+        <Setter Property="BorderThickness" Value="2"/>
+        <Setter Property="FontSize" Value="16"/>
+        <Setter Property="FontFamily" Value="{StaticResource MainFontLight}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TextBox">
+                    <Grid>
+                        <Border x:Name="Border"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"/>
+                        <ScrollViewer x:Name="ContentElement"
+                                      Margin="{TemplateBinding Padding}"
+                                      VerticalAlignment="Stretch"
+                                      HorizontalScrollMode="Disabled"
+                                      VerticalScrollMode="Auto"/>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
 </ResourceDictionary>

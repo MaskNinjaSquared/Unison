@@ -1,22 +1,30 @@
 // =============================================================================
 // ChatListDeepLinkWait
 //
-// Waits for a JID to appear in the chat list without a Task.Delay poll loop.
-// One CollectionChanged subscription + a single timeout Task.Delay.
+// Waits for a JID to appear without a Task.Delay poll loop: one CollectionChanged
+// subscription + a single timeout Task.Delay. Callers pass the chat catalogue
+// (IChatStateStore.Chats), never VisibleChats — while the list is held behind its
+// spinner VisibleChats does not move, so a toast chat that lands in the catalogue
+// would never be seen.
 // =============================================================================
 using System;
 using System.Collections.Specialized;
 using System.Threading.Tasks;
 using Unison.Core.Models;
-using Unison.Core.ViewModels;
 
-namespace Unison.Uwp.UI.Helpers
+namespace Unison.Core.Helpers
 {
-    internal static class ChatListDeepLinkWait
+    public static class ChatListDeepLinkWait
     {
+        /// <summary>First wait: after this the list hold is released so the spinner cannot stick.</summary>
+        public static readonly TimeSpan HoldTimeout = TimeSpan.FromSeconds(5);
+
+        /// <summary>Second wait (list already free): a first-sync on Mobile can take this long.</summary>
+        public static readonly TimeSpan LateTimeout = TimeSpan.FromSeconds(60);
+
         public static async Task<ChatItem> WaitForChatAsync(
             Func<string, ChatItem> findByJid,
-            ChatListViewModel listVm,
+            INotifyCollectionChanged catalogue,
             string jid,
             TimeSpan timeout)
         {
@@ -26,14 +34,9 @@ namespace Unison.Uwp.UI.Helpers
             }
 
             ChatItem hit = findByJid(jid);
-            if (hit != null)
+            if (hit != null || catalogue == null || timeout <= TimeSpan.Zero)
             {
                 return hit;
-            }
-
-            if (listVm?.VisibleChats == null)
-            {
-                return null;
             }
 
             var tcs = new TaskCompletionSource<ChatItem>(
@@ -48,7 +51,7 @@ namespace Unison.Uwp.UI.Helpers
                 }
             };
 
-            listVm.VisibleChats.CollectionChanged += onChanged;
+            catalogue.CollectionChanged += onChanged;
             try
             {
                 hit = findByJid(jid);
@@ -67,7 +70,7 @@ namespace Unison.Uwp.UI.Helpers
             }
             finally
             {
-                listVm.VisibleChats.CollectionChanged -= onChanged;
+                catalogue.CollectionChanged -= onChanged;
             }
         }
     }

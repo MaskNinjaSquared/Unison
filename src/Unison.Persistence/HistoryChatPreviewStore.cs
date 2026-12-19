@@ -30,7 +30,10 @@ namespace Unison.Persistence
         private readonly SemaphoreSlim _writeLock = new SemaphoreSlim(1, 1);
 
         private SQLiteAsyncConnection _connection;
+        private SQLiteAsyncConnection _reader;
         private bool _initialized;
+
+        private SQLiteAsyncConnection Reader => _reader ?? _connection;
 
         public int SchemaVersion => CurrentSchemaVersion;
 
@@ -51,9 +54,9 @@ namespace Unison.Persistence
                     return;
                 }
 
-                SQLitePCL.Batteries.Init();
                 string dbPath = UnisonDatabase.PathIn(_paths);
-                _connection = new SQLiteAsyncConnection(dbPath);
+                _connection = UnisonDatabase.OpenWriter(dbPath);
+                await UnisonDatabase.PrepareWriterAsync(_connection).ConfigureAwait(false);
                 await _connection.CreateTableAsync<HistoryChatPreviewRow>().ConfigureAwait(false);
                 await EnsureColumnAsync("LastMessageId", "TEXT").ConfigureAwait(false);
                 await EnsureColumnAsync("DeletedAtUtc", "DATETIME").ConfigureAwait(false);
@@ -69,6 +72,8 @@ namespace Unison.Persistence
                         (int)ChatStatus.Deleted)
                     .ConfigureAwait(false);
                 await StaleOutgoingSweep.EnsureRanAsync(_connection).ConfigureAwait(false);
+                _reader = UnisonDatabase.OpenReader(dbPath);
+                await UnisonDatabase.PrepareReaderAsync(_reader).ConfigureAwait(false);
                 _initialized = true;
                 Debug.WriteLine("[HistoryChatPreviewStore] Initialized at " + dbPath);
             }
@@ -641,12 +646,12 @@ namespace Unison.Persistence
             }
 
             await EnsureInitializedAsync().ConfigureAwait(false);
-            HistoryChatPreviewRow row = await _connection
+            HistoryChatPreviewRow row = await Reader
                 .FindAsync<HistoryChatPreviewRow>(jid)
                 .ConfigureAwait(false);
             if (row == null)
             {
-                row = await _connection.Table<HistoryChatPreviewRow>()
+                row = await Reader.Table<HistoryChatPreviewRow>()
                     .Where(r => r.LidJid == jid || r.PnJid == jid)
                     .FirstOrDefaultAsync()
                     .ConfigureAwait(false);
@@ -661,7 +666,7 @@ namespace Unison.Persistence
             List<HistoryChatPreviewRow> rows;
             if (string.IsNullOrWhiteSpace(syncId))
             {
-                rows = await _connection.Table<HistoryChatPreviewRow>()
+                rows = await Reader.Table<HistoryChatPreviewRow>()
                     .Where(r => r.Status != (int)ChatStatus.Deleted)
                     .OrderByDescending(r => r.LastMessageTimestampUtc)
                     .ToListAsync()
@@ -669,7 +674,7 @@ namespace Unison.Persistence
             }
             else
             {
-                rows = await _connection.Table<HistoryChatPreviewRow>()
+                rows = await Reader.Table<HistoryChatPreviewRow>()
                     .Where(r => r.SyncId == syncId && r.Status != (int)ChatStatus.Deleted)
                     .OrderByDescending(r => r.LastMessageTimestampUtc)
                     .ToListAsync()
@@ -690,13 +695,13 @@ namespace Unison.Persistence
             await EnsureInitializedAsync().ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(syncId))
             {
-                return await _connection.Table<HistoryChatPreviewRow>()
+                return await Reader.Table<HistoryChatPreviewRow>()
                     .Where(r => r.Status != (int)ChatStatus.Deleted)
                     .CountAsync()
                     .ConfigureAwait(false);
             }
 
-            return await _connection.Table<HistoryChatPreviewRow>()
+            return await Reader.Table<HistoryChatPreviewRow>()
                 .Where(r => r.SyncId == syncId && r.Status != (int)ChatStatus.Deleted)
                 .CountAsync()
                 .ConfigureAwait(false);

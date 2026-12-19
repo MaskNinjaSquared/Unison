@@ -26,6 +26,9 @@ namespace Unison.Uwp.Shell.Unison.Views
         private bool _splitterDragging;
         private bool _splitterHover;
         private bool _openingDeepLink;
+        private bool _deepLinkRetryRequested;
+        private bool _pageLoaded;
+        private string _listOpenInFlightJid;
         private double _dragStartX;
         private double _dragStartListWidth;
         private CoreCursor _previousCursor;
@@ -58,13 +61,10 @@ namespace Unison.Uwp.Shell.Unison.Views
 
         private void MaterializeChatDetail()
         {
-            if (_chatDetailMaterialized)
-            {
-                return;
-            }
-
-            _chatDetailMaterialized = true;
-            Bindings.Update();
+            DeferredXaml.Realize(
+                ref _chatDetailMaterialized,
+                ChatDetailPart == null && _chatDetailCache == null,
+                () => Bindings.Update());
         }
 
         private ChatDetailView EnsureChatDetail()
@@ -181,6 +181,7 @@ namespace Unison.Uwp.Shell.Unison.Views
 
         private void ChatsView_Loaded(object sender, RoutedEventArgs e)
         {
+            _pageLoaded = true;
             _ = TryOpenPendingDeepLinkAsync();
         }
 
@@ -258,8 +259,17 @@ namespace Unison.Uwp.Shell.Unison.Views
 
         private async Task TryOpenPendingDeepLinkAsync()
         {
-            if (_shell == null || _openingDeepLink)
+            // Only the page on screen consumes the JID: before Loaded the detail x:Load may not
+            // realize, and after OnNavigatedFrom the open would land off-screen.
+            if (_shell == null || !_hooked || !_pageLoaded)
             {
+                return;
+            }
+
+            if (_openingDeepLink)
+            {
+                // Re-signal (chats loaded, another toast) while waiting: run again afterwards.
+                _deepLinkRetryRequested = true;
                 return;
             }
 
@@ -270,46 +280,41 @@ namespace Unison.Uwp.Shell.Unison.Views
             }
 
             _openingDeepLink = true;
+            _deepLinkRetryRequested = false;
             try
             {
-                jid = _shell.PendingOpenChatJid;
-                if (string.IsNullOrWhiteSpace(jid))
+                ChatItem chat = await ChatDeepLinkResolve.ResolveAsync(
+                    _shell,
+                    j => ChatListPart?.FindChatByJid(j),
+                    jid);
+
+                if (chat == null || !_hooked || !ChatDeepLinkResolve.IsStillPending(_shell, jid))
                 {
                     return;
                 }
 
-                ChatItem chat = await ChatListDeepLinkWait.WaitForChatAsync(
-                    j => ChatListPart?.FindChatByJid(j),
-                    ChatListPart?.ViewModel,
-                    jid,
-                    TimeSpan.FromSeconds(5));
-
-                if (chat == null)
+                ChatOpenHostSequence.ShowConversationPane(_shell, chat, ApplyChatPaneState);
+                ChatDetailView detail = EnsureChatDetail();
+                if (detail == null)
                 {
-                    Debug.WriteLine("[ChatsView] Deep-link chat not found yet: " + jid);
+                    ChatDeepLinkResolve.Write("deep-link-no-detail", jid, "host=unison");
+                    _shell.ClearChat();
+                    ApplyChatPaneState();
                     return;
                 }
 
                 _shell.ClearPendingOpenChatJid();
                 ChatListPart?.HighlightChatQuiet(chat);
 
-                ChatDetailView detail = EnsureChatDetail();
-                if (detail == null)
-                {
-                    return;
-                }
-
                 await detail.PrepareActiveChatAsync(chat);
                 if (detail.HasActiveChat)
                 {
-                    _shell.SelectChat(chat);
-                    ApplyChatPaneState();
-                    _shell.ReportActiveChat(true);
                     await ChatOpenHostSequence.CompleteListTapOpenAsync(detail);
                     await TryApplyPendingShareAsync();
                 }
                 else
                 {
+                    ChatDeepLinkResolve.Write("deep-link-not-activated", jid, "host=unison");
                     _shell.ClearChat();
                     ApplyChatPaneState();
                 }
@@ -317,12 +322,17 @@ namespace Unison.Uwp.Shell.Unison.Views
             catch (Exception ex)
             {
                 Debug.WriteLine("[ChatsView] Deep-link open failed: " + ex);
+                ChatDeepLinkResolve.Write("deep-link-failed", jid, "error=" + ex.GetType().Name);
             }
             finally
             {
                 // Conversation first (or give-up): allow chat-list x:Load to materialize.
                 _shell?.ReleaseDeepLinkListHold("deep-link-detail-done");
                 _openingDeepLink = false;
+                if (_deepLinkRetryRequested && !string.IsNullOrWhiteSpace(_shell?.PendingOpenChatJid))
+                {
+                    _ = TryOpenPendingDeepLinkAsync();
+                }
             }
         }
 
@@ -347,12 +357,8 @@ namespace Unison.Uwp.Shell.Unison.Views
             ReconcileMinimalEmptyDetail();
 
             string pane = _shell.ChatPane;
-            if (string.Equals(pane, ShellViewModel.PaneWideBoth, StringComparison.Ordinal) ||
-                string.Equals(pane, ShellViewModel.PaneNarrowDetail, StringComparison.Ordinal))
-            {
-                EnsureChatDetail();
-            }
-
+            // Layout first: Creators Update may not instantiate x:Load while ChatDetailHost
+            // is still Collapsed from NarrowList.
             bool paneChanged = ChatPaneLayoutApply.ApplyIfChanged(
                 ref _appliedChatPane,
                 pane,
@@ -361,6 +367,13 @@ namespace Unison.Uwp.Shell.Unison.Views
                 ChatListPart,
                 ChatDetailHost,
                 PaneSplitter);
+
+            if (string.Equals(pane, ShellViewModel.PaneWideBoth, StringComparison.Ordinal) ||
+                string.Equals(pane, ShellViewModel.PaneNarrowDetail, StringComparison.Ordinal))
+            {
+                ChatDetailHost?.UpdateLayout();
+                EnsureChatDetail();
+            }
 
             ChatPaneWideBothChrome.AfterPaneApplied(
                 wideBoth: string.Equals(pane, ShellViewModel.PaneWideBoth, StringComparison.Ordinal),
@@ -642,50 +655,68 @@ namespace Unison.Uwp.Shell.Unison.Views
                 return;
             }
 
+            // A tap supersedes a toast chat still waiting for the catalogue.
+            _shell?.ClearPendingOpenChatJid();
+
+            ChatItem selected = e.SelectedChat;
+            if (!TryBeginListChatOpen(selected))
+            {
+                return;
+            }
+
             try
             {
+                // Capture before SelectChat: PendingChat becomes the tapped row, so a later
+                // IsSameActiveConversation would treat every tap as the already-open chat
+                // and skip Complete (messages never load).
+                bool alreadyOpen = IsSameActiveConversation(selected) &&
+                    ChatDetailOrNull?.HasActiveChat == true;
+
+                // Mobile Minimal: leave the list first. ChatDetailHost is Collapsed until
+                // NarrowDetail, so bind/HasActiveChat must not decide whether the pane switches.
+                ChatOpenHostSequence.ShowConversationPane(_shell, selected, ApplyChatPaneState);
+
                 ChatDetailView detail = EnsureChatDetail();
                 if (detail == null)
                 {
+                    ChatDeepLinkResolve.Write("list-tap-no-detail", selected.JID, "host=unison");
+                    _shell?.ClearChat();
+                    ApplyChatPaneState();
                     return;
                 }
 
-                ChatItem selected = e.SelectedChat;
-                if (IsSameActiveConversation(selected) && detail.HasActiveChat)
+                if (alreadyOpen)
                 {
-                    // Keep shell PendingChat on the live list instance; detail rebinds without reload.
                     await detail.PrepareActiveChatAsync(selected);
-                    _shell?.SelectChat(selected);
-                    _shell?.ReportActiveChat(true);
                     return;
                 }
 
                 await detail.PrepareActiveChatAsync(selected);
-                bool opened = detail.HasActiveChat && IsSameActiveConversation(selected);
-                if (opened)
+                if (detail.HasActiveChat && IsSameActiveConversation(selected))
                 {
-                    _shell?.SelectChat(selected);
-                    _shell?.ReportActiveChat(true);
-                    // SelectChat already flips ChatPane → PropertyChanged may Apply once;
-                    // call again only applies when pane string changed (skip duplicate layout).
-                    ApplyChatPaneState();
                     await ChatOpenHostSequence.CompleteListTapOpenAsync(detail);
                 }
                 else if (detail.HasActiveChat)
                 {
-                    // Open race/cancel while another (or same) chat remains visible — keep it.
                     TryRecoverListSelectionFromActiveChat();
                 }
                 else
                 {
-                    // Genuine failed open — leave empty, but try restoring list highlight by jid.
                     Debug.WriteLine("[ChatsView] Open chat did not activate UI for " + selected.JID);
+                    ChatDeepLinkResolve.Write(
+                        "list-tap-not-activated",
+                        selected.JID,
+                        "host=unison; pane=" + _shell?.ChatPane + "; detailActive=" + detail.HasActiveChat);
                     ChatListPart.HighlightChatQuiet(selected);
                 }
             }
             catch (Exception ex)
             {
                 Debug.WriteLine("[ChatsView] Failed to open chat: " + ex);
+                ChatDeepLinkResolve.Write(
+                    "list-tap-failed",
+                    selected.JID,
+                    "host=unison; error=" + ex.GetType().Name);
                 if (ChatDetailOrNull?.HasActiveChat == true)
                 {
                     TryRecoverListSelectionFromActiveChat();
@@ -706,6 +737,35 @@ namespace Unison.Uwp.Shell.Unison.Views
 
                 _shell?.ClearChat();
                 ApplyChatPaneState();
+            }
+            finally
+            {
+                EndListChatOpen(selected);
+            }
+        }
+
+        private bool TryBeginListChatOpen(ChatItem chat)
+        {
+            string jid = chat?.JID;
+            if (string.IsNullOrWhiteSpace(jid))
+            {
+                return false;
+            }
+
+            if (string.Equals(_listOpenInFlightJid, jid, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            _listOpenInFlightJid = jid;
+            return true;
+        }
+
+        private void EndListChatOpen(ChatItem chat)
+        {
+            if (string.Equals(_listOpenInFlightJid, chat?.JID, StringComparison.OrdinalIgnoreCase))
+            {
+                _listOpenInFlightJid = null;
             }
         }
 

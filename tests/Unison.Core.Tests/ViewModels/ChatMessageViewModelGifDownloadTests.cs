@@ -151,13 +151,13 @@ namespace Unison.Core.Tests.ViewModels
             }
 
             public Task SubscribeToPresenceAsync(string jid) => throw new NotImplementedException();
-            public Task<List<ChatMessage>> LoadMessagesForChatAsync(string jid) => throw new NotImplementedException();
-            public Task<List<ChatMessage>> LoadRecentMessagesForSyncAsync(string jid) => throw new NotImplementedException();
-            public Task<List<ChatMessage>> LoadMoreMessagesAsync(string jid, DateTime? beforeUtc = null, string beforeMessageId = null) => throw new NotImplementedException();
-            public Task<List<ChatMessage>> LoadChatMediaIndexAsync(string jid, int limit = 400) => throw new NotImplementedException();
-            public Task<List<ChatMessage>> LoadChatLinkIndexAsync(string jid, int limit = 400) => throw new NotImplementedException();
-            public Task<IReadOnlyList<ChatMessage>> SearchMessagesInChatAsync(string jid, string query, int limit = 200) => throw new NotImplementedException();
-            public Task<IReadOnlyList<ChatMessageDayMarker>> ListMessageDaysAsync(string jid, int limit = 400) => throw new NotImplementedException();
+            public Task<List<ChatMessage>> LoadMessagesForChatAsync(string jid, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+            public Task<List<ChatMessage>> LoadRecentMessagesForSyncAsync(string jid, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+            public Task<List<ChatMessage>> LoadMoreMessagesAsync(string jid, DateTime? beforeUtc = null, string beforeMessageId = null, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+            public Task<List<ChatMessage>> LoadChatMediaIndexAsync(string jid, int limit = 400, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+            public Task<List<ChatMessage>> LoadChatLinkIndexAsync(string jid, int limit = 400, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+            public Task<IReadOnlyList<ChatMessage>> SearchMessagesInChatAsync(string jid, string query, int limit = 200, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+            public Task<IReadOnlyList<ChatMessageDayMarker>> ListMessageDaysAsync(string jid, int limit = 400, CancellationToken cancellationToken = default) => throw new NotImplementedException();
             public bool IsChatInfoMedia(ChatMessage message) => false;
             public bool IsChatInfoDocument(ChatMessage message) => false;
             public bool IsChatInfoLink(ChatMessage message) => false;

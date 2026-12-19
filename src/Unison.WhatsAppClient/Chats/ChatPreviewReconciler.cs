@@ -14,6 +14,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Threading;
 using System.Threading.Tasks;
 using Unison.Core.Contracts;
 using Unison.Core.Helpers;
@@ -91,9 +92,13 @@ namespace Unison.WhatsAppClient.Chats
         /// Reconciles <paramref name="chatJids"/>, or every row on the list when null or empty.
         /// Returns how many rows changed; the list is already re-sorted when it is above zero.
         /// </summary>
-        public async Task<int> ReconcileAsync(IReadOnlyList<string> chatJids, string reason)
+        public async Task<int> ReconcileAsync(
+            IReadOnlyList<string> chatJids,
+            string reason,
+            CancellationToken cancellationToken = default)
         {
             string tag = string.IsNullOrWhiteSpace(reason) ? "unknown" : reason;
+            cancellationToken.ThrowIfCancellationRequested();
 
             // One work item per canonical chat, with PN+LID (+canonical) keys — same expansion
             // as MessageFacade.LoadMessages. Querying only the list JID misses cross-device
@@ -161,6 +166,7 @@ namespace Unison.WhatsAppClient.Chats
             var newestByCanonical = new List<TipPlan>(work.Count);
             for (int i = 0; i < work.Count; i++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 string canonical = work[i].Item1;
                 List<string> keys = work[i].Item2;
                 if (keys == null || keys.Count == 0)
@@ -168,7 +174,8 @@ namespace Unison.WhatsAppClient.Chats
                     continue;
                 }
 
-                List<HistoryMessage> page = await ReadStoredPageAsync(canonical, keys).ConfigureAwait(false);
+                List<HistoryMessage> page = await ReadStoredPageAsync(canonical, keys, cancellationToken)
+                    .ConfigureAwait(false);
                 if (page == null)
                 {
                     DiagWrite(
@@ -233,6 +240,7 @@ namespace Unison.WhatsAppClient.Chats
                 : UiWorkKind.TipSlice;
             for (int start = 0; start < newestByCanonical.Count; start += uiSlice)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 await holds.WaitAsync(sliceKind).ConfigureAwait(false);
 
                 int sliceStart = start;
@@ -352,14 +360,28 @@ namespace Unison.WhatsAppClient.Chats
             _uiStage?.Mark(stage);
         }
 
-        private async Task<List<HistoryMessage>> ReadStoredPageAsync(string canonical, List<string> keys)
+        private async Task<List<HistoryMessage>> ReadStoredPageAsync(
+            string canonical,
+            List<string> keys,
+            CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
                 // Newest across every alias key (IN + ORDER BY ts DESC LIMIT n), oldest first.
-                IReadOnlyList<HistoryMessage> rows =
-                    await _historyMessages.GetForChatKeysAsync(keys, StoredPageSize).ConfigureAwait(false);
+                IReadOnlyList<HistoryMessage> rows;
+                using (cancellationToken.Register(() => _historyMessages.InterruptOpenReads()))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    rows = await _historyMessages.GetForChatKeysAsync(keys, StoredPageSize)
+                        .ConfigureAwait(false);
+                }
+
                 return rows != null && rows.Count > 0 ? new List<HistoryMessage>(rows) : null;
+            }
+            catch (Exception) when (cancellationToken.IsCancellationRequested)
+            {
+                throw new OperationCanceledException(cancellationToken);
             }
             catch (Exception ex)
             {

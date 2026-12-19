@@ -126,7 +126,12 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
         private IMessageService MessagesFacade =>
             App.Services?.GetService(typeof(IMessageService)) as IMessageService;
 
-        public bool HasActiveChat => ActiveChatGrid.Visibility == Visibility.Visible;
+        /// <summary>
+        /// Bound conversation. Not <c>ActiveChatGrid.Visibility</c>: on Mobile Minimal the
+        /// detail host stays Collapsed until NarrowDetail, and a Collapsed ancestor must
+        /// not make a successful Prepare look like a failed open.
+        /// </summary>
+        public bool HasActiveChat => _activeChat != null;
 
         /// <inheritdoc />
         public bool PreferFastTimelineLoad { get; set; }
@@ -1798,7 +1803,8 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
 
                 // Position is held by ItemsUpdatingScrollMode="KeepLastItemInView" alone; a ChangeView
                 // here would cut the user's fling short.
-                ChatTimelineLoadMoreResult result = await ViewModel.LoadMoreMessagesAsync();
+                CancellationToken token = _chatLoadCts?.Token ?? CancellationToken.None;
+                ChatTimelineLoadMoreResult result = await ViewModel.LoadMoreMessagesAsync(token);
                 WriteTimelineDiagnostics(
                     "load-more-result",
                     "prepended=" + (result?.PrependedCount ?? 0) +
@@ -1827,6 +1833,10 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
                 {
                     Debug.WriteLine($"[ChatDetailView] Reached start of history for {_activeChat.JID}");
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                WriteTimelineDiagnostics("load-more-cancelled", null);
             }
             catch (Exception ex)
             {
@@ -2488,9 +2498,10 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             }
 
             // Prepare already Held; Complete only Releases in finally (refcount).
+            CancellationTokenSource loadCts = _chatLoadCts;
             try
             {
-                CancellationToken token = _chatLoadCts?.Token ?? CancellationToken.None;
+                CancellationToken token = loadCts?.Token ?? CancellationToken.None;
                 if (token.IsCancellationRequested)
                 {
                     WriteChatOpenDiagnostics("aborted", chat.JID, "stage=before-yield; reason=cancelled");
@@ -2535,7 +2546,16 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
                 List<ChatMessage> messages;
                 try
                 {
-                    messages = await MessagesFacade.LoadMessagesForChatAsync(requestedJid);
+                    messages = await MessagesFacade.LoadMessagesForChatAsync(requestedJid, token);
+                }
+                catch (OperationCanceledException)
+                {
+                    WriteChatOpenDiagnostics(
+                        "aborted",
+                        requestedJid,
+                        "stage=during-load; reason=cancelled");
+                    ViewModel.EndLoadingMessages();
+                    return;
                 }
                 catch (Exception ex)
                 {
@@ -2622,7 +2642,13 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             }
             finally
             {
-                PreferFastTimelineLoad = false;
+                // A concurrent Complete must not clear PreferFast while this load
+                // still owns the open (Legacy SelectionChanged + ItemClick).
+                if (ReferenceEquals(_chatLoadCts, loadCts))
+                {
+                    PreferFastTimelineLoad = false;
+                }
+
                 await ChatOpenPaintSchedule.ReleaseTimelinePriorityAfterSettleAsync(
                     timelinePriority,
                     _isWindowsMobile).ConfigureAwait(false);
@@ -3369,8 +3395,9 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             try
             {
                 bool stickToBottom = IsFollowingTimelineEnd();
+                CancellationToken token = _chatLoadCts?.Token ?? CancellationToken.None;
                 List<ChatMessage> serviceMessages = await MessagesFacade
-                    .LoadRecentMessagesForSyncAsync(requestedJid)
+                    .LoadRecentMessagesForSyncAsync(requestedJid, token)
                     .ConfigureAwait(false);
                 if (_activeChat == null ||
                     !string.Equals(Jids.PeekCanonicalJid(_activeChat.JID), requestedJid, StringComparison.OrdinalIgnoreCase) ||
@@ -3429,6 +3456,9 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
                         Debug.WriteLine("[ChatDetailView] Timeline merge failed: " + ex.Message);
                     }
                 });
+            }
+            catch (OperationCanceledException)
+            {
             }
             catch (Exception ex)
             {
@@ -3666,7 +3696,16 @@ namespace Unison.Uwp.Shell.WhatsAppLegacy.Views
             ChatMessageViewModel target = ViewModel.FindMessageById(quotedMessageId);
             if (target == null)
             {
-                target = await ViewModel.NavigateToQuotedMessageAsync(quotedMessageId).ConfigureAwait(true);
+                CancellationToken token = _chatLoadCts?.Token ?? CancellationToken.None;
+                try
+                {
+                    target = await ViewModel.NavigateToQuotedMessageAsync(quotedMessageId, cancellationToken: token)
+                        .ConfigureAwait(true);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
                 if (target != null && _activeChat != null)
                 {
                     bool isGroup = _activeChat.IsGroup ||

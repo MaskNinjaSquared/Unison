@@ -194,6 +194,71 @@ namespace Unison.Uwp.UI.Controls
                 NotificationsToggle,
                 vm,
                 ref _notificationsToggleQuiet);
+
+            BindCallHistory();
+        }
+
+        /// <summary>
+        /// CALLS pivot: latest row, HISTORY, older rows — same split as CallDetailsControl.
+        /// </summary>
+        private void BindCallHistory()
+        {
+            var vm = InfoViewModel;
+            bool hasHistory = vm != null && vm.HasCallHistory;
+
+            if (CallsEmptyHost != null)
+            {
+                CallsEmptyHost.Visibility = hasHistory ? Visibility.Collapsed : Visibility.Visible;
+            }
+
+            if (CallsHistoryScroll != null)
+            {
+                CallsHistoryScroll.Visibility = hasHistory ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            if (!hasHistory)
+            {
+                if (CallsLatestHost != null)
+                {
+                    CallsLatestHost.Content = null;
+                    CallsLatestHost.Visibility = Visibility.Collapsed;
+                }
+
+                if (CallsHistoryHeaderText != null)
+                {
+                    CallsHistoryHeaderText.Visibility = Visibility.Collapsed;
+                }
+
+                if (CallsHistoryList != null)
+                {
+                    CallsHistoryList.ItemsSource = null;
+                }
+
+                return;
+            }
+
+            if (CallsLatestHost != null)
+            {
+                CallsLatestHost.Content = vm.CallHistoryLatest;
+                CallsLatestHost.Visibility = vm.CallHistoryLatest != null
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+            }
+
+            if (CallsHistoryHeaderText != null)
+            {
+                CallsHistoryHeaderText.Text = string.IsNullOrWhiteSpace(vm.CallHistorySectionTitle)
+                    ? "HISTORY"
+                    : vm.CallHistorySectionTitle;
+                CallsHistoryHeaderText.Visibility = vm.HasCallHistoryRest
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+            }
+
+            if (CallsHistoryList != null)
+            {
+                CallsHistoryList.ItemsSource = vm.HasCallHistoryRest ? vm.CallHistoryRest : null;
+            }
         }
 
         private void BindMediaPanes()

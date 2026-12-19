@@ -131,6 +131,7 @@ namespace Unison.Core.Tests.Helpers
             public event EventHandler<HistoryMessageChunkEventArgs> ChunkPersisted;
 
             public Task InitializeAsync() => Task.CompletedTask;
+            public void InterruptOpenReads() { }
 
             public Task<int> DeleteForChatKeysAsync(IReadOnlyList<string> chatJids)
             {

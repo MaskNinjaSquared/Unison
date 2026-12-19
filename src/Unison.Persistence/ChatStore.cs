@@ -49,10 +49,9 @@ namespace Unison.Persistence
                     return;
                 }
 
-                SQLitePCL.Batteries.Init();
-
                 string dbPath = UnisonDatabase.PathIn(_paths);
-                _connection = new SQLiteAsyncConnection(dbPath);
+                _connection = UnisonDatabase.OpenWriter(dbPath);
+                await UnisonDatabase.PrepareWriterAsync(_connection).ConfigureAwait(false);
                 await _connection.CreateTableAsync<ChatRow>().ConfigureAwait(false);
                 await EnsureColumnAsync(nameof(ChatRow.PinnedTimestamp)).ConfigureAwait(false);
                 await EnsureColumnAsync(nameof(ChatRow.ChannelRole)).ConfigureAwait(false);

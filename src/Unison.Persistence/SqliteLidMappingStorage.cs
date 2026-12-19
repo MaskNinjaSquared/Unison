@@ -214,10 +214,9 @@ namespace Unison.Persistence
                     return;
                 }
 
-                SQLitePCL.Batteries.Init();
-
                 var path = UnisonDatabase.PathIn(_paths);
-                _connection = new SQLiteAsyncConnection(path);
+                _connection = UnisonDatabase.OpenWriter(path);
+                await UnisonDatabase.PrepareWriterAsync(_connection).ConfigureAwait(false);
                 await _connection.CreateTableAsync<LidMappingRow>().ConfigureAwait(false);
                 _initialized = true;
                 Debug.WriteLine("[SqliteLidMappingStorage] Initialized at " + path);

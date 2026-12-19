@@ -54,7 +54,8 @@
             </Button>
         </Grid>
 
-        <TextBox Grid.Row="1"
+        <TextBox x:Name="ProfileEditTextBox"
+                 Grid.Row="1"
                  Margin="16,16,16,16"
                  AcceptsReturn="True"
                  TextWrapping="Wrap"

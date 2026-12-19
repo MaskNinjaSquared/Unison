@@ -120,7 +120,7 @@ namespace Unison.Core.ViewModels
             try
             {
                 // Held: stop polling; the completion event restarts the loop.
-                while (_batchRendering && !IsListHeldForSync)
+                while (_attached && _batchRendering && !IsListHeldForSync)
                 {
                     await Task.Delay(BatchInterval).ConfigureAwait(false);
                     await _dispatcher.RunAsync(ReleaseNextBatch);
@@ -151,7 +151,7 @@ namespace Unison.Core.ViewModels
         /// </summary>
         private void ReleaseNextBatch()
         {
-            if (!_batchRendering || IsListHeldForSync)
+            if (!_attached || !_batchRendering || IsListHeldForSync)
             {
                 return;
             }

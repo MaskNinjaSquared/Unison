@@ -820,12 +820,16 @@ namespace Unison.WhatsAppClient.Messages
         /// <summary>Live ChatMessagesChanged only needs the newest tail for MergeTimeline.</summary>
         private const int SqlSyncPageSize = 30;
 
-        public async Task<List<ChatMessage>> LoadMessagesForChatAsync(string jid)
+        public async Task<List<ChatMessage>> LoadMessagesForChatAsync(
+            string jid,
+            CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(jid))
             {
                 return new List<ChatMessage>();
             }
+
+            cancellationToken.ThrowIfCancellationRequested();
 
             var loadClock = Stopwatch.StartNew();
             WriteChatOpenLoadStage(jid, "load-begin", "t=0");
@@ -848,17 +852,31 @@ namespace Unison.WhatsAppClient.Messages
                 "load-live",
                 "ms=" + liveMs + "; ram=" + (fromClient?.Count ?? 0));
 
+            cancellationToken.ThrowIfCancellationRequested();
+
             IReadOnlyList<HistoryMessage> fromSql = null;
             string sqlError = null;
             try
             {
-                fromSql = await LoadSqlHistoryRowsAsync(jid).ConfigureAwait(false);
+                using (cancellationToken.Register(InterruptOpenHistoryReads))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    fromSql = await LoadSqlHistoryRowsAsync(jid).ConfigureAwait(false);
+                }
             }
             catch (Exception ex)
             {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    WriteChatOpenLoadStage(jid, "load-cancelled", "stage=sql");
+                    throw new OperationCanceledException(cancellationToken);
+                }
+
                 sqlError = ex.GetType().Name + ": " + ex.Message;
                 Debug.WriteLine("[MessageFacade] SQLite history message load failed: " + ex.Message);
             }
+
+            cancellationToken.ThrowIfCancellationRequested();
 
             long sqlMs = loadClock.ElapsedMilliseconds;
             WriteChatOpenLoadStage(
@@ -869,6 +887,8 @@ namespace Unison.WhatsAppClient.Messages
 
             List<ChatMessage> fromSqlMapped = MapHistoryRows(fromSql);
             List<ChatMessage> merged = OpenChatMessageMerge.Merge(fromSqlMapped, fromClient);
+
+            cancellationToken.ThrowIfCancellationRequested();
 
             if (merged.Count > 0)
             {
@@ -882,6 +902,8 @@ namespace Unison.WhatsAppClient.Messages
                     Debug.WriteLine("[MessageFacade] SeedChatMessagesInMemory failed: " + ex.Message);
                 }
             }
+
+            cancellationToken.ThrowIfCancellationRequested();
 
             long seedMs = loadClock.ElapsedMilliseconds;
             WriteChatOpenLoadStage(
@@ -1165,13 +1187,18 @@ namespace Unison.WhatsAppClient.Messages
             return ChatMessageOrder.FindInsertIndex(count, getTimestamp, getId, timestamp, id);
         }
 
-        public async Task<List<ChatMessage>> LoadChatLinkIndexAsync(string jid, int limit = 400)
+        public async Task<List<ChatMessage>> LoadChatLinkIndexAsync(
+            string jid,
+            int limit = 400,
+            CancellationToken cancellationToken = default)
         {
             var result = new List<ChatMessage>();
             if (string.IsNullOrWhiteSpace(jid))
             {
                 return result;
             }
+
+            cancellationToken.ThrowIfCancellationRequested();
 
             int take = limit <= 0 ? 400 : limit;
             var byId = new Dictionary<string, ChatMessage>(StringComparer.Ordinal);
@@ -1205,7 +1232,11 @@ namespace Unison.WhatsAppClient.Messages
 
             try
             {
-                List<ChatMessage> history = await LoadMessagesForChatAsync(jid).ConfigureAwait(false);
+                IReadOnlyList<HistoryMessage> rows = await RunCancellableHistoryReadAsync(
+                    cancellationToken,
+                    () => LoadSqlHistoryPageAsync(jid, take, null, null, mergeExtras: false))
+                    .ConfigureAwait(false);
+                List<ChatMessage> history = MapHistoryRows(rows);
                 if (history != null)
                 {
                     foreach (ChatMessage message in history)
@@ -1228,10 +1259,16 @@ namespace Unison.WhatsAppClient.Messages
                     }
                 }
             }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 Debug.WriteLine("[MessageFacade] Link index history load failed: " + ex.Message);
             }
+
+            cancellationToken.ThrowIfCancellationRequested();
 
             result.AddRange(byId.Values);
             result.Sort((a, b) => b.Timestamp.CompareTo(a.Timestamp));
@@ -1247,7 +1284,8 @@ namespace Unison.WhatsAppClient.Messages
         public async Task<IReadOnlyList<ChatMessage>> SearchMessagesInChatAsync(
             string jid,
             string query,
-            int limit = 200)
+            int limit = 200,
+            CancellationToken cancellationToken = default)
         {
             var result = new List<ChatMessage>();
             if (string.IsNullOrWhiteSpace(jid) || string.IsNullOrWhiteSpace(query))
@@ -1257,8 +1295,9 @@ namespace Unison.WhatsAppClient.Messages
 
             try
             {
-                IReadOnlyList<HistoryMessage> rows = await _historyMessageStore
-                    .SearchMessagesInChatKeysAsync(ResolveChatKeys(jid), query, limit)
+                IReadOnlyList<HistoryMessage> rows = await RunCancellableHistoryReadAsync(
+                    cancellationToken,
+                    () => _historyMessageStore.SearchMessagesInChatKeysAsync(ResolveChatKeys(jid), query, limit))
                     .ConfigureAwait(false);
                 if (rows == null)
                 {
@@ -1274,6 +1313,10 @@ namespace Unison.WhatsAppClient.Messages
                     }
                 }
             }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 Debug.WriteLine("[MessageFacade] In-chat search failed: " + ex.Message);
@@ -1285,7 +1328,8 @@ namespace Unison.WhatsAppClient.Messages
         /// <inheritdoc />
         public async Task<IReadOnlyList<ChatMessageDayMarker>> ListMessageDaysAsync(
             string jid,
-            int limit = 400)
+            int limit = 400,
+            CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(jid))
             {
@@ -1294,10 +1338,15 @@ namespace Unison.WhatsAppClient.Messages
 
             try
             {
-                return await _historyMessageStore
-                    .ListMessageDayMarkersForChatKeysAsync(ResolveChatKeys(jid), limit)
+                return await RunCancellableHistoryReadAsync(
+                    cancellationToken,
+                    () => _historyMessageStore.ListMessageDayMarkersForChatKeysAsync(ResolveChatKeys(jid), limit))
                     .ConfigureAwait(false)
                     ?? Array.Empty<ChatMessageDayMarker>();
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -1306,13 +1355,18 @@ namespace Unison.WhatsAppClient.Messages
             }
         }
 
-        public async Task<List<ChatMessage>> LoadChatMediaIndexAsync(string jid, int limit = 400)
+        public async Task<List<ChatMessage>> LoadChatMediaIndexAsync(
+            string jid,
+            int limit = 400,
+            CancellationToken cancellationToken = default)
         {
             var result = new List<ChatMessage>();
             if (string.IsNullOrWhiteSpace(jid))
             {
                 return result;
             }
+
+            cancellationToken.ThrowIfCancellationRequested();
 
             int take = limit <= 0 ? 400 : limit;
             var byId = new Dictionary<string, ChatMessage>(StringComparer.Ordinal);
@@ -1323,7 +1377,14 @@ namespace Unison.WhatsAppClient.Messages
                 IReadOnlyList<HistoryMessage> rows = null;
                 try
                 {
-                    rows = await _historyMessageStore.GetMediaForChatAsync(key, take).ConfigureAwait(false);
+                    rows = await RunCancellableHistoryReadAsync(
+                        cancellationToken,
+                        () => _historyMessageStore.GetMediaForChatAsync(key, take))
+                        .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
                 }
                 catch (Exception ex)
                 {
@@ -1409,6 +1470,42 @@ namespace Unison.WhatsAppClient.Messages
                 .ToList();
         }
 
+        private void InterruptOpenHistoryReads()
+        {
+            try
+            {
+                _historyMessageStore?.InterruptOpenReads();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[MessageFacade] InterruptOpenHistoryReads: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Runs one history reader query and interrupts it if <paramref name="cancellationToken"/>
+        /// fires while that query is in flight. The register is disposed when the read returns
+        /// so a later cancel does not abort an unrelated query on the same reader.
+        /// </summary>
+        private async Task<T> RunCancellableHistoryReadAsync<T>(
+            CancellationToken cancellationToken,
+            Func<Task<T>> read)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                using (cancellationToken.Register(InterruptOpenHistoryReads))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    return await read().ConfigureAwait(false);
+                }
+            }
+            catch (Exception) when (cancellationToken.IsCancellationRequested)
+            {
+                throw new OperationCanceledException(cancellationToken);
+            }
+        }
+
         private async Task<IReadOnlyList<HistoryMessage>> LoadSqlHistoryRowsAsync(string jid)
         {
             return await LoadSqlHistoryPageAsync(jid, _sqlOpenPageSize, null, null).ConfigureAwait(false);
@@ -1418,12 +1515,16 @@ namespace Unison.WhatsAppClient.Messages
         /// Newest messages for an already-open chat: prefer the in-memory client overlay, and only
         /// hit SQLite for a small tail so ChatMessagesChanged does not re-run a full open query.
         /// </summary>
-        public async Task<List<ChatMessage>> LoadRecentMessagesForSyncAsync(string jid)
+        public async Task<List<ChatMessage>> LoadRecentMessagesForSyncAsync(
+            string jid,
+            CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(jid))
             {
                 return new List<ChatMessage>();
             }
+
+            cancellationToken.ThrowIfCancellationRequested();
 
             var clock = Stopwatch.StartNew();
             WriteChatOpenLoadStage(jid, "sync-reload-begin", "t=0");
@@ -1438,11 +1539,19 @@ namespace Unison.WhatsAppClient.Messages
                 Debug.WriteLine("[MessageFacade] Client sync load failed: " + ex.Message);
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
+
             IReadOnlyList<HistoryMessage> fromSql = null;
             try
             {
-                fromSql = await LoadSqlHistoryPageAsync(jid, SqlSyncPageSize, null, null, mergeExtras: false)
+                fromSql = await RunCancellableHistoryReadAsync(
+                    cancellationToken,
+                    () => LoadSqlHistoryPageAsync(jid, SqlSyncPageSize, null, null, mergeExtras: false))
                     .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -1563,7 +1672,8 @@ namespace Unison.WhatsAppClient.Messages
         public async Task<List<ChatMessage>> LoadMoreMessagesAsync(
             string jid,
             DateTime? beforeUtc = null,
-            string beforeMessageId = null)
+            string beforeMessageId = null,
+            CancellationToken cancellationToken = default)
         {
             var result = new List<ChatMessage>();
             if (string.IsNullOrWhiteSpace(jid))
@@ -1571,11 +1681,19 @@ namespace Unison.WhatsAppClient.Messages
                 return result;
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
+
             IReadOnlyList<HistoryMessage> rows = null;
             try
             {
-                rows = await LoadSqlHistoryPageAsync(jid, _sqlLoadMorePageSize, beforeUtc, beforeMessageId)
+                rows = await RunCancellableHistoryReadAsync(
+                    cancellationToken,
+                    () => LoadSqlHistoryPageAsync(jid, _sqlLoadMorePageSize, beforeUtc, beforeMessageId))
                     .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch (Exception ex)
             {

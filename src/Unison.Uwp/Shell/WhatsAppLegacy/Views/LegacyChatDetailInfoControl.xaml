@@ -15,56 +15,6 @@
         <SolidColorBrush x:Key="ChatDetailInfoToggleOnHoverBrush" Color="#007A80"/>
         <SolidColorBrush x:Key="ChatDetailInfoToggleOnPressedBrush" Color="#005256"/>
 
-        <Style x:Key="LegacyInfoBarButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="0"/>
-            <Setter Property="Width" Value="50"/>
-            <Setter Property="Height" Value="54"/>
-            <Setter Property="Margin" Value="9,0"/>
-            <Setter Property="HorizontalAlignment" Value="Center"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Grid Background="Transparent">
-                            <Ellipse Width="40" Height="40"
-                                     Stroke="{ThemeResource LegacyAppBarRingBrush}"
-                                     StrokeThickness="2"
-                                     HorizontalAlignment="Center"
-                                     VerticalAlignment="Center"/>
-                            <ContentPresenter HorizontalAlignment="Center"
-                                              VerticalAlignment="Center"
-                                              Content="{TemplateBinding Content}"
-                                              Foreground="{TemplateBinding Foreground}"/>
-                        </Grid>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <Style x:Key="LegacyInfoMoreButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="0"/>
-            <Setter Property="Width" Value="48"/>
-            <Setter Property="Height" Value="48"/>
-            <Setter Property="MinWidth" Value="48"/>
-            <Setter Property="MinHeight" Value="48"/>
-            <Setter Property="HorizontalAlignment" Value="Right"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Grid Background="Transparent">
-                            <ContentPresenter HorizontalAlignment="Center"
-                                              VerticalAlignment="Center"
-                                              Content="{TemplateBinding Content}"
-                                              Foreground="{TemplateBinding Foreground}"/>
-                        </Grid>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
         <Style x:Key="ChatDetailInfoCloseButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{ThemeResource ChatDetailInfoCloseForegroundBrush}"/>
@@ -193,97 +143,74 @@
             </Button>
         </Grid>
 
-        <!-- Circled icons centered; "..." stays on the right and only reveals the captions. -->
+        <!-- Real CommandBar: overflow (…) is the stock More, same green as before. -->
         <Grid Grid.Row="1"
-              VerticalAlignment="Bottom"
+              MinHeight="{StaticResource LegacyCommandBarCompactHeight}"
               Background="{StaticResource ChatDetailInfoCommandBarBrush}">
-            <StackPanel>
-                <Grid Height="54">
-                    <StackPanel Orientation="Horizontal"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center">
-                        <Button x:Name="AddContactButton"
-                                Style="{StaticResource LegacyInfoBarButtonStyle}"
-                                Visibility="Collapsed"
-                                Click="AddContactButton_Click">
-                            <TextBlock Text="&#xEB02;"
-                                       FontFamily="{StaticResource LegacyIconFont}"
-                                       FontSize="18"
-                                       TextLineBounds="Tight"
-                                       Foreground="White"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center"/>
-                        </Button>
-                        <Button x:Name="ChatPinButton"
-                                Style="{StaticResource LegacyInfoBarButtonStyle}"
-                                Click="ChatPinButton_Click">
-                            <TextBlock Text="&#xEB07;"
-                                       FontFamily="{StaticResource LegacyIconFont}"
-                                       FontSize="18"
-                                       TextLineBounds="Tight"
-                                       Foreground="White"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center"/>
-                        </Button>
-                        <Button x:Name="PinButton"
-                                Style="{StaticResource LegacyInfoBarButtonStyle}"
-                                Click="PinButton_Click">
-                            <TextBlock Text="&#xEB08;"
-                                       FontFamily="{StaticResource LegacyIconFont}"
-                                       FontSize="22"
-                                       TextLineBounds="Tight"
-                                       Foreground="White"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center"/>
-                        </Button>
-                        <Button x:Name="LeaveGroupButton"
-                                Style="{StaticResource LegacyInfoBarButtonStyle}"
-                                Visibility="Collapsed"
-                                Click="LeaveGroupButton_Click"
-                                ToolTipService.ToolTip="Leave group">
-                            <FontIcon Glyph="&#xE89B;" FontFamily="{StaticResource IconFont}" FontSize="18" Foreground="White"/>
-                        </Button>
-                        <Button x:Name="BlockContactButton"
-                                Style="{StaticResource LegacyInfoBarButtonStyle}"
-                                Visibility="Collapsed"
-                                Click="BlockContactButton_Click"
-                                ToolTipService.ToolTip="Block contact">
-                            <FontIcon Glyph="&#xE8F8;" FontFamily="{StaticResource IconFont}" FontSize="18" Foreground="White"/>
-                        </Button>
-                        <Button x:Name="DeleteChatButton"
-                                Style="{StaticResource LegacyInfoBarButtonStyle}"
-                                Visibility="Collapsed"
-                                Click="DeleteChatButton_Click">
-                            <FontIcon Glyph="&#xE74D;" FontFamily="{StaticResource IconFont}" FontSize="18" Foreground="White"/>
-                        </Button>
-                    </StackPanel>
-                    <Button x:Name="MoreButton"
-                            Style="{StaticResource LegacyInfoMoreButtonStyle}"
-                            HorizontalAlignment="Right"
-                            Margin="0,0,4,0"
-                            Click="MoreButton_Click">
-                        <TextBlock Text="..." FontSize="22" FontFamily="{StaticResource MainFont}" Foreground="White" Margin="0,-8,0,0"/>
-                    </Button>
-                </Grid>
-                <StackPanel x:Name="CaptionRow"
-                            Orientation="Horizontal"
-                            HorizontalAlignment="Center"
-                            Visibility="Collapsed"
-                            Margin="0,0,0,8">
-                    <TextBlock x:Name="AddContactCaption" Text="add contact" Width="50" Margin="9,0" FontSize="11"
-                               TextAlignment="Center" TextWrapping="Wrap" Foreground="White" Visibility="Collapsed"/>
-                    <TextBlock x:Name="ChatPinCaption" Text="pin chat" Width="50" Margin="9,0" FontSize="11"
-                               TextAlignment="Center" TextWrapping="Wrap" Foreground="White"/>
-                    <TextBlock x:Name="PinCaption" Text="pin to start" Width="50" Margin="9,0" FontSize="11"
-                               TextAlignment="Center" TextWrapping="Wrap" Foreground="White"/>
-                    <TextBlock x:Name="LeaveGroupCaption" Text="leave group" Width="50" Margin="9,0" FontSize="11"
-                               TextAlignment="Center" TextWrapping="Wrap" Foreground="White" Visibility="Collapsed"/>
-                    <TextBlock x:Name="BlockContactCaption" Text="block contact" Width="50" Margin="9,0" FontSize="11"
-                               TextAlignment="Center" TextWrapping="Wrap" Foreground="White" Visibility="Collapsed"/>
-                    <TextBlock x:Name="DeleteCaption" Text="delete chat" Width="50" Margin="9,0" FontSize="11"
-                               TextAlignment="Center" TextWrapping="Wrap" Foreground="White" Visibility="Collapsed"/>
-                </StackPanel>
-            </StackPanel>
+            <CommandBar x:Name="InfoCommandBar"
+                        Style="{StaticResource LegacyCommandBarStyle}"
+                        Background="{StaticResource ChatDetailInfoCommandBarBrush}"
+                        VerticalAlignment="Bottom"
+                        Loaded="InfoCommandBar_Loaded">
+                <AppBarButton x:Name="AddContactButton"
+                              Style="{StaticResource LegacyAppBarButtonStyle}"
+                              Label="Add contact"
+                              Visibility="Collapsed"
+                              Click="AddContactButton_Click">
+                    <TextBlock Text="&#xEB02;"
+                               FontFamily="{StaticResource LegacyIconFont}"
+                               FontSize="{StaticResource LegacyAppBarGlyphSize}"
+                               TextLineBounds="Tight"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"/>
+                </AppBarButton>
+                <AppBarButton x:Name="ChatPinButton"
+                              Style="{StaticResource LegacyAppBarButtonStyle}"
+                              Label="Pin chat"
+                              Click="ChatPinButton_Click">
+                    <TextBlock Text="&#xEB07;"
+                               FontFamily="{StaticResource LegacyIconFont}"
+                               FontSize="{StaticResource LegacyAppBarGlyphSize}"
+                               TextLineBounds="Tight"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"/>
+                </AppBarButton>
+                <AppBarButton x:Name="PinButton"
+                              Style="{StaticResource LegacyAppBarButtonStyle}"
+                              Label="Pin to start"
+                              Click="PinButton_Click">
+                    <TextBlock Text="&#xEB08;"
+                               FontFamily="{StaticResource LegacyIconFont}"
+                               FontSize="22"
+                               TextLineBounds="Tight"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"/>
+                </AppBarButton>
+                <AppBarButton x:Name="LeaveGroupButton"
+                              Style="{StaticResource LegacyAppBarButtonStyle}"
+                              Label="Leave group"
+                              Visibility="Collapsed"
+                              Click="LeaveGroupButton_Click">
+                    <FontIcon Glyph="&#xE89B;" FontFamily="{StaticResource IconFont}"
+                              FontSize="{StaticResource LegacyAppBarGlyphSize}"/>
+                </AppBarButton>
+                <AppBarButton x:Name="BlockContactButton"
+                              Style="{StaticResource LegacyAppBarButtonStyle}"
+                              Label="Block contact"
+                              Visibility="Collapsed"
+                              Click="BlockContactButton_Click">
+                    <FontIcon Glyph="&#xE8F8;" FontFamily="{StaticResource IconFont}"
+                              FontSize="{StaticResource LegacyAppBarGlyphSize}"/>
+                </AppBarButton>
+                <AppBarButton x:Name="DeleteChatButton"
+                              Style="{StaticResource LegacyAppBarButtonStyle}"
+                              Label="Delete chat"
+                              Visibility="Collapsed"
+                              Click="DeleteChatButton_Click">
+                    <FontIcon Glyph="&#xE74D;" FontFamily="{StaticResource IconFont}"
+                              FontSize="{StaticResource LegacyAppBarGlyphSize}"/>
+                </AppBarButton>
+            </CommandBar>
         </Grid>
     </Grid>
 </UserControl>

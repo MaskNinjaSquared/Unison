@@ -38,6 +38,12 @@ namespace Unison.Uwp.UI.Controls
                 "Windows.UI.Xaml.Controls.RichEditBox",
                 "SelectionFlyout");
 
+        // Fall Creators (16299). Creators Update 15063 throws if this setter runs.
+        private static readonly bool DisabledFormattingAcceleratorsAvailable =
+            ApiInformation.IsPropertyPresent(
+                "Windows.UI.Xaml.Controls.RichEditBox",
+                "DisabledFormattingAccelerators");
+
         private bool _syncing;
         private string _lastDisplay = string.Empty;
         private string _lastWire = string.Empty;
@@ -55,7 +61,11 @@ namespace Unison.Uwp.UI.Controls
             VerticalContentAlignment = VerticalAlignment.Center;
             IsColorFontEnabled = true;
             // Ctrl+B/I/U handled below so we serialize markers instead of RTF-only.
-            DisabledFormattingAccelerators = DisabledFormattingAccelerators.All;
+            // On 15063 the property is missing; KeyDown still applies WhatsApp markup.
+            if (DisabledFormattingAcceleratorsAvailable)
+            {
+                DisabledFormattingAccelerators = DisabledFormattingAccelerators.All;
+            }
 
             object composerStyle;
             if (Style == null &&

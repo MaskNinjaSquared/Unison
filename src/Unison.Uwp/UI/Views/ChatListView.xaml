@@ -232,9 +232,11 @@
                   ItemTemplate="{StaticResource ChatItemTemplate}"
                   ItemContainerStyle="{StaticResource WhatsAppChatListItemStyle}"
                   SelectionMode="Single"
+                  IsItemClickEnabled="True"
                   Loaded="ChatList_Loaded"
                   Unloaded="ChatList_Unloaded"
                   SelectionChanged="ChatList_SelectionChanged"
+                  ItemClick="ChatList_ItemClick"
                   ContainerContentChanging="ChatList_ContainerContentChanging"
                   ShowsScrollingPlaceholders="False"
                   Margin="0,0,0,0">

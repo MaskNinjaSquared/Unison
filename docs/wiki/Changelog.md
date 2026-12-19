@@ -2,6 +2,56 @@
 
 Newest first.
 
+## Legacy chrome — profile box, filter button, 1:1 calls, info CommandBar
+
+- Name/About edit in Legacy now uses a square 2px white/black form box (`LegacyFormTextBoxStyle`), same family as the other Metro fields, without the search glyph.
+- Settings → Filter notifications **Choose** uses `LegacySettingsButtonStyle`, matching **Clear data**.
+- 1:1 chat info CALLS pivot lists this peer's call history with the same latest / HISTORY / rest layout as the Calls details pane (`ICallLogService.GetHistory`).
+- Legacy 1:1 (and group) chat-info bottom bar is a real `CommandBar` in `#04564A`, so commands that do not fit go to More instead of the simulated ellipsis that only revealed captions.
+
+## Session cancel — stop the remaining history reads on leave
+
+- Chat-open cancel already interrupted the first timeline page. Load-more, in-chat search, jump-to-day, sync-reload, chat-info media/links and the list's `list-full` / `list-chunk` preview walk still ran the same `history_message` reader after go-back, chat switch or list `Detach`.
+- Those reads now take the session token (`_chatLoadCts` / info `Detach` / list `_messagePreviewReconcileCts`) and call `sqlite3_interrupt` only while that query is in flight. Links no longer open through `LoadMessagesForChatAsync` (no seed, no on-demand). List `Detach` also stops batch release and preview hydrate (`!_attached`).
+- Background work stays: persist, socket, send, on-demand history, and tip reconcile (`post-replay`, `history-chunk-tip`, `history-quiet`, chat-open heal). A cancellable list walk does not join the background full-reconcile gate.
+- Check on Mobile: open a chat, start load-more or search, go back before it finishes, open another. The second `load-sql` should not wait on the abandoned page. Leaving the list mid `list-full` should stop further chat reads.
+
+## Chat open — cancel the timeline read when leaving
+
+- Dump `4ffe5ffc`: `*2975` started at 19:36:14, then `aborted` `stage=after-load` `reason=cancelled` at 19:36:35. `_chatLoadCts` already cancelled the paint, but `LoadMessagesForChatAsync` had no token, so the SQLite page ran the full 21 s and the next open waited behind it. Going back and forth stacked those abandoned reads.
+- Open now passes the load token into the façade. Cancel calls `sqlite3_interrupt` on the timeline reader, skips seed / on-demand, and journals `aborted` `stage=during-load`. Same idea as dropping the in-flight job when the conversation model opens another chat.
+- Check on Mobile: open a chat, go back before bubbles paint, open another. The journal should show `during-load` quickly, and the second `load-sql` should not inherit the first wait.
+
+## Chat open during catalogue persist — WAL reader
+
+- Mobile dump `4ffe5ffc` (package 2.6.41.0, ARM Low): chat-open SQL sat at 5.7–21 s while `catalog full-persist` (448 rows, 24 s) and OnDemand `sync-apply` ran. `preferFast=True` on every open, so this was not the 2 s materialize delay. A quiet reopen of the same chat in the previous run was 25 ms.
+- `unison.db` now opens in WAL with a 2 s busy timeout. Timeline and preview reads (`HistoryMessageStore`, `HistoryChatPreviewStore`) use a second sqlite-net pool slot so they are not stuck behind the writer. Same split as a phone companion that never lets a history write stall opening a chat.
+- Check on Mobile: cold start, wait until the list paints, open three chats while the history banner is still up. `chat-open` `load-sql` should stay near the quiet-run tens of milliseconds, not seconds.
+
+## Legacy list tap — skip the duplicate open
+
+- Legacy `ChatListView` raises `ChatSelected` from both `SelectionChanged` and `ItemClick`. `ShellView.OpenDetailAsync` now ignores the second event while the same JID is in flight, matching Unison `TryBeginListChatOpen`. The overlapping `CompleteActiveChatLoadAsync` was clearing `PreferFastTimelineLoad`, so Mobile waited the 2 s materialize delay on every tap.
+- `CompleteActiveChatLoadAsync` only clears `PreferFastTimelineLoad` if this load still owns `_chatLoadCts`.
+
+## Chat open on Creators Update (15063)
+
+- `ChatComposerInput` no longer sets `RichEditBox.DisabledFormattingAccelerators` on Creators Update. That property arrived in Fall Creators (`10.0.16299`); the package still installs on `10.0.15063`, and `TargetPlatformMinVersion` 16299 hid the mismatch from the compiler. Instantiating `ChatDetailView` threw, Unison showed an empty pane, and Legacy left the row selected. PC (16299+) was unaffected. Ctrl+B/I/U still go through the composer `KeyDown` path on 15063.
+- Realize `ChatDetailView` only **after** the detail host is Visible. On Mobile Minimal the host starts Collapsed; Creators Update can leave `x:Load` unrealized. `DeferredXaml.Realize` toggles the gate off and on if the instance is still missing, and `DeferredXaml.Ensure` retries `Bindings.Update` + `FindName`.
+
+## Mobile Minimal — list tap opens the conversation pane
+
+- List tap now calls `SelectChat` + `ApplyChatPaneState` **before** binding the detail. On Minimal, `ChatDetailHost` stays Collapsed until NarrowDetail; gating the pane switch on `HasActiveChat` left the user on the list.
+- `ChatDetailView.HasActiveChat` is `_activeChat != null`, not `ActiveChatGrid.Visibility`. A Collapsed ancestor must not make Prepare look like a failed open.
+- `ChatListView` handles `ItemClick` as well as `SelectionChanged`. Re-tapping the already selected row does not raise `SelectionChanged`; after a failed open the row stayed highlighted and later taps never invoked the open. `ItemClick` also runs when `SelectionChanged` was skipped because the list was refreshing.
+
+## Toast open while the chat list is still spinning
+
+- `ChatListDeepLinkWait` (now Core) waits on the chat catalogue (`IChatStateStore.Chats`), not `VisibleChats`. While the list is held (first sync / cold toast) `VisibleChats` does not move, so a toast chat that reached the catalogue was never seen and the open gave up after 5 s.
+- `ChatDeepLinkResolve` (UWP, shared by every `ChatsView` copy and the Legacy shell): after 5 s it releases the list hold so the spinner cannot stick, then keeps waiting up to 60 s for a chat a first sync has not written yet. A `PendingOpenChatJid` re-signal that lands mid-wait reruns the open instead of being dropped.
+- A list tap clears a pending toast JID, so a late toast chat no longer opens over what the user picked.
+- Root cause on warm toast: with Chats already on screen, `QueueOpenChatFromActivation` and `MainView.EnsureOpenPendingChatFromActivation` each called `NavigateToSection(Chats)`, and `NavigateInShellAndClear` on the same page type remounts it. Two new `ChatsView` instances (fresh transient list VM → empty list + spinner); the open ran on a page that had already left the screen, so on Mobile Minimal the chat (or community hub) opened off-screen while the visible page stayed on the list. `ShellViewModel.IsChatsPageShowing()` (`INavigator.CurrentShellRoute`) now skips that navigation, and `TryOpenPendingDeepLinkAsync` only consumes the JID on a hooked, loaded page.
+- `chat-open` journal: `deep-link-chat-pending`, `deep-link-chat-missing`, `deep-link-not-activated`, `deep-link-failed`, `list-tap-not-activated`, `list-tap-failed`.
+
 ## Periodic silent MD connect (spike C2)
 
 - Architecture exception: `Unison.Background` references `Unison.Socket` for `PeriodicSilentConnect` only (TimeTrigger when process dead / not keep-alive).

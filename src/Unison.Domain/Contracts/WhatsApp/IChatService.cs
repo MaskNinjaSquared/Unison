@@ -12,6 +12,7 @@
 // =============================================================================
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Unison.Core.Models;
 
@@ -124,7 +125,8 @@ namespace Unison.Core.Contracts.WhatsApp
         /// </summary>
         Task ReconcileChatPreviewsFromSqliteAsync(
             IReadOnlyList<string> chatJids = null,
-            string reason = null);
+            string reason = null,
+            CancellationToken cancellationToken = default);
 
         /// <summary>
         /// Live inbound: create/find the list row, write the strip tip, bump unread when

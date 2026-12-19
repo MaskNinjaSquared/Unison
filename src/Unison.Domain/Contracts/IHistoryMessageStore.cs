@@ -14,6 +14,12 @@ namespace Unison.Core.Contracts
 
         Task InitializeAsync();
 
+        /// <summary>
+        /// Stops the timeline reader query in flight. Chat open calls this when the user
+        /// leaves or opens another chat so the next read is not queued behind the abandoned one.
+        /// </summary>
+        void InterruptOpenReads();
+
         Task UpsertManyAsync(IReadOnlyList<HistoryMessage> rows);
 
         /// <summary>

@@ -4,6 +4,7 @@
 // =============================================================================
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Unison.Core.Contracts.WhatsApp;
 using Unison.Core.Models;
@@ -68,7 +69,8 @@ namespace Unison.Core.Tests.ViewModels
 
         public Task ReconcileChatPreviewsFromSqliteAsync(
             IReadOnlyList<string> chatJids = null,
-            string reason = null) =>
+            string reason = null,
+            CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
 
         public Task<LiveIncomingChatListApplyResult> ApplyLiveIncomingChatListAsync(
